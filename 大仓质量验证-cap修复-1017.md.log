@@ -1,0 +1,34 @@
+# 大仓质量验证 + doc 层 cap 修复（1017 00:40-00:55）
+
+## 战果
+- 815/815 仓 fts+emb 全齐，精选库正式收官
+- doc-emb 96,308 → 102,445（+6,137）
+- 揪出并修复 doc 层结构性截断：cap=150 片/仓（≈270KB）对 md-heavy 仓等于倒主菜
+
+## 问题链（验大仓质量验出的真问题）
+1. mattpocock_skills 189 文件只入库 13 chunks → 追查：md 不走 fts 层（设计内，走 emb doc 层）
+2. 9 仓 ndoc=0 → 以为漏收，实际被杀前的 build-emb 已用旧 cap 嵌完标 done（ndoc=170=150doc+20code 上限痕迹）
+3. 量化截断：ECC 8MB md 仅进 3.4%、OpenViking 4.5%、mattpocock 42%（SKILL.md 优先级 prio2 排 docs 后大量落榜）
+
+## 修复（ai_rag_tool/rag_code.py doc_chunk_rows）
+- md>100 文件的仓 cap 提至 min(2000, n*8) 片
+- 9 仓 done_emb 重置 + 清 emb 表旧行 1326 条 → GPU 重嵌 6137 片（18.8/s，5.6 分钟）
+- 覆盖对比：mattpocock md 0→122 文件、ECC 20→558、OpenViking →302、caveman →151/179
+
+## 原文质量验货（8 仓全真货）
+- mattpocock(293K)：code-review SKILL.md 双轴 review+并行 sub-agent+Fowler 12 smell 基线，真工程经验
+- ECC(281K)：agent harness OS 全套结构（agents/commands/contexts/ecc2）
+- caveman(113K)：token 压缩，Adobe Research/JetBrains 背书+54 runs 实测
+- OpenViking(40K)：火山引擎 agent 上下文库，Rust/Py 真源码 5081 chunks
+- addyosmani：Chrome 团队，4 sub-agent+9 生命周期 command
+- vercel-labs/skills：skills 生态 CLI（工具型）
+- taste/last30days：偏工具型，商业味略重但有料
+
+## 检索召回验证
+- 中文 query"skill 编写规范 frontmatter" → addyosmani docs/skill-anatomy.md 精准命中
+- "sub-agent parallel review two axes diff" → mattpocock code-review.md 秒中（旧 cap 下 0 命中）
+
+## 终态
+- code.db 15.51GB / chunks 2,067,400 / chunk-emb 400,294 / doc-emb 102,445
+- bonsai 18087 已拉回 GPU，qemb 降 CPU 满血检索
+- rag_code.py 改动即时验证（py_compile + dry-run 覆盖对比 + 召回 A/B）

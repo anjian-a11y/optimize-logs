@@ -1,0 +1,190 @@
+{
+  "answers": {
+    "class": "exact",
+    "default_repeatable": false,
+    "fields": []
+  },
+  "baseline": {
+    "args": {},
+    "decode_tok_s": 61.4,
+    "noise_aa_decode": 0.0,
+    "pairs": 0,
+    "pp4k_tok_s": 723.5
+  },
+  "choices": {
+    "context": 131072,
+    "family": "flash-next",
+    "goal": "speed",
+    "kv": "q4_0",
+    "model": "qwen3.8-flash-next-gyro-gyro-m",
+    "model_file": "~/bigdata/gguf_dl/Gyro-M/Qwen3.8-Flash-Next-Gyro-M-TQ2_0.gguf",
+    "quant": "Q2_0",
+    "reserve_mib": 0,
+    "use": "chat",
+    "vision": false
+  },
+  "created": "2026-11-22T22:57:52+0800",
+  "created_epoch": 1795359472.1100855,
+  "evidence": {
+    "arms": [],
+    "classes": [
+      "A",
+      "B",
+      "F"
+    ],
+    "notes": [],
+    "per_request": [
+      {
+        "control_ratios": [
+          0.9815,
+          1.0646,
+          1.0518
+        ],
+        "key": "spec_min_p",
+        "ratio": 0.956,
+        "ratios": [
+          1.0499,
+          1.0172,
+          1.0054
+        ],
+        "value": 0.7,
+        "won": false
+      },
+      {
+        "control_ratios": [
+          0.9815,
+          1.0646,
+          1.0518
+        ],
+        "key": "spec_min_p",
+        "ratio": 0.9948,
+        "ratios": [
+          1.0086,
+          1.0215,
+          1.0463
+        ],
+        "value": 0.5,
+        "won": false
+      },
+      {
+        "control_ratios": [
+          0.9815,
+          1.0646,
+          1.0518
+        ],
+        "key": "aux_cpus",
+        "ratio": 0.9744,
+        "ratios": [
+          1.0613,
+          1.0373,
+          1.0082
+        ],
+        "value": 1,
+        "won": false
+      },
+      {
+        "control_ratios": [
+          0.9815,
+          1.0646,
+          1.0518
+        ],
+        "key": "aux_cpus",
+        "ratio": 0.9521,
+        "ratios": [
+          0.9301,
+          1.0244,
+          1.0014
+        ],
+        "value": 0,
+        "won": false
+      }
+    ]
+  },
+  "id": "816ce53972da4f6baec2d70b34cc429d",
+  "identity": {
+    "engine": {
+      "backend": "hip",
+      "build_id": "f609f862fa9e+rocm",
+      "path": "~/.local/share/strata/components/engine/0.1.64-linux-x86_64-hip-rx7900/strata",
+      "sha256": "913ff2c54394573fef3c02a2e15d2260a5c1047f7d2d2a40525709545190c6f5",
+      "tuning_epoch": 0,
+      "version": "0.1.64"
+    },
+    "hardware": {
+      "hard": {
+        "cpu": "Intel(R) Core(TM) i5-14400F",
+        "gpus": [
+          {
+            "name": "AMD GPU 0",
+            "vram_mib": 24560
+          }
+        ],
+        "hybrid": true,
+        "logical": 16,
+        "os": "Linux",
+        "pcie": null,
+        "physical": 10,
+        "ram_gib": 30
+      },
+      "soft": {
+        "driver": [],
+        "os_release": "7.0.0-43-generic"
+      }
+    },
+    "model": {
+      "bytes": 91965774272,
+      "files": [
+        {
+          "bytes": 91965774272,
+          "digest": "e21729fec9d4efb1a067675f569e8e5206344099ae4861ef1066d64ca2c6e479",
+          "method": "sha256-sampled-head-tail-mid",
+          "name": "Qwen3.8-Flash-Next-Gyro-M-TQ2_0.gguf"
+        }
+      ],
+      "sha256_shard1": "e21729fec9d4efb1a067675f569e8e5206344099ae4861ef1066d64ca2c6e479"
+    }
+  },
+  "measured": {
+    "decode_tok_s": 61.4,
+    "faster_pairs": 0,
+    "gain_decode_pct": 0.0,
+    "gain_pct": 0.0,
+    "gain_pp_pct": 0.0,
+    "pairs": 0,
+    "pp4k_tok_s": 723.5,
+    "pp_long_tok_s": null,
+    "rss_peak_mib": 19831.5,
+    "vram_peak_mib": 24090
+  },
+  "name": "Q2_0 128K – Full speed",
+  "noise": {
+    "aa_gap": 0.0,
+    "base_runs": [
+      61.4
+    ],
+    "drift": 0.0,
+    "noisy": false,
+    "spread": 0.0,
+    "threshold_pct": 3.0
+  },
+  "previous": null,
+  "recheck": {
+    "last_ok": null,
+    "last_ok_epoch": null,
+    "last_result": null,
+    "request_set": "recheck/1"
+  },
+  "schema": "strata.preset/1",
+  "settings": {
+    "args": {},
+    "env": {},
+    "per_request": {}
+  },
+  "slot": "d678e251d7548adf",
+  "tuner": {
+    "mode": "quick",
+    "outcome": "default_confirmed",
+    "seconds": 283.7,
+    "version": "1"
+  }
+}

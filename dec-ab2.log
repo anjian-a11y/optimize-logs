@@ -1,0 +1,12 @@
+== decode AB 23:25 ==
+== F mtp-max-t=2  set: --set mtp-max-t=2 ==
+F mtp-max-t=2	decode 49.7 tok/s	800 tok	步数 498	draft/步 0.75	接受 302/374=81%	token/步 1.61	显存忙 21.3%	功率 225W	热点 60C	GPU忙 92%
+== G mtp-max-t=1  set: --set mtp-max-t=1 ==
+G mtp-max-t=1	decode 37.4 tok/s	800 tok	步数 800	draft/步 0.00	接受 0/0=0%	token/步 1.00	显存忙 23.3%	功率 221W	热点 62C	GPU忙 92%
+== H t2+mtp-q4proj  set: --set mtp-max-t=2 --set mtp-q4=proj ==
+H t2+mtp-q4proj	decode 49.8 tok/s	800 tok	步数 492	draft/步 0.75	接受 308/370=83%	token/步 1.63	显存忙 21.2%	功率 228W	热点 63C	GPU忙 92%
+== I minp0.7  set: --set spec-min-p=0.7 ==
+I minp0.7	decode 46.2 tok/s	800 tok	步数 377	draft/步 1.73	接受 417/653=64%	token/步 2.11	显存忙 17.4%	功率 206W	热点 62C	GPU忙 90%
+== A2 基线复测  set:  ==
+A2 基线复测	decode 50.6 tok/s	800 tok	步数 416	draft/步 1.43	接受 384/594=65%	token/步 1.92	显存忙 19.9%	功率 220W	热点 63C	GPU忙 91%
+== 完成 23:32 ==

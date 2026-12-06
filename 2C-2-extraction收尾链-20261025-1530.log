@@ -1,0 +1,46 @@
+# 2C-2 extraction 收尾链施工日志（2026-10-25 15:30）
+
+## 任务
+bonsai_agent.py 四终局记忆钩子（mem_digest/harvest_skill/mem_flush/recap_failure）归并统一
+extraction 收尾链 mem_closeout，移植 zcode cursor 推进语义（extraction.ts:85-179）与两条
+跳过谓词（:68-83），#38 顺势记账两路。原料 digest_zcode_src.md §2.5+§七TOP5。
+
+## 施工（三波 patch，444 流程，18 处锚点全中一次过）
+1. 统一链 mem_closeout(hist, mode, accept) 四档：ok/fail/done/flush（纯存档档）；
+   散调点 9 处收口 6 处链调用，pool 每项冗余 mem_flush 直删
+2. cursor 状态位：MEM_CLOSEOUT（BONSAI_MEMCLOSEOUT 隔离，子程 .mco 同 .mf 模式）；
+   成功/no-op 清位、失败置位、下次收尾补跑；跳过轮不推位；hindsight 失败仅留痕
+3. 谓词两条：no-user-prose（≥3 词/中文 len≥6，[历史经验] 剥头，flush 档豁免）；
+   direct-memory-write（_DIRECT_MEM 谓词位：file 直写执行点置位，跳 digest/harvest）
+4. 样板收敛：三钩子 try 壳上收链层；slug+写盘收敛 _digest_dump；
+   recap_env_facts hardcode 收敛 ENV_FACTS 常量（存量不一致顺带修）
+
+## 关键裁决
+- MEM_FLUSH 分后端账保留（防 palace 重落，整钩子 cursor 替代会退化）
+- run_goal final=True 全出口链化后 ask 收尾点条件化（staged/nofinal 才补链）
+- 顺手修 recap_failure accept=None TypeError 边缘（无验收任务预算耗尽路径）
+
+## 净 diff
++111/-58 净 +53（3088→3141）。归并本体 ≈ 净 -2；净涨全为落地件 2/3 新增能力
+（cursor ~15 行/谓词 ~13 行/置位+隔离键 6 行）+ 注释 ~19 行。#38 -60 大头
+（五路物理瘦身）按纪律不在 2C。
+
+## 验收
+- 三连验：py_compile ✓ / keep_abilities 旧新 0/0 ✓ / --help RC=0 ✓
+- 函数级专项 /tmp/test_closeout.py：21/21 全过（四产物/失败重试清位/冒烟整链跳过/
+  dmw/flush 档豁免/跳过轮位存活/fail 档 accept 透传）
+- 端到端真引擎（18087 在线）：建文件小任务 -A 验收一轮 rc=0 →
+  agent_mem 87→88 / agent_skills 67→68 / memory session 实体在 /
+  cursor {"fail":[]} / env_facts 钩子照常调度（模型判无新知 no-op）
+- 事故与修复：v1 测试曾污染真实 env_facts.md 26 行（hardcode 绕过常量所致）
+  → 已清零复核，根因随收敛修复
+
+## 产物
+- commit ff3ba98（~/lrn/ai 仓：bonsai_agent.py + env_facts.md）
+- PK_TABLE.md §12 施工记录 + #38 行改判"=2C-2"
+- patch 脚本 /tmp/patch_bonsai_closeout{,2}.py + 第三波内联；测试 /tmp/test_closeout.py
+
+## 挂账
+- cursor 补跑输入=本次 hist（跨会话简化态），失败段原始 hist 不存档——
+  丢记忆事故 ≥2 次实证再考虑（与 2C-3 同触发线）
+- digest slug 遇 [历史经验] 前缀兜底 "task"（存量小瑕疵不扩面）

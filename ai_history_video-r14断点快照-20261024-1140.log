@@ -1,0 +1,26 @@
+# ai_history_video r14 断点快照（2026-10-24 11:40 用户去 Windows，停机保现场）
+
+## 停机状态
+- go 循环（r14 轮）已杀：llm bash 3520717 / timeout 3520748 / staged 主进程 3520749 / blk4 3719557
+- llama-server bonsai 已停（llm stop bonsai），GPU 清空至 448MiB/30W（qwen3-emb 也已杀）
+
+## r14 现场资产（已落盘，回来可续）
+- src/r14_legacy.tsx ✅ 5530 行/186 export/tsc 过（我正则代劳，10:30）
+- src/r14_contract.ts ✅ 2362B（blk2b 契约定稿：时长表 s1=2400/s2=1800/s3=1800、调色板、r14Get*）
+- src/r14_s2.tsx ✅ 14.3KB（blk4 原生写成，明斯基对抗+冰封两段，11:02 定稿）
+- src/r14_s1.tsx ✅ 我手写（11:36，感知机点亮，未跑 tsc——回来先验）
+- src/r14_s3.tsx ✗ 缺（blk5 未发车，待写：误差红波倒流+逐层点亮+2层长4层+Hinton 火柴人）
+- src/Composition_r14.tsx ✗ 旧残骸 248914B（06:34 旧波产物，待 blk6 重组装覆盖）
+- Root.tsx：r14 已注册（旧波写的，6000 帧）
+
+## 回来续跑清单
+1. npx tsc --noEmit 验 s1/s2/契约链
+2. 写 s3（或补发 agent；素材：plan 块5 段、s2 尾部 zoom 模式、stick_figure poseFromKeyframes）
+3. 重组装 Composition_r14.tsx（import legacy 全组件名+三幕+契约，保全闸查子串）
+4. npx tsc --noEmit → 渲 r14 → vl 评帧验三病（黄点速度≥120px/s/镜头停驻/动作语义）
+
+## 本轮战果（值得记的机制）
+- did_work 机械闸已 commit a814f69：零执行会话纯文字终答禁走机械验收收程（blk1/2/3 假完成病根：think 烧干→直出文字→tsc 对没写的文件 rc=0）
+- 挂账：验收不查产物存在性（blk3b 探索型空跑仍漏网）；llm agent TTY 加 -S 透传；-b 512→1024
+- 规格 v3（速度/镜头/动作三纪律）注入链验证通：staged 子 slot ask 开头全文前置（c32fa80）
+- agent 写 s1 三连败（think 烧干×2+研读绕圈 50min），最后我手写 200 行 20 分钟落定

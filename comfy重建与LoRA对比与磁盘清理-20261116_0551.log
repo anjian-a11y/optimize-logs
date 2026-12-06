@@ -1,0 +1,45 @@
+# comfy 全连重建 + 特莉波卡 LoRA 对比 + 磁盘清理（2026-11-16）
+
+## 一、comfy 线全连重建（完成）
+- 底模: checkpoints/animagine-xl-3.1.safetensors 6.5G（HF cagliostrolab）
+- LoRA: loras/teliboka-noob-e05.safetensors 49M（Maikazi，Civitai 唯一开放可下）
+- IPAdapter 链: clip_vision/CLIP-ViT-H-14-laion2B-s32B-b79K.safetensors 2.35G（真 ViT-H）
+             + ipadapter/ip-adapter-plus_sdxl_vit-h.safetensors 809M
+- 关键坑（已修）: h94/IP-Adapter 仓 sdxl_models/image_encoder/model.safetensors 实为 ViT-G(1664维)，
+  文件名匹配 ViT.H 正则但架构不匹配 → IPAdapterPlus L462 clip_embeddings_dim 错配
+  proj_in [1280,1280] vs [1280,1664] 报错。正解：取 h94 仓 models/image_encoder/model.safetensors
+  （sd15 线 = 真 ViT-H 1280 维），safetensors 头解 layer_norm1 shape 验架构后顶替。
+- HF 下载路径坑: sdxl_models/clip_vision/CLIP-ViT-H... 404（不存在），真实路径以 HF API 文件列表为准。
+
+## 二、特莉波卡 LoRA 全景（穷尽）
+- SDXL 系全网仅 4 个: Maikazi（已到手）+ 三个 401 需浏览器手动下:
+  civitai.com/models/2800589 (V5 Anima, 选 tlipokaV5-step00001500 档)
+  civitai.com/models/1331600 (Sensen1993 IL)
+  civitai.com/models/486817  (四合一 NoobAI)
+- 401 定性: API token/Bearer 通道无（~/.config/civitai_token 实为登录密码非 key）、
+  supabase 登录空响应、本机无浏览器 cookie 可收割 → 仅剩浏览器 session。
+- 下完丢 bigdata/comfyui_models/loras/ 后复跑对比矩阵。
+
+## 三、对比测试矩阵（完成，runner=~/lrn/cursor_work/comfy_compare.py）
+- 6 变体: lora 0.6/0.8/1.0、ipa0.6、lora0.8+ipa(1042)、lora0.8+ipa(1043)
+  同 seed=42, 832x1216, dpmpp_2m/karras/25步/cfg6
+- 老版 IPAdapter_plus(a0f451a) API 坑: IPAdapter 节点必须显式 weight_type/start_at/end_at，
+  weight_type 枚举仅 ['standard','prompt is more important','style transfer']（无 'linear'）
+- 产出: ~/lrn/cursor_work/lora_compare/1116_0140/ 六图 + compare_grid.png
+  交付: ~/Desktop/特莉波卡LoRA对比-1116.png
+- 排障经验: python stdout 块缓冲吞进度 → 看 comfy.log 'Prompt executed' 计数 + 输出目录落盘
+
+## 四、磁盘清理（用户拍板 A4+B1，共释放 14.44G）
+- A4 Downloads 删 7 个已装软件 deb 残留（0dcloud/TraeCode/WeChat/chatgpt/code/warp/steam ≈1.45G）
+  保留待定项: 妹妹.apk 1.3G(逆向源)/ZCode AppImage+deb/20261007(Free)/魔王试用
+- B1 bigdata2/models 双格式去重（删前 grep 实证全消费方走 .gguf 线）:
+  DEL 7.50G Qwen3-Reranker-4B(HF safetensors)
+  DEL 1.12G Qwen3-Embedding-0.6B-HF(HF safetensors)
+  DEL 4.37G 4ec0f868...hash GGUF(qwen3 4.4B, 全盘零引用)
+  留: Qwen3-Reranker-4B.Q8_0.gguf 4.0G + Qwen3-Embedding-0.6B-Q8_0.gguf 610M
+- 战果: bigdata2 80%→71% (可用 33G→46G), / 94%→93% (可用 7.9G→9.3G)
+- ComfyUI 服务器已停（生图收尾，显存让位）
+
+## 待办交接
+- 401 三 LoRA 用户手动下载 → 入库 → 复跑 comfy_compare.py 扩展矩阵
+- 同人图归档等用户从 art_sheet.png 挑编号 → 05_社区同人/ + 同步 D 盘

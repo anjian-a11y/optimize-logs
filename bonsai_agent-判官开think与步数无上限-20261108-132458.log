@@ -1,0 +1,54 @@
+# bonsai_agent 判官开 think + 步数无上限战报（1108 13:24）
+
+用户令（1108）：①判官开 think ②步数上限去掉 ③不 commit 直接干。
+对象：~/lrn/ai/bonsai_agent.py（HEAD 8c84eac 之上的工作区改动）。
+
+## 改动清单（7 项）
+
+1. **判官开 think**（_goal_judge :5180）：`llm(msg, temp=0.1, no_think=True, ...)` → 去 no_think
+   ——深思考后出 JSON；返回侧剥 <think> 块（:5186）原样保留，schema 循环两试不变。
+   代价：judge_tok 单列变胖、每次判卷多等几十秒（56 tok/s）；收益：判卷质量（待实战实证）。
+
+2. **MAX_STEPS=40 常量删**（原 :22）——单任务工具循环步数上限整体摘除。
+
+3. **循环头**（agent_loop 原 :3976-3993）：`step, cap = 0, MAX_STEPS` → `step = 0`；
+   `if step > cap:` 整块删（含退出否决钩子 continue_run 奖 3 步——无步数顶即无"轮次截断"，钩子死代码一并清）。
+
+4. **_EXIT 死键清尾**（:3879 + _exit_why :3888 + :3972）：cont 键/veto 参数/cont=0 全删——
+   cont 只被否决钩子消费，钩子删后属入口收口后的死纵深。
+
+5. **循环外收尾**（原 :4593-4596）："{cap} 步上限"打印 → "退出（exit_reason=…，共 {step} 步，步数无上限）"；
+   `_ctl_state(reason or "turns_cap", cap)` → `_ctl_state(reason, step)`。
+   唯一到达此处的 break=goal 预算硬顶（已标 turns_cap），`if not reason` 兜底保留。
+
+6. **两处注释口径**（:4327/:4345）："循环本身由 MAX_STEPS 兜" → "循环由预算硬顶/ctx 顶兜底"。
+
+7. **run_goal docstring**（:5279）："3 程 × MAX_STEPS" → "3 程，步数无上限"。
+
+## 步数上限摘除后的兜底链（去掉保险丝≠裸奔）
+
+- goal 模式：GOAL_TOK_CAP 2M tok / GOAL_WALL_CAP 90min 预算硬顶（:3972+，_budget_summary 求终答不裸停）
+- TTY 交互：ctx 45k 顶截断→compact；用户 Ctrl+C
+- 通用：复读保险丝（_llm_once looped）、三振账（blocked）、NO_NEXT_ACTION 停机闸、件3 故障账
+- 注意：TTY 交互模式无预算硬顶——模型纠结循环时只能靠 ctx 顶/三振/Ctrl+C 兜，长会话烧 token 风险自担（用户明令去掉，接受）
+
+## 过程事故与教训
+
+**并行 SearchReplace 竞态**：同批次多个编辑基于同一旧版本写回，后写覆盖先写——
+本战 3 处改动被静默回退（MAX_STEPS 删/两处注释/_EXIT 定义+收尾块），其中收尾块回退后引用已删的
+cap 变量=运行时 NameError（py_compile 查不出）。发现链：grep 残留→逐一补删→git diff hunk 对照。
+**纪律固化：同文件多处编辑一律串行，验证只信 git diff + grep 终态，不信单次编辑的成功回执。**
+
+## 验证
+
+- py_compile OK；--help 冒烟 RC=0
+- 残留扫描：MAX_STEPS/exit_veto/cap 死引用/cont 键 = 0（:5753 argparse dest="cont" 无关保留）
+- ruff 对照（HEAD 32 错 vs 工作区 35 错）：3 个新增全部落在 1107 夜班遗留 7 hunk
+  （:512 jsmap 重构 S110、:2826 mem_warm S110），今日改动零新增
+- 未 commit（用户明令）；1107 夜班 7 hunk 仍未提交（非本线，挂账）
+
+## 挂账
+
+- 判官开 think 的质量增益待实战实证（judge_tok 曲线对比：think 前后判卷准确率/否决冤案率）
+- WorkBuddy 登录页被 ChatGPT 抢（chatgpt.desktop MimeType 抢注 x-scheme-handler/http+https+codex，
+  mimeapps.list 已查 https=firefox 但 chatgpt.desktop 仍注册 http/https——待用户定夺修法）未完待续

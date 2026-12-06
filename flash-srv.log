@@ -1,0 +1,19 @@
+    Checking the engine for this computer…
+    Engine 0.1.64 (hip) is installed.
+    gyro Gyro-M is already installed with these choices.
+    Writing this launch's settings…
+    Settings are saved.
+    A server of this preset stopped earlier and was never cleared; clearing it before the start…
+    Starting the engine and loading the model. The first start can take a few minutes.
+    Loading the model… 15 s
+    Loading the model… 30 s
+    The model is loaded and answering.
+    Ready: http://127.0.0.1:8080
+    Strata is serving.
+
+Strata is serving.
+  This computer  http://127.0.0.1:8080/v1
+  Anthropic apps http://127.0.0.1:8080   (Claude Code: ANTHROPIC_BASE_URL, no /v1 at the end)
+  Engine log     ~/.local/state/strata/launch/gyro-m-fast.engine.log   (follow it: strata logs --follow)
+  Watch it:    strata monitor --url http://127.0.0.1:8080
+  Connect an app:  strata connect opencode      Stop:  strata launch --stop --preset "gyro-m-fast"

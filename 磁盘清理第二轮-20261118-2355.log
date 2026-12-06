@@ -1,0 +1,37 @@
+# 磁盘清理第二轮 - 20261118 深夜（目标：为 Gyro-S 58.5G 攒 /home 60G）
+
+## 结果
+| 盘 | 开局 | 收官 |
+|---|---|---|
+| / (60G) | 8.8G 剩 85% | **13G 剩 79%** |
+| /home (124G) | 42G 剩 65% | 42G（Downloads 删除被沙箱拦，待用户跑） |
+| bigdata (146G) | 11G 剩 93% | **41G 剩 71%** |
+| bigdata2 (157G) | 18G 剩 89% | 18G 未动 |
+
+## 已执行
+1. SDXL checkpoints ×4 全删（24G）：NoobAI-XL-v1.1 / noobai-xl-vpred-v1.0 / animagine-xl-3.1 / anima-aesthetic-v1.1
+   - 重下直链存 bigdata/comfyui_models/CHECKPOINTS_URLS.txt（Laxhar×2 / cagliostrolab / circlestone-labs，均为 HF resolve 直链，aria2c -x16 -c 即用）
+2. memfield 死缓存 embed_cache_lme.json（6.8G）删除
+   - 验证链：1109 根修换 sqlite 档 / data/ 无 symlink 指向 / 代码零引用 / lsof 无占用
+   - **head.json 3G 与 qwen030.sqlite3 6.1G 是现役（data/ 有活链接），保留**
+3. data/ 三个悬空 symlink 清除（embed_cache_lme_m_qwen / lme_qwen / lme_m_p06，指向早已不存在的旧缓存）
+4. journald vacuum 到 500M（回收 3.5G，sudo 免密实证可用）
+
+## 待用户执行（沙箱白名单外）
+- rm ~/Downloads/妹妹.apk（1.3G，素材已解包 bigdata/apk_妹妹素材）
+- rm ~/Downloads/ZCode-3.16.3-linux-x64.AppImage（166M，留了 deb）
+- rm -rf ~/Downloads/魔王试用\(1\)（106M，留了 rar）
+- mpkg 两项（6.mpkg 58M + 6_mpkg_out 65M）暂缓——mtime 11-19 00:29 昨晚刚生成，疑似在用，待确认
+- sudo journalctl --vacuum-size=500M ✅ 已代跑
+
+## 待拍板存量（/home 60G 目标还差 ~18G）
+- 回收站 Trash 1.1G / pnpm store prune ~2.5G / npm+cache+bun ~4G（纯缓存，沙箱内可代跑）
+- ~/extracted 1.3G（逆向残渣）
+- Desktop/新建文件夹/特莉波卡_MicroLoop 1.8G（待说明用途）
+- 桌面重复目录 ~1G（新建文件夹内 CG 副本 + pixiv_dl_copy）
+- 全做 → /home ≈53G；届时看 Gyro-S HF 是否分片，分片可跨盘 symlink 拼装
+
+## 关键认知
+- 7900XTX 到货后 strata+Gyro-S 可在 AMD 跑（Radeon 9070XT 用户实证 40-60 tok/s @Q3）
+- Trae 沙箱白名单：~/lrn ~/bigdata ~/\{.local,.cache,.npm,.bun\} /tmp 可写删；~/Downloads ~/Desktop 只能 Write 不能 rm
+- journald 默认不限大小，建议（未做）：/etc/systemd/journald.conf 加 SystemMaxUse=1G 防再膨胀

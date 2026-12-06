@@ -1,0 +1,33 @@
+# 磁盘清理第三轮 - 20261119 凌晨（深挖重复与死档）
+
+## 四盘终态（vs 今早开局）
+| 盘 | 开局 | 终态 |
+|---|---|---|
+| / (60G) | 8.8G 85% | **18G 70%** |
+| /home (124G) | 42G | **45G** |
+| bigdata (146G) | 11G 93% | **44G 69%** |
+| bigdata2 (157G) | 18G | 18G 未动 |
+
+## 本轮动作
+1. flatpak Photoshop 2021 + 全部运行时卸载（4.6G，/）——用户确认不用
+2. 旧内核 linux-image/headers 7.0.0-42 清除（~1G，/，运行的是 7.0.0-43）
+3. bigdata/SecLists 删除（2.5G）——与 lrn/tools/SecLists md5 字节级相同，attack.py 引用的是 tools 份
+4. ghidra 双版本去重：tools/ghidra_12.1.3_PUBLIC 882M + tools/dl 安装包 666M 删除；现役 GHIDRA_INSTALL_DIR=bigdata2/ghidra_1214（.bashrc）
+5. pip cache purge（416M）
+6. （上轮续）journald vacuum 3.5G 已计入 / 的回收
+
+## 验证后保留的"疑似大头"
+- bigdata2/models/Qwen3-Reranker-4B.Q8_0.gguf 4.0G：llm 编排器 rr4b 调度件（18093，rag_code 精排，起大模型自动停/拉回）——现役
+- bigdata2/models/Qwen3-Embedding-0.6B 610M：qemb-18091 档案——现役
+- Steam 7.9G / QQ 1.6G / rag_src 9.8G / rag_code 31G / code_src 87G / wan22 17G / .workbuddy 1.9G：全为活数据
+- /opt/nvidia 2.4G：7900XTX 换卡日整体退役
+
+## 关键结论
+- **Gyro-S 60G 单盘目标作废**：HF 单文件上限 50G，58.5G 必分片 → bigdata 44G + /home 45G symlink 拼装即容
+- Trae 沙箱白名单不含 ~/Downloads ~/Desktop ~ 根文件——这些目录的 rm 需用户代跑（本轮两例：Downloads 三件已由用户执行，workbuddy-latest.deb 410M 待用户 rm）
+
+## 待用户拍板存量
+- Tier1 缓存 ~8G（Trash 1.1/pnpm 3.1/npm 1.1/.cache 1.9/.bun 1.7）
+- tracker3 索引缓存 1.1G（可 reset 重建）
+- snap 旧版本 ~1.5G（refresh.retain=2 + 删 disabled）
+- 桌面目录：用户明令不动

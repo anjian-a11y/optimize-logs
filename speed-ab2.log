@@ -1,0 +1,10 @@
+== v2 21:58 ==
+  [参数] --serve --pack --native --ple-gguf --expert-profile --expert-cache --prefill --spec --spec-min-p --mtp --max-context --kv --resident-experts --vram-reserve-mib --batch
+A 基线	中位 74.2 tok/s	四次 66.1, 74.0, 78.3, 74.4	命中 97.8%
+  [参数] --serve --pack --native --ple-gguf --expert-profile --expert-cache --prefill --spec --spec-min-p --mtp --max-context --kv --resident-experts --vram-reserve-mib --host-core --batch
+B host-core=last	中位 72.7 tok/s	四次 74.2, 71.1, 66.6, 80.3	命中 98.4%
+  [参数] --serve --pack --native --ple-gguf --expert-profile --expert-cache --prefill --spec --spec-min-p --mtp --max-context --kv --resident-experts --vram-reserve-mib --pool-workers --batch
+C pool-workers=8	中位 78.7 tok/s	四次 75.0, 80.3, 81.8, 77.1	命中 97.8%
+  [参数] --serve --pack --native --ple-gguf --expert-profile --expert-cache --prefill --spec --spec-min-p --mtp --max-context --kv --resident-experts --vram-reserve-mib --batch
+A2 基线复测	中位 75.3 tok/s	四次 76.0, 73.5, 74.7, 83.2	命中 98.4%
+== 完成 22:02 ==

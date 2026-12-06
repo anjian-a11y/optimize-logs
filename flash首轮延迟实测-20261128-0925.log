@@ -1,0 +1,41 @@
+# flash/Gyro-M 首轮延迟实测（llm agent 第一句话 82s 分解）
+
+日期：2026-11-28 09:19-09:21 | 方法：pty(script) 跑真实 `llm agent`（isatty → 预热哑请求+readline 均真实触发），管道首喂"1+1等于几"，watch 2s 采样 + engine.log/server.log 对齐 + py-spy 栈取证
+
+## 时间线（发车 09:19:40 → 回复完成 09:21:02，总 82s）
+
+| # | 阶段 | 耗时 | 证据（engine.log / server.log） |
+|---|------|------|------|
+| 1 | agent 启动链 | ~2s | 发车→哑请求达 server |
+| 2 | 预热哑请求 prefill | 19.2s | prompt 5140 tok = 0 reused + 5140 read in 19181 ms (268 tok/s)，内含 8.2s GPU 暂停 |
+| 3 | **空档（非 prefill 非 decode）** | **31.3s** | `graphics driver paused the GPU for 31314 ms between requests while Linux moved memory the GPU uses` |
+| 4 | probe 工具探测请求 | 6.7s | prompt 1128 tok (tools schema) read in 6747 ms |
+| 5 | 真请求 prefill | 11.4s | prompt 7301 tok read in 11358 ms (642.8 tok/s) |
+| 6 | 真请求 decode | 1.1s | 28 tok in 1057 ms (26.5 tok/s)，drafts accepted 13/45（MTP 正常） |
+
+合计 ≈ 82s ✓
+
+## 根因结论
+
+1. **31.3s 空档 = amdgpu GPU 暂停（38%，最大头）**：Linux 内存迁移 GPU buffer（TTM evict/move）。触发条件成立：expert RAM 驻留 19.71GiB + 巨量 page cache IO（哑请求期 OS read 41.6GB / 15.7 万 major faults）→ 内存压力回收。模型此间完全不动——即用户感知"很久且不在 prefill"。
+2. **KV 前缀复用全 0**：三连请求（哑 5140 → probe 1128 → 真 7301）全部 `0 reused` 全量 read。预热哑请求灌的 KV 未被真请求复用——预热的 19.2s 白花（第 2 大头兼第 5 阶段变慢原因）。真请求 642.8 tok/s 靠 page cache 热而非 KV 复用。
+3. probe 6.7s 是 agent 架构成本（_NATIVE 每进程重探，无跨会话缓存）。
+4. decode 26.5 tok/s 短输出正常（28 tok MTP accept 13/45）。
+
+## 附：测试方法坑
+
+- 管道直灌（非 pty）：_tty_readline 非 TTY 分支只轮询 _TASKQ 不读 stdin（bonsai_agent L1880），首句永不被消费——必须 script pty 包裹
+- RunCommand 非阻塞发车输出全重定向文件时进程会被提前收割（T1/T2 教训），需 setsid nohup 后台化
+- py-spy：pip PEP668 要 --break-system-packages，ptrace 要 sudo，装于 ~/.local/bin
+
+## 待修项 → 处置状态
+
+- **probe 跨进程缓存 ✅ 已修（1128）**：_probe_tools 结论落 /tmp/agent_native_probe.json（键 model+url），新 agent 进程直接命中，省 6.7s；OSError 未定论不落缓存（llm 自愈链下次重探）
+- **KV 0 复用 ✅ 已修 agent 侧（1128b，commit 69f5ca3）**：根因=前缀错配双重——哑请求无 tools（A 路真实请求带 tools，模板渲染前缀在 tools 注入点分叉）+ probe 裸 "hi" 无 SYS（整条前缀不同且单 slot 下冲掉哑请求灌好的 KV）。修复：探针请求带 SYS 头 + 哑请求先探针再按 A/B 结论带/不带 tools 发同前缀请求。修后预期真请求复用 ~85%（SYS+tools 段全 reused，只读 user 增量 ~1.1k），首轮 82s → 预计 ~35-40s（若 GPU 暂停不复发则 ~25s）。**验证待 workbuddy 释放后跑**（引擎侧不动，纯 agent 代码已 commit）
+- **GPU 暂停 31.3s ⏳ 方案①已实施（1128c，等下次引擎冷启动验证）**：
+  - 现象：amdgpu `paused the GPU for 31314 ms between requests while Linux moved memory the GPU uses`（TTM buffer 迁移）
+  - 触发链：resident-experts 19.71GiB RAM 驻留 + 哑请求期 page cache IO 41.6GB/15.7 万 major faults → 内存压力 → 回收迁移
+  - **修复（方案①不动 strata，用户定夺）**：`~/bin/llm` start_flash() 挂钩——引擎启动路径内、launch 前从 preset 读 model_path，`setsid nohup ionice -c3 cat 模型文件` 后台整读 91.9GB 灌 page cache，把首触 major fault 挪到引擎 1-2min 加载窗（磁盘空闲期）。引擎活着时此代码永不执行（不打扰在跑任务）；换 preset 自动跟随模型路径；ionice idle 不抢引擎 IO
+  - 剩余候选（未做，用户指令搁置）：② `--vram-reserve-mib` ↑ / 降 resident-experts；③ vm.min_free_kbytes / mlock——若预热后 pause 行仍出现再上
+  - 验证：下次引擎冷启动后同 pty 实测，看 engine.log pause 行是否消失 + 首触 faults 是否全 minor
+  - 附注：agent 侧修复后预热/probe 均在用户打字窗口后台跑，即使暂停复发也大概率不落在首响应路径上

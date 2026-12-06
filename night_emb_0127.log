@@ -1,0 +1,181 @@
++ cd ~/lrn
+++ seq 1 60
++ for i in $(seq 1 60)
++ '[' -f ~/bigdata2/models/Qwen3-Embedding-0.6B-Q8_0.gguf ']'
++ sleep 20
++ for i in $(seq 1 60)
++ '[' -f ~/bigdata2/models/Qwen3-Embedding-0.6B-Q8_0.gguf ']'
++ sleep 20
++ for i in $(seq 1 60)
++ '[' -f ~/bigdata2/models/Qwen3-Embedding-0.6B-Q8_0.gguf ']'
++ sleep 20
++ for i in $(seq 1 60)
++ '[' -f ~/bigdata2/models/Qwen3-Embedding-0.6B-Q8_0.gguf ']'
++ sleep 20
++ for i in $(seq 1 60)
++ '[' -f ~/bigdata2/models/Qwen3-Embedding-0.6B-Q8_0.gguf ']'
++ sleep 20
++ for i in $(seq 1 60)
++ '[' -f ~/bigdata2/models/Qwen3-Embedding-0.6B-Q8_0.gguf ']'
++ sleep 20
++ for i in $(seq 1 60)
++ '[' -f ~/bigdata2/models/Qwen3-Embedding-0.6B-Q8_0.gguf ']'
++ break
++ '[' -f ~/bigdata2/models/Qwen3-Embedding-0.6B-Q8_0.gguf ']'
++ echo '=== gguf ready ==='
+=== gguf ready ===
+++ ss -tlnp
+++ awk '/:18088/ {print $NF}'
+++ grep -oP 'pid=\K[0-9]+'
++ kill 1854804
++ sleep 3
++ GGML_BACKEND_PATH=/usr/lib/ollama/cuda_v13/libggml-cuda.so
++ LD_LIBRARY_PATH=/usr/lib/ollama:/usr/lib/ollama/cuda_v13
++ nohup /usr/lib/ollama/llama-server -m ~/bigdata2/models/Qwen3-Embedding-0.6B-Q8_0.gguf --host 127.0.0.1 --port 18088 --pooling last -c 8192 -ngl 99 -fa on --no-webui
+++ seq 1 30
++ for i in $(seq 1 30)
++ grep -q ok
++ curl -s http://127.0.0.1:18088/health
++ sleep 2
++ for i in $(seq 1 30)
++ grep -q ok
++ curl -s http://127.0.0.1:18088/health
++ sleep 2
++ for i in $(seq 1 30)
++ curl -s http://127.0.0.1:18088/health
++ grep -q ok
++ sleep 2
++ for i in $(seq 1 30)
++ grep -q ok
++ curl -s http://127.0.0.1:18088/health
++ sleep 2
++ for i in $(seq 1 30)
++ grep -q ok
++ curl -s http://127.0.0.1:18088/health
++ sleep 2
++ for i in $(seq 1 30)
++ grep -q ok
++ curl -s http://127.0.0.1:18088/health
++ sleep 2
++ for i in $(seq 1 30)
++ grep -q ok
++ curl -s http://127.0.0.1:18088/health
++ sleep 2
++ for i in $(seq 1 30)
++ curl -s http://127.0.0.1:18088/health
++ grep -q ok
++ sleep 2
++ for i in $(seq 1 30)
++ grep -q ok
++ curl -s http://127.0.0.1:18088/health
++ sleep 2
++ for i in $(seq 1 30)
++ grep -q ok
++ curl -s http://127.0.0.1:18088/health
++ sleep 2
++ for i in $(seq 1 30)
++ grep -q ok
++ curl -s http://127.0.0.1:18088/health
++ sleep 2
++ for i in $(seq 1 30)
++ grep -q ok
++ curl -s http://127.0.0.1:18088/health
++ sleep 2
++ for i in $(seq 1 30)
++ grep -q ok
++ curl -s http://127.0.0.1:18088/health
++ sleep 2
++ for i in $(seq 1 30)
++ curl -s http://127.0.0.1:18088/health
++ grep -q ok
++ sleep 2
++ for i in $(seq 1 30)
++ grep -q ok
++ curl -s http://127.0.0.1:18088/health
++ sleep 2
++ for i in $(seq 1 30)
++ grep -q ok
++ curl -s http://127.0.0.1:18088/health
++ sleep 2
++ for i in $(seq 1 30)
++ grep -q ok
++ curl -s http://127.0.0.1:18088/health
++ sleep 2
++ for i in $(seq 1 30)
++ grep -q ok
++ curl -s http://127.0.0.1:18088/health
++ sleep 2
++ for i in $(seq 1 30)
++ grep -q ok
++ curl -s http://127.0.0.1:18088/health
++ sleep 2
++ for i in $(seq 1 30)
++ grep -q ok
++ curl -s http://127.0.0.1:18088/health
++ sleep 2
++ for i in $(seq 1 30)
++ curl -s http://127.0.0.1:18088/health
++ grep -q ok
++ sleep 2
++ for i in $(seq 1 30)
++ grep -q ok
++ curl -s http://127.0.0.1:18088/health
++ sleep 2
++ for i in $(seq 1 30)
++ curl -s http://127.0.0.1:18088/health
++ grep -q ok
++ sleep 2
++ for i in $(seq 1 30)
++ grep -q ok
++ curl -s http://127.0.0.1:18088/health
++ sleep 2
++ for i in $(seq 1 30)
++ curl -s http://127.0.0.1:18088/health
++ grep -q ok
++ sleep 2
++ for i in $(seq 1 30)
++ grep -q ok
++ curl -s http://127.0.0.1:18088/health
++ sleep 2
++ for i in $(seq 1 30)
++ curl -s http://127.0.0.1:18088/health
++ grep -q ok
++ sleep 2
++ for i in $(seq 1 30)
++ grep -q ok
++ curl -s http://127.0.0.1:18088/health
++ sleep 2
++ for i in $(seq 1 30)
++ grep -q ok
++ curl -s http://127.0.0.1:18088/health
++ sleep 2
++ for i in $(seq 1 30)
++ grep -q ok
++ curl -s http://127.0.0.1:18088/health
++ sleep 2
++ curl -s http://127.0.0.1:18088/health
++ echo 'FATAL: emb srv dead'
+FATAL: emb srv dead
++ tail -20
++ cat /tmp/emb_qwen_srv.log
+0.00.420.171 I cmn  common_param: common_params_print_info: verbosity = 3 (adjust with the `-lv N` CLI arg)
+0.00.420.392 I srv          init: The UI is disabled
+0.00.420.394 I srv          init: Use --ui/--no-ui (or deprecated --webui/--no-webui) to enable/disable
+0.00.420.685 W srv  llama_server: -----------------
+0.00.420.686 W srv  llama_server: CORS is set to allow all origins ('*') and no API key is set
+0.00.420.687 W srv  llama_server: this can be a security risk (cross-origin attacks)
+0.00.420.687 W srv  llama_server: more info: https://github.com/ggml-org/llama.cpp/pull/25655
+0.00.420.687 W srv  llama_server: -----------------
+0.00.421.944 I srv    load_model: loading model '~/bigdata2/models/Qwen3-Embedding-0.6B-Q8_0.gguf'
+0.00.702.964 W common_fit_params: failed to fit params to free device memory: n_gpu_layers already set by user to 99, abort
+0.00.808.129 W load: control-looking token: 128247 '</s>' was not control-type; this is probably a bug in the model. its type will be overridden
+0.00.968.476 E ggml_backend_cuda_buffer_type_alloc_buffer: allocating 298.23 MiB on device 0: cudaMalloc failed: out of memory
+0.00.968.483 E ggml_gallocr_reserve_n_impl: failed to allocate CUDA0 buffer of size 312715264
+0.00.968.484 E graph_reserve: failed to allocate compute buffers
+0.00.969.932 E llama_init_from_model: failed to initialize the context: failed to allocate compute pp buffers
+0.00.969.936 E cmn  common_init_: failed to create context with model '~/bigdata2/models/Qwen3-Embedding-0.6B-Q8_0.gguf'
+0.00.969.938 E cmn  common_init_: failed to create context with model '~/bigdata2/models/Qwen3-Embedding-0.6B-Q8_0.gguf'
+0.00.969.942 E srv    load_model: failed to create_context with model '~/bigdata2/models/Qwen3-Embedding-0.6B-Q8_0.gguf'
+0.00.969.943 I srv    operator(): operator(): cleaning up before exit...
+0.00.970.358 E srv  llama_server: exiting due to model loading error
++ exit 1

@@ -1,0 +1,38 @@
+# 视频 r39 加强 × rag/skill 闸实测（2026-10-19 晚 ~ 10-20 00:35 收口）
+
+## 任务
+用 bonsai_agent goal 模式跑视频加强（prompt 中性不明示查库），验证 rag_code/skill 闸是否真被用上。
+项目：~/lrn/out/vs_bonsai（r38 最后版 video_r38_1620p.mp4 10/18 16:10）。
+
+## r39 产物（全部验证 ✅）
+- src/Composition_r39.tsx：101KB 新文件（原 Composition.tsx 99KB 未动）
+- src/Root.tsx：注册 r39 composition（1500帧/30fps/1920×1080），原注册保留
+- out/video_r39.mp4：62.1MB / 50s / 1920×1080 / 30fps（ffprobe 验证）
+- 4 项升级：ImpactRing 落地冲击环、卡片 boxShadow 投影、beltTicks 第二层纹理、
+  beltShake 落地震动（translateY 抖动，sin(f*18) 超奈奎斯特 agent 自纠为 sin(f*6)）
+- r38 原版文件全部未动（用户"不覆盖原文件"要求满足）
+
+## 闸实测结论（核心交付）
+1. **模型自主调用 = 零**：整任务 agent 从未主动跑 rag_code.py / skill_find。
+   SYS 行两次压不住实证（r31-38 视频任务 + 本次 r39）→ 按机械闸判据升闸不再试提示词。
+2. **四层闸分布摸清**：
+   - rag_on_error：命令报错才触发（本任务命令基本全 rc=0，未触发）
+   - rag_on_write（L864-891，1018 已有）：WRITE_RE 匹配写/改码命令 → rag_code+skill 附回灌。
+     本轮实证触发过（agent fedit 改码时），但 query=`"vs_bonsai Composition_r39"` 文件名抽词，
+     检索质量存疑（查的是仓库名+文件名词，不是改动的语义内容）
+   - mem_warm（goal/首问入口）：原检索源只有 蒸馏层/ragsess/palace/memory MCP/skill_find，
+     **rag_code 原本不在**——这就是"入口不查库"的根因
+   - 真空档：任务规划期（读码/设计阶段）无任何闸覆盖
+3. **本轮 patch（commit 已落）**：
+   - mem_warm 尾部加 rag_code 入口预检索（timeout 120，hit 截 1000 字）+ skill 注入拆独立硬文案
+   - SYS 行 L70 触发条件扩展（commit b502fe5）
+   - **本任务进程启动于 patch 前，未享受**——下个 goal 任务起生效
+4. **goal 模式行为观察**：无 -A 验收命令时"纯文字终答回灌逼续"驱使 agent 加戏
+   （第二渲 beltShake 即由此而来），最后陷入"总结被逼续/命令被重复论断阻断"死循环，手动 StopCommand 收。
+   → 教训：goal 任务要么带 -A 验收命令，要么预期 agent 会多干一轮。
+
+## 待办遗留
+- r38_good.tsx 备份更新（沿用 bak 惯例）
+- ~/lrn/ai 仓 tmp*.py 清理（防丢 commit 78f92d0 混入）
+- env_facts.md 补 api.github.com 直连可达事实
+- 下个 goal 任务验证新 mem_warm 闸（观察 [rag_code 预检索] 是否出现在入口回灌）

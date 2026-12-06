@@ -1,0 +1,36 @@
+# 3D-3 gemini 预算分配层三件——验收收口战报（2026-10-25）
+
+## 验收对象
+- commit 204464f（gemini 预算分配层三件移植，净 +132/-6，3250→3385）
+- 基线 aa33167（3D-2.5 收口版）→ HEAD 工作区干净（仅无关 untracked：env_archive.md / frame_review.py）
+
+## 四件实审（git show diff 逐条核对）
+1. 件1 倒序预算截断 _budget_truncate：挂 compact 入口，新→旧倒序；预算内全保真 / 超预算旧大输出截尾 30 行（_BT_LINES）+全文落盘 bt_<pid>_<n>+自解释尾巴 [Tool output collapsed: N bytes omitted, full at <path>]；幂等=尾巴已含即跳；落盘失败不截（:441-446 fallback 同构）
+2. 件2 检索豁免集：_RETRIEVAL_CMDS 9 命令（cat/head/tail/grep/rg/ag/find/fd/ls，endsWith 变体吃 ripgrep 类后缀）挂 mech/microcompact 折叠层；_tool_out_ix 尾 3 条保护轮（_RECENT_TOOL_PROT=3）；预算层无豁免（映射裁决：豁免折叠≠豁免预算，两层各司其职）
+3. 件3 llm 失败降级：_cond["llm_fail"] 连败计数，≥2 后非强制压缩纯机械（llm_degrade fuse_log）；hard=force 旁路可再试；真成功才复位，截半/降级路径不复位
+4. 参数四件套：_TOOL_BUDGET_TOK=9000（chars//3 口径，COMPACT_AT 1/4）/ _BT_LINES=30 / _BT_FLOOR=1500 / _RECENT_TOOL_PROT=3；截半梯子遵守"已截不重截"
+
+## 复跑验收套（验收方独立复跑，与施工自报一致）
+- test_gem_budget_layer.py：40/40 过
+  - S1 倒序截断 40KB / rc 行保 / 尾 30 行=原文末 30 行 / 落盘逐字节 / 幂等二压零变化零新文件
+  - S1b 字面巨 grep 场景：40KB grep 旧条截断带尾巴 + 预算内 grep 双保真
+  - S2 豁免判定表 11 + mech/microcompact/保护轮
+  - S3 llm 6-6-0 失败降级 + hard 旁路复位
+- test_2b7_llm_condenser.py 回归：18/18 过（weak 档逐字节等——"llm 层施工不动 weak mech"红线保持）
+- keep_abilities.py（基线 aa33167 对 HEAD）：0/0 保全（python 源无大写组件，口径与历史批次一致）
+- --help RC=0；py_compile 过
+
+## 施工记录核对
+PK_TABLE.md §十五（施工方自写，含源行号/映射裁决/参数依据/回归调校），验收方补"复跑全一致、收口无打回项"一行。
+
+## 回归调校记录（施工方，验收方认可）
+2B-7 S1 场景尾补 3 条工具输出——保护轮语义下 last-3 工具轮落池内受保护属有意行为变化，补齐后恢复 weak 逐字节等可测性。合理：测的是"llm 层不动 weak mech"，场景构造适配新语义不改判据。
+
+## 结论
+3D-3 收口。无打回项，无挂账。
+
+## 战场状态
+- 主线铁律下一棒 3B-1（评测基建）：用户已发车，跑完后验收
+- 写主文件队列（3B-1 后）：3D-1（aider 双件）→ 3D-4（smolagents 三连）→ 3D-2（ccb 双件）→ 3D-5②（goal-verifier）
+- 空闲通道可插：3B-7（纯研读）/ 3D-6（GUI 一期，独立文件）
+- 挂账不变：3D-2.5 中转站侧验收 / 3A-2 真端点复验 S2 / 3B-6 引擎缓存调优 / slug 收口件

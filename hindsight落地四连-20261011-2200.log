@@ -1,0 +1,68 @@
+# hindsight 落地 + wakaru SYS 行 + 收尾四连（2026-10-11 晚）
+
+承接《腰部收编与机械闸-20261011-2105.log》。用户指令"除了打靶都做"（t1-t5 清单）。
+
+## t1 拉回 bonsai ✓
+- llm start bonsai：18087 GPU 主力 + bge 18088 CPU + qemb 18091 CPU 档全绿
+
+## t2 pentagi 监督移植 ✓（前段已完）
+- 连击闸 commit b57ab77（命令维度连击≥5 硬拦 / 3-4 软警告），单测全绿
+
+## t3 wakaru SYS 挂行 ✓
+- 实测（前段）：npx wakaru webpack5 dist → ESM 模块树还原 PASS
+- 本段：SYS 工具表挂 wakaru 行（Ghidra 行后），patch 脚本 /tmp/patch_agent_wakaru.py
+- commit fca7217；注意 os.replace 掉了 555 权限（git 显示 mode 100755→100644），已 chmod 555 回
+- **教训：patch 脚本收尾补 os.chmod(P, 0o555)（以后所有 555 锁文件 patch 照加）**
+
+## t4 hindsight 记忆系统落地 ✓（本段主战场）
+
+### 安装：venv + torch 借壳（用户纠偏关键）
+- `python3 -m venv ~/lrn/hindsight_venv`（系统 pip PEP 668 拦截，专用 venv 隔离）
+- pip install hindsight-api 首跑拉 torch CUDA 全家已烧 3.3G 缓存 22min
+- **用户纠偏"torch本地有啊"** → 实测 comfyui_venv = Python 3.14.4 + torch 2.14.0+cu130，与
+  hindsight_venv 同 Python 版本（cp 通用），杀 pip 改借壳：
+  - dist-info 成对拷（borrow_torch.py）+ rsync 整目录（nvidia/torch/triton/sympy/...）
+  - 坑1：per-package 目录名猜测在 nvidia/cu13 新布局下落空 → rsync 整目录一把梭
+  - 坑2：libcudnn.so.9 缺失 = nvidia/ 没拷全，rsync 后解决
+  - 验证：import torch OK 2.14.0+cu130 cuda True（numpy 警告无碍，pip 后补装）
+- 重跑 pip install hindsight-api 0.10.3：resolver 见 torch 已满足跳过全家，秒级装完余下依赖
+  （litellm/fastapi/sentence-transformers/pg0-embedded 等）
+
+### 起服务三坑
+1. **HF 拉卡**：reranker(ms-marco-MiniLM-L-6-v2) 走 huggingface.co 直连 unreachable，
+   https_proxy 传了但 huggingface_hub 的 HEAD 没吃到 → hf download 也卡大文件
+   → 解：wget 直连 hf-mirror（国内 CDN 直连 564KB/s，不走代理），90M 模型 3min 到手，
+   sha256 与 etag 一致，手工放 blobs + snapshot 软链，服务侧 HF_HUB_OFFLINE=1 禁外联
+2. **CUDA OOM**：8G 显存 bonsai 占满，reranker 抢 cuda:0 直接炸
+   → 解：服务 env CUDA_VISIBLE_DEVICES=（对进程隐藏 GPU），MiniLM CPU 跑够用
+3. 端口探测：root 404 正常，openapi.json 可拉全 API 面
+
+### 全本地方案终配（~/lrn/ai/hindsight_srv.sh，755）
+- LLM：openai provider → http://127.0.0.1:18087/v1 → bonsai（Connection verified）
+- Embedding：openai provider → http://127.0.0.1:18088/v1 → bge-m3（dim 1024，免下载免常驻）
+- Reranker：local ms-marco-MiniLM-L-6-v2 @ CPU
+- 存储：pg0 内嵌 postgres（127.0.0.1:5432/hindsight，免外部 DB）
+- 服务 8888，MCP /mcp，worker 内嵌轮询（slots=10）
+
+### 冒烟全绿
+- retain：POST /v1/default/banks/default/memories {"items":[{"content":...}]}
+  → bonsai 吃 3441in/1937out 真跑事实抽取+实体消解（6 实体入图谱）
+- recall：问"embedding 服务跑在哪个端口"命中"bge-m3 在 18088"——跨词面语义检索正确
+  （semantic 0.69 + reranker 0.99 双路分）
+- 持久化：pkill 重启后 recall 仍命中（pg0 落盘）✓
+- 脚本可复起：nohup hindsight_srv.sh → /health=200 ✓
+
+### 待接（下段可选）
+- bonsai_agent 挂 hindsight 工具行（retain/recall 进 SYS 工具表）
+- reflect / consolidate 深度玩法；bank 按项目隔离
+
+## 环境/资产快照
+- git ~/lrn/ai HEAD = fca7217（本段 +1：wakaru 行；前段 b57ab77 连击闸、cc52c84 ghapi）
+- ~/lrn/hindsight_venv（torch 借壳 2.14.0+cu130，nvidia 库 rsync 自 comfyui_venv）
+- ~/lrn/ai/hindsight_srv.sh（启动脚本）+ /tmp/hindsight_srv.log（服务日志）
+- ~/.cache/huggingface：cross-encoder/ms-marco-MiniLM-L-6-v2（reranker，已 offline 化）
+- ~/.cache/pip 3.3G（torch CUDA 全家残缓，未清——可 pip cache purge 回收）
+
+## 铁律新增
+- 555 锁文件 patch 脚本收尾必须 chmod 回（os.replace 丢权限）
+- HF 大文件直连 hf-mirror 比走 0dcloud 快（huggingface_hub 的请求不吃 https_proxy）

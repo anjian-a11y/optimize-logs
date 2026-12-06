@@ -1,0 +1,46 @@
+# agent 能力加装（2026-10-10 00:20）
+
+用户拍板"加吧"的 4 项增强，自查发现 2 项已存在，实做 2 项。
+
+## 结论一览
+
+| 项 | 状态 | 说明 |
+|---|---|---|
+| a1 长任务目标周期注入 | 已存在 | bonsai_agent.py L544-551 每步回灌 [目标对照]（step>=4 取最新真实 user 消息，1010 已修取尾） |
+| a2 会话结束自动回写 env_facts | **本次新增** | 抽 recap_env_facts(hist) 共用函数，TTY 退出 + goal 验收双钩子 |
+| a3 playwright headless | 已存在 | 12401 browsereye 服务（pid 2041，/render /net /act），SYS L38-42 已有指引；首渲染冷启动 >3s 属正常 |
+| a4 fedit 自动 lint 反馈 | **本次新增** | ~/bin/fedit 替换成功后自动 lint：.py→ruff、.sh/bash shebang→bash -n，rc=0 静默 |
+
+## a2 改动（bonsai_agent.py，555 锁 patch 纪律）
+
+- L601 新函数 recap_env_facts(hist)：llm 复盘（temp=0.2, max 300 tok）取尾 12 条消息，"无"不写，非空 append `~/lrn/ai/env_facts.md`（`- [日期]` 头，300 字截断）
+- L628 run_goal 验收 rc=0 分支改为调用（原内联 10 行删除）
+- L738-739 main() while 循环外（exit/EOF/Ctrl-D 都汇合处）：`any("```bash" in m.content for m in hist[1:])` 干过活才触发
+- chmod u+w → 3×fedit → chmod 555 → py_compile 过 → commit a4a2dd8
+
+## a4 改动（~/bin/fedit，755 无锁）
+
+- 顶部加 RUFF 常量 = ~/lrn/ai/venv/bin/ruff（系统无全局 ruff，which 空）
+- lint_feedback(path)：.py→ruff check；.sh/.bash 或 shebang 前缀（4 种）→bash -n；其他文件静默返回 ""
+- OK 输出行拼接 lint_feedback；rc=0 无附加，错则附 `\nlint rc=N:\n<摘要500字>`
+
+## 冒烟验证
+
+- .py 语法错：ruff invalid-syntax 反馈附上 ✓
+- .sh 语法错：bash -n 行4 语法错误反馈附上 ✓
+- .txt：无 lint 行 ✓；干净 .py：OK 后静默 ✓
+
+## 环境查证（排除项）
+
+- ruff 不在 ai_venv/bin 外的任何位置（~/lrn/ai_venv、~/.local/bin、/usr/local/bin、python3 -m 均无）→ fedit 固定全路径
+- 12401 之前 curl 3s 超时 = 服务活着但冷启动慢，ss 确认 LISTEN 127.0.0.1:12401
+
+## git
+
+- ~/lrn/ai HEAD a4a2dd8（工作区另有 distill_alias.py 等别项脏文件未动）
+- ~/bin 无 git 仓（fedit 历来不入仓）
+
+## 遗留（低优）
+
+- 655 仓 build-fts+emb 增量未跑
+- web_scraper daemon 重启用新代码

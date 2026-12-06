@@ -1,0 +1,31 @@
+[项目] harness_upgrade Goal 5：nanobot + semble_rs 极简骨架对照
+[产物] ~/lrn/out/harness_upgrade/digest_minimal.md（26493B / 汉字 4618 / 268 行）
+[完成时间] 2026-10-25
+
+核心发现：
+1. nanobot 并不极简——agent 模块 24,239 行（全仓 315K），"极简"只在抽象层：
+   Loop(编排)/Runner(迭代)/Tool(JSON Schema)/Session(JSONL) 四件。
+   真正的迭代循环 runner._run_core 仅 ~470 行，与我们的 395 行同量级。
+2. semble_rs 不是 agent harness——零 LLM 零循环零会话的确定性检索/压缩工具层；
+   失败处理零闸（eprintln+exit），代表"智能进工具、闸就不需要"的第三路线。
+3. nanobot 失败闸仅 6 道（empty×2/length×3/malformed 三级/历史修复四件/
+   预算求终答/错误分类）——不堆闸的原因是结构性的：原生 tool_calls 协议下
+   格式漂移不存在 + 强模型不犯复读烧干病。
+4. 孤儿配对修复两家独立同构（我们 :1185 vs nanobot governance:892）——
+   协议闭合是模型无关必备件的最强证据。
+
+最高价值产出：「闸逐条判定」表 17 行
+- 必备 7 族：安全/验收/协议闭合/压缩/预算/连击类/审计
+- 弱模型特化 6 族（换强端点可整族拆约 700-800 行）：复读三层/think 五道/
+  方言翻译四层/纯文字族四道/rag 喂料/记忆蒸馏
+- 可砍 2 处：停滞闸（did_work+验收已覆盖）、三套重发计数并一套
+- 闸 3（方言翻译）拆的前置是"端点支持 function calling"而非"换强模型"——
+  两者不同步，接 tools 端点先用 bonsai 也能拆
+
+验收核对：
+1. digest_minimal.md 存在，汉字 4618 ≥4000 ✓
+2. 对照表三方（bonsai/nanobot/semble_rs）齐全，8 个维度 ✓
+3. file:line 抽查 8 处全部命中（runner.py:81/governance:699/base.py:210/
+   plan.rs:190/digest.rs:104/bonsai:1750/633/main.rs:212）✓
+4. 闸判定表 17 行 ≥10 ✓
+纪律：两源仓只读未改；全程追加制落盘。

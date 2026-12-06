@@ -1,0 +1,781 @@
++ cd ~/lrn
++ pgrep -f 'llama-server.*18088'
++ xargs -r kill
++ sleep 4
++ ok=
++ GGML_BACKEND_PATH=/usr/lib/ollama/cuda_v13/libggml-cuda.so
++ LD_LIBRARY_PATH=/usr/lib/ollama:/usr/lib/ollama/cuda_v13
++ setsid nohup /usr/lib/ollama/llama-server -m ~/bigdata2/models/Qwen3-Embedding-0.6B-Q8_0.gguf --host 127.0.0.1 --port 18088 --embeddings --pooling last -c 16384 -ngl 99 -b 16384 -ub 4096 -fa on --no-webui
+++ seq 1 45
++ for i in $(seq 1 45)
++ grep -q ok
++ curl -s --noproxy '*' http://127.0.0.1:18088/health
++ sleep 2
++ for i in $(seq 1 45)
++ grep -q ok
++ curl -s --noproxy '*' http://127.0.0.1:18088/health
++ ok=1
++ break
++ '[' -z 1 ']'
++ echo '=== emb srv up (c=32768) ==='
+=== emb srv up (c=32768) ===
++ python3 -
+  emb 150 chunks (6.7/s)
+  emb 283 chunks (9.9/s)
+  emb 473 chunks (12.4/s)
+  emb 623 chunks (13.8/s)
+  emb 773 chunks (14.7/s)
+  emb 923 chunks (15.3/s)
+  emb 1073 chunks (15.9/s)
+  emb 1164 chunks (16.0/s)
+  emb 1314 chunks (16.3/s)
+  emb 1464 chunks (16.9/s)
+  emb 1546 chunks (16.8/s)
+  emb 1696 chunks (17.3/s)
+  emb 1846 chunks (17.7/s)
+  emb 1996 chunks (17.7/s)
+  emb 2067 chunks (17.8/s)
+  emb 2217 chunks (18.1/s)
+  emb 2348 chunks (18.1/s)
+  emb 2492 chunks (18.3/s)
+  emb 2585 chunks (18.5/s)
+  emb 2770 chunks (18.9/s)
+  emb 2920 chunks (19.0/s)
+  emb 3040 chunks (19.0/s)
+  emb 3190 chunks (19.6/s)
+  emb 3340 chunks (19.7/s)
+  emb 3490 chunks (19.3/s)
+  emb 3642 chunks (19.2/s)
+  emb 3792 chunks (19.3/s)
+  emb 3942 chunks (19.3/s)
+  emb 4092 chunks (19.4/s)
+  emb 4242 chunks (19.4/s)
+  emb 4392 chunks (19.5/s)
+  emb 4542 chunks (19.5/s)
+  emb 4621 chunks (19.6/s)
+  emb 4724 chunks (19.6/s)
+  emb 4792 chunks (19.5/s)
+  emb 4878 chunks (19.5/s)
+  emb 5028 chunks (19.6/s)
+  emb 5178 chunks (19.8/s)
+  emb 5271 chunks (19.8/s)
+  emb 5421 chunks (20.0/s)
+  emb 5625 chunks (20.1/s)
+[50/492] repos | cum 5625 chunks (280s)
+  emb 5775 chunks (20.2/s)
+  emb 5927 chunks (20.4/s)
+  emb 6016 chunks (20.3/s)
+  emb 6166 chunks (20.3/s)
+  emb 6262 chunks (20.3/s)
+  emb 6329 chunks (20.3/s)
+  emb 6479 chunks (20.4/s)
+  emb 6567 chunks (20.4/s)
+  emb 6717 chunks (20.5/s)
+  emb 6893 chunks (20.5/s)
+  emb 7047 chunks (20.6/s)
+  emb 7197 chunks (20.6/s)
+  emb 7347 chunks (20.8/s)
+  emb 7497 chunks (20.6/s)
+  emb 7647 chunks (20.7/s)
+  emb 7797 chunks (20.7/s)
+  emb 7947 chunks (20.8/s)
+  emb 8097 chunks (20.8/s)
+  emb 8293 chunks (20.9/s)
+  emb 8438 chunks (20.8/s)
+  emb 8583 chunks (20.7/s)
+  emb 8733 chunks (20.7/s)
+  emb 8835 chunks (20.7/s)
+  emb 8978 chunks (20.7/s)
+  emb 9128 chunks (20.8/s)
+  emb 9278 chunks (20.7/s)
+  emb 9428 chunks (20.8/s)
+  emb 9578 chunks (20.8/s)
+  emb 9728 chunks (20.7/s)
+  emb 9878 chunks (20.7/s)
+  emb 9961 chunks (20.7/s)
+  emb 10025 chunks (20.7/s)
+  emb 10159 chunks (20.7/s)
+  emb 10269 chunks (20.7/s)
+[100/492] repos | cum 10269 chunks (496s)
+  emb 10419 chunks (20.5/s)
+  emb 10569 chunks (20.5/s)
+  emb 10760 chunks (20.5/s)
+  emb 10845 chunks (20.5/s)
+  emb 10995 chunks (20.5/s)
+  emb 11145 chunks (20.5/s)
+  emb 11295 chunks (20.5/s)
+  emb 11445 chunks (20.5/s)
+  emb 11550 chunks (20.3/s)
+  emb 11763 chunks (20.3/s)
+  emb 11921 chunks (20.2/s)
+  emb 12071 chunks (20.3/s)
+  emb 12235 chunks (20.3/s)
+  emb 12392 chunks (20.4/s)
+  emb 12542 chunks (20.4/s)
+  emb 12692 chunks (20.5/s)
+  emb 12842 chunks (20.5/s)
+  emb 13040 chunks (20.6/s)
+  emb 13190 chunks (20.6/s)
+  emb 13340 chunks (20.6/s)
+  emb 13427 chunks (20.6/s)
+  emb 13577 chunks (20.6/s)
+  emb 13727 chunks (20.6/s)
+  emb 13877 chunks (20.6/s)
+  emb 14047 chunks (20.4/s)
+  emb 14151 chunks (20.4/s)
+  emb 14281 chunks (20.4/s)
+  emb 14370 chunks (20.4/s)
+  emb 14437 chunks (20.4/s)
+  emb 14541 chunks (20.4/s)
+  emb 14691 chunks (20.4/s)
+  emb 14874 chunks (20.4/s)
+  emb 15024 chunks (20.5/s)
+[150/492] repos | cum 15024 chunks (732s)
+  emb 15220 chunks (20.6/s)
+  emb 15370 chunks (20.6/s)
+  emb 15520 chunks (20.6/s)
+  emb 15609 chunks (20.6/s)
+  emb 15759 chunks (20.6/s)
+  emb 15872 chunks (20.6/s)
+  emb 16022 chunks (20.5/s)
+  emb 16113 chunks (20.5/s)
+  emb 16210 chunks (20.4/s)
+  emb 16364 chunks (20.4/s)
+  emb 16509 chunks (20.4/s)
+  emb 16659 chunks (20.5/s)
+  emb 16767 chunks (20.4/s)
+  emb 16934 chunks (20.5/s)
+  emb 17132 chunks (20.5/s)
+  emb 17282 chunks (20.6/s)
+  emb 17367 chunks (20.6/s)
+  emb 17568 chunks (20.6/s)
+  emb 17718 chunks (20.6/s)
+  emb 17868 chunks (20.7/s)
+  emb 18018 chunks (20.7/s)
+  emb 18168 chunks (20.7/s)
+  emb 18318 chunks (20.8/s)
+  emb 18401 chunks (20.8/s)
+  emb 18579 chunks (20.8/s)
+  emb 18670 chunks (20.8/s)
+  emb 18820 chunks (20.8/s)
+  emb 18977 chunks (20.8/s)
+  emb 19127 chunks (20.8/s)
+  emb 19277 chunks (20.8/s)
+  emb 19427 chunks (20.8/s)
+  emb 19577 chunks (20.7/s)
+  emb 19659 chunks (20.7/s)
+  emb 19809 chunks (20.7/s)
+  emb 19980 chunks (20.7/s)
+[200/492] repos | cum 19980 chunks (963s)
+  emb 20143 chunks (20.8/s)
+  emb 20255 chunks (20.8/s)
+  emb 20430 chunks (20.8/s)
+  emb 20580 chunks (20.9/s)
+  emb 20716 chunks (20.9/s)
+  emb 20789 chunks (20.9/s)
+  emb 20886 chunks (20.9/s)
+  emb 21036 chunks (20.9/s)
+  emb 21186 chunks (20.9/s)
+  emb 21339 chunks (20.9/s)
+  emb 21416 chunks (20.9/s)
+  emb 21574 chunks (20.9/s)
+  emb 21722 chunks (20.9/s)
+  emb 21872 chunks (20.9/s)
+  emb 22059 chunks (20.9/s)
+  emb 22209 chunks (21.0/s)
+  emb 22383 chunks (21.0/s)
+  emb 22573 chunks (21.0/s)
+  emb 22738 chunks (20.9/s)
+  emb 22888 chunks (20.9/s)
+  emb 22955 chunks (20.9/s)
+  emb 23124 chunks (20.9/s)
+  emb 23274 chunks (21.0/s)
+  emb 23342 chunks (21.0/s)
+  emb 23492 chunks (21.0/s)
+  emb 23642 chunks (21.0/s)
+  emb 23792 chunks (21.1/s)
+  emb 23897 chunks (21.1/s)
+  emb 24095 chunks (21.0/s)
+  emb 24245 chunks (21.0/s)
+  emb 24395 chunks (21.0/s)
+  emb 24545 chunks (21.0/s)
+  emb 24656 chunks (21.1/s)
+  emb 24806 chunks (21.1/s)
+[250/492] repos | cum 24806 chunks (1176s)
+  emb 24956 chunks (21.1/s)
+  emb 25106 chunks (21.1/s)
+  emb 25256 chunks (21.2/s)
+  emb 25363 chunks (21.1/s)
+  emb 25513 chunks (21.1/s)
+  emb 25663 chunks (21.1/s)
+  emb 25862 chunks (21.2/s)
+  emb 26012 chunks (21.2/s)
+  emb 26162 chunks (21.2/s)
+  emb 26312 chunks (21.2/s)
+  emb 26462 chunks (21.2/s)
+  emb 26619 chunks (21.2/s)
+  emb 26769 chunks (21.2/s)
+  emb 26853 chunks (21.2/s)
+  emb 27003 chunks (21.3/s)
+  emb 27153 chunks (21.3/s)
+  emb 27303 chunks (21.3/s)
+  emb 27379 chunks (21.3/s)
+  emb 27529 chunks (21.3/s)
+  emb 27733 chunks (21.3/s)
+  emb 27883 chunks (21.3/s)
+  emb 28033 chunks (21.3/s)
+  emb 28183 chunks (21.3/s)
+  emb 28387 chunks (21.3/s)
+  emb 28537 chunks (21.3/s)
+  emb 28737 chunks (21.4/s)
+  emb 28887 chunks (21.4/s)
+  emb 29037 chunks (21.4/s)
+  emb 29187 chunks (21.4/s)
+  emb 29296 chunks (21.4/s)
+  emb 29446 chunks (21.4/s)
+  emb 29596 chunks (21.5/s)
+  emb 29746 chunks (21.5/s)
+  emb 29896 chunks (21.5/s)
+  emb 30006 chunks (21.5/s)
+  emb 30156 chunks (21.4/s)
+  emb 30306 chunks (21.4/s)
+  emb 30456 chunks (21.4/s)
+  emb 30641 chunks (21.4/s)
+  emb 30791 chunks (21.4/s)
+  emb 30941 chunks (21.5/s)
+[300/492] repos | cum 30941 chunks (1442s)
+  emb 31091 chunks (21.5/s)
+  emb 31240 chunks (21.5/s)
+  emb 31390 chunks (21.5/s)
+  emb 31540 chunks (21.5/s)
+  emb 31695 chunks (21.6/s)
+  emb 31845 chunks (21.6/s)
+  emb 31995 chunks (21.5/s)
+  emb 32150 chunks (21.5/s)
+  emb 32250 chunks (21.5/s)
+  emb 32400 chunks (21.5/s)
+  emb 32550 chunks (21.5/s)
+  emb 32703 chunks (21.6/s)
+  emb 32853 chunks (21.6/s)
+  emb 33003 chunks (21.6/s)
+  emb 33164 chunks (21.6/s)
+  emb 33314 chunks (21.5/s)
+  emb 33513 chunks (21.5/s)
+  emb 33683 chunks (21.5/s)
+  emb 33833 chunks (21.5/s)
+  emb 33983 chunks (21.6/s)
+  emb 34133 chunks (21.6/s)
+  emb 34318 chunks (21.6/s)
+  emb 34468 chunks (21.6/s)
+  emb 34555 chunks (21.6/s)
+  emb 34672 chunks (21.6/s)
+  emb 34748 chunks (21.6/s)
+  emb 34898 chunks (21.6/s)
+  emb 35015 chunks (21.6/s)
+  emb 35165 chunks (21.5/s)
+  emb 35315 chunks (21.6/s)
+  emb 35465 chunks (21.6/s)
+  emb 35644 chunks (21.6/s)
+  emb 35794 chunks (21.5/s)
+  emb 35944 chunks (21.5/s)
+  emb 36061 chunks (21.5/s)
+  emb 36211 chunks (21.6/s)
+  emb 36361 chunks (21.6/s)
+  emb 36511 chunks (21.6/s)
+  emb 36584 chunks (21.6/s)
+  emb 36734 chunks (21.6/s)
+  emb 36884 chunks (21.5/s)
+  emb 37073 chunks (21.6/s)
+  emb 37223 chunks (21.6/s)
+  emb 37373 chunks (21.6/s)
+  emb 37545 chunks (21.5/s)
+  emb 37695 chunks (21.5/s)
+  emb 37845 chunks (21.5/s)
+  emb 37957 chunks (21.5/s)
+  emb 38049 chunks (21.5/s)
+  emb 38199 chunks (21.5/s)
+  emb 38380 chunks (21.6/s)
+  emb 38542 chunks (21.6/s)
+  emb 38721 chunks (21.6/s)
+  emb 38897 chunks (21.6/s)
+  emb 38963 chunks (21.6/s)
+  emb 39175 chunks (21.6/s)
+  emb 39325 chunks (21.6/s)
+  emb 39475 chunks (21.6/s)
+  emb 39625 chunks (21.6/s)
+  emb 39775 chunks (21.6/s)
+  emb 39925 chunks (21.6/s)
+  emb 40075 chunks (21.6/s)
+  emb 40225 chunks (21.6/s)
+  emb 40360 chunks (21.6/s)
+  emb 40455 chunks (21.6/s)
+  emb 40605 chunks (21.6/s)
+  emb 40755 chunks (21.6/s)
+  emb 40905 chunks (21.6/s)
+  emb 41055 chunks (21.6/s)
+  emb 41199 chunks (21.6/s)
+  emb 41349 chunks (21.6/s)
+  emb 41499 chunks (21.6/s)
+  emb 41649 chunks (21.6/s)
+  emb 41744 chunks (21.6/s)
+  emb 41894 chunks (21.6/s)
+  emb 42044 chunks (21.6/s)
+  emb 42194 chunks (21.6/s)
+  emb 42344 chunks (21.6/s)
+[400/492] repos | cum 42344 chunks (1957s)
+  emb 42541 chunks (21.6/s)
+  emb 42691 chunks (21.6/s)
+  emb 42841 chunks (21.6/s)
+  emb 43053 chunks (21.5/s)
+  emb 43224 chunks (21.5/s)
+  emb 43374 chunks (21.5/s)
+  emb 43527 chunks (21.5/s)
+  emb 43720 chunks (21.5/s)
+  emb 43870 chunks (21.5/s)
+  emb 44020 chunks (21.6/s)
+  emb 44177 chunks (21.5/s)
+  emb 44279 chunks (21.5/s)
+  emb 44388 chunks (21.5/s)
+  emb 44503 chunks (21.5/s)
+  emb 44653 chunks (21.5/s)
+  emb 44803 chunks (21.5/s)
+  emb 44953 chunks (21.5/s)
+  emb 45103 chunks (21.5/s)
+  emb 45270 chunks (21.6/s)
+  emb 45420 chunks (21.6/s)
+  emb 45511 chunks (21.6/s)
+  emb 45661 chunks (21.5/s)
+  emb 45773 chunks (21.5/s)
+  emb 45923 chunks (21.5/s)
+  emb 46073 chunks (21.5/s)
+  emb 46172 chunks (21.5/s)
+  emb 46336 chunks (21.5/s)
+  emb 46506 chunks (21.5/s)
+  emb 46656 chunks (21.6/s)
+  emb 46844 chunks (21.6/s)
+  emb 46994 chunks (21.6/s)
+  emb 47149 chunks (21.6/s)
+  emb 47317 chunks (21.6/s)
+  emb 47467 chunks (21.6/s)
+  emb 47617 chunks (21.6/s)
+[450/492] repos | cum 47617 chunks (2206s)
+  emb 47767 chunks (21.6/s)
+  emb 47880 chunks (21.6/s)
+  emb 48030 chunks (21.6/s)
+  emb 48205 chunks (21.6/s)
+  emb 48355 chunks (21.6/s)
+  emb 48505 chunks (21.6/s)
+  emb 48655 chunks (21.6/s)
+  emb 48738 chunks (21.6/s)
+  emb 48888 chunks (21.6/s)
+  emb 49014 chunks (21.6/s)
+  emb 49164 chunks (21.6/s)
+  emb 49314 chunks (21.6/s)
+  emb 49484 chunks (21.6/s)
+  emb 49633 chunks (21.6/s)
+  emb 49785 chunks (21.6/s)
+  emb 49935 chunks (21.6/s)
+  emb 50085 chunks (21.6/s)
+  emb 50235 chunks (21.7/s)
+  emb 50358 chunks (21.6/s)
+  emb 50508 chunks (21.6/s)
+  emb 50658 chunks (21.6/s)
+  emb 50808 chunks (21.6/s)
+  emb 51016 chunks (21.6/s)
+  emb 51166 chunks (21.5/s)
+  emb 51316 chunks (21.5/s)
+  emb 51497 chunks (21.5/s)
+  emb 51590 chunks (21.5/s)
+  emb 51740 chunks (21.5/s)
+  emb 51878 chunks (21.5/s)
+  emb 51968 chunks (21.5/s)
+  emb 52118 chunks (21.5/s)
+  emb 52330 chunks (21.5/s)
+[492/492] repos | cum 52330 chunks (2430s)
+EMB build done: 52330 chunks, vec (52330, 1024)
+build_emb done in 2430s
++ '[' 0 -ne 0 ']'
++ echo '=== rebuild done ==='
+=== rebuild done ===
++ ok=
++ bash ~/lrn/ai/llamasrv_rr4b.sh
+++ seq 1 60
++ for i in $(seq 1 60)
++ grep -q ok
++ curl -s --noproxy '*' http://127.0.0.1:18090/health
++ sleep 3
++ for i in $(seq 1 60)
++ grep -q ok
++ curl -s --noproxy '*' http://127.0.0.1:18090/health
++ sleep 3
++ for i in $(seq 1 60)
++ grep -q ok
++ curl -s --noproxy '*' http://127.0.0.1:18090/health
++ sleep 3
++ for i in $(seq 1 60)
++ grep -q ok
++ curl -s --noproxy '*' http://127.0.0.1:18090/health
++ sleep 3
++ for i in $(seq 1 60)
++ grep -q ok
++ curl -s --noproxy '*' http://127.0.0.1:18090/health
++ sleep 3
++ for i in $(seq 1 60)
++ grep -q ok
++ curl -s --noproxy '*' http://127.0.0.1:18090/health
++ sleep 3
++ for i in $(seq 1 60)
++ grep -q ok
++ curl -s --noproxy '*' http://127.0.0.1:18090/health
++ sleep 3
++ for i in $(seq 1 60)
++ curl -s --noproxy '*' http://127.0.0.1:18090/health
++ grep -q ok
++ sleep 3
++ for i in $(seq 1 60)
++ grep -q ok
++ curl -s --noproxy '*' http://127.0.0.1:18090/health
++ sleep 3
++ for i in $(seq 1 60)
++ grep -q ok
++ curl -s --noproxy '*' http://127.0.0.1:18090/health
++ sleep 3
++ for i in $(seq 1 60)
++ grep -q ok
++ curl -s --noproxy '*' http://127.0.0.1:18090/health
++ sleep 3
++ for i in $(seq 1 60)
++ grep -q ok
++ curl -s --noproxy '*' http://127.0.0.1:18090/health
++ sleep 3
++ for i in $(seq 1 60)
++ grep -q ok
++ curl -s --noproxy '*' http://127.0.0.1:18090/health
++ sleep 3
++ for i in $(seq 1 60)
++ grep -q ok
++ curl -s --noproxy '*' http://127.0.0.1:18090/health
++ sleep 3
++ for i in $(seq 1 60)
++ grep -q ok
++ curl -s --noproxy '*' http://127.0.0.1:18090/health
++ sleep 3
++ for i in $(seq 1 60)
++ grep -q ok
++ curl -s --noproxy '*' http://127.0.0.1:18090/health
++ sleep 3
++ for i in $(seq 1 60)
++ grep -q ok
++ curl -s --noproxy '*' http://127.0.0.1:18090/health
++ sleep 3
++ for i in $(seq 1 60)
++ grep -q ok
++ curl -s --noproxy '*' http://127.0.0.1:18090/health
++ sleep 3
++ for i in $(seq 1 60)
++ grep -q ok
++ curl -s --noproxy '*' http://127.0.0.1:18090/health
++ sleep 3
++ for i in $(seq 1 60)
++ grep -q ok
++ curl -s --noproxy '*' http://127.0.0.1:18090/health
++ sleep 3
++ for i in $(seq 1 60)
++ grep -q ok
++ curl -s --noproxy '*' http://127.0.0.1:18090/health
++ sleep 3
++ for i in $(seq 1 60)
++ grep -q ok
++ curl -s --noproxy '*' http://127.0.0.1:18090/health
++ sleep 3
++ for i in $(seq 1 60)
++ grep -q ok
++ curl -s --noproxy '*' http://127.0.0.1:18090/health
++ sleep 3
++ for i in $(seq 1 60)
++ grep -q ok
++ curl -s --noproxy '*' http://127.0.0.1:18090/health
++ sleep 3
++ for i in $(seq 1 60)
++ grep -q ok
++ curl -s --noproxy '*' http://127.0.0.1:18090/health
++ sleep 3
++ for i in $(seq 1 60)
++ grep -q ok
++ curl -s --noproxy '*' http://127.0.0.1:18090/health
++ sleep 3
++ for i in $(seq 1 60)
++ grep -q ok
++ curl -s --noproxy '*' http://127.0.0.1:18090/health
++ sleep 3
++ for i in $(seq 1 60)
++ grep -q ok
++ curl -s --noproxy '*' http://127.0.0.1:18090/health
++ sleep 3
++ for i in $(seq 1 60)
++ grep -q ok
++ curl -s --noproxy '*' http://127.0.0.1:18090/health
++ sleep 3
++ for i in $(seq 1 60)
++ grep -q ok
++ curl -s --noproxy '*' http://127.0.0.1:18090/health
++ sleep 3
++ for i in $(seq 1 60)
++ grep -q ok
++ curl -s --noproxy '*' http://127.0.0.1:18090/health
++ sleep 3
++ for i in $(seq 1 60)
++ grep -q ok
++ curl -s --noproxy '*' http://127.0.0.1:18090/health
++ sleep 3
++ for i in $(seq 1 60)
++ grep -q ok
++ curl -s --noproxy '*' http://127.0.0.1:18090/health
++ sleep 3
++ for i in $(seq 1 60)
++ grep -q ok
++ curl -s --noproxy '*' http://127.0.0.1:18090/health
++ sleep 3
++ for i in $(seq 1 60)
++ grep -q ok
++ curl -s --noproxy '*' http://127.0.0.1:18090/health
++ sleep 3
++ for i in $(seq 1 60)
++ grep -q ok
++ curl -s --noproxy '*' http://127.0.0.1:18090/health
++ sleep 3
++ for i in $(seq 1 60)
++ grep -q ok
++ curl -s --noproxy '*' http://127.0.0.1:18090/health
++ sleep 3
++ for i in $(seq 1 60)
++ grep -q ok
++ curl -s --noproxy '*' http://127.0.0.1:18090/health
++ sleep 3
++ for i in $(seq 1 60)
++ grep -q ok
++ curl -s --noproxy '*' http://127.0.0.1:18090/health
++ sleep 3
++ for i in $(seq 1 60)
++ curl -s --noproxy '*' http://127.0.0.1:18090/health
++ grep -q ok
++ sleep 3
++ for i in $(seq 1 60)
++ grep -q ok
++ curl -s --noproxy '*' http://127.0.0.1:18090/health
++ sleep 3
++ for i in $(seq 1 60)
++ grep -q ok
++ curl -s --noproxy '*' http://127.0.0.1:18090/health
++ sleep 3
++ for i in $(seq 1 60)
++ grep -q ok
++ curl -s --noproxy '*' http://127.0.0.1:18090/health
++ sleep 3
++ for i in $(seq 1 60)
++ grep -q ok
++ curl -s --noproxy '*' http://127.0.0.1:18090/health
++ sleep 3
++ for i in $(seq 1 60)
++ grep -q ok
++ curl -s --noproxy '*' http://127.0.0.1:18090/health
++ sleep 3
++ for i in $(seq 1 60)
++ grep -q ok
++ curl -s --noproxy '*' http://127.0.0.1:18090/health
++ sleep 3
++ for i in $(seq 1 60)
++ grep -q ok
++ curl -s --noproxy '*' http://127.0.0.1:18090/health
++ sleep 3
++ for i in $(seq 1 60)
++ curl -s --noproxy '*' http://127.0.0.1:18090/health
++ grep -q ok
++ sleep 3
++ for i in $(seq 1 60)
++ grep -q ok
++ curl -s --noproxy '*' http://127.0.0.1:18090/health
++ sleep 3
++ for i in $(seq 1 60)
++ grep -q ok
++ curl -s --noproxy '*' http://127.0.0.1:18090/health
++ sleep 3
++ for i in $(seq 1 60)
++ grep -q ok
++ curl -s --noproxy '*' http://127.0.0.1:18090/health
++ sleep 3
++ for i in $(seq 1 60)
++ grep -q ok
++ curl -s --noproxy '*' http://127.0.0.1:18090/health
++ sleep 3
++ for i in $(seq 1 60)
++ grep -q ok
++ curl -s --noproxy '*' http://127.0.0.1:18090/health
++ sleep 3
++ for i in $(seq 1 60)
++ grep -q ok
++ curl -s --noproxy '*' http://127.0.0.1:18090/health
++ sleep 3
++ for i in $(seq 1 60)
++ grep -q ok
++ curl -s --noproxy '*' http://127.0.0.1:18090/health
++ sleep 3
++ for i in $(seq 1 60)
++ grep -q ok
++ curl -s --noproxy '*' http://127.0.0.1:18090/health
++ sleep 3
++ for i in $(seq 1 60)
++ grep -q ok
++ curl -s --noproxy '*' http://127.0.0.1:18090/health
++ sleep 3
++ for i in $(seq 1 60)
++ grep -q ok
++ curl -s --noproxy '*' http://127.0.0.1:18090/health
++ sleep 3
++ for i in $(seq 1 60)
++ grep -q ok
++ curl -s --noproxy '*' http://127.0.0.1:18090/health
++ sleep 3
++ for i in $(seq 1 60)
++ grep -q ok
++ curl -s --noproxy '*' http://127.0.0.1:18090/health
++ sleep 3
++ '[' -z '' ']'
++ echo 'WARN: rr4b failed to start'
+WARN: rr4b failed to start
++ tail -20 /tmp/rr4b_srv.log
++ modified_args=()
++ local modified_args
++ local arg
++ for arg in "$@"
++ case "$arg" in
++ modified_args+=("$arg")
++ __safe_rm_log_message DEBUG 'Wrapping bash command with init-file: /usr/share/trae-cn/resources/app/out/vs/workbench/contrib/terminal/common/scripts/safe_rm_aliases.sh'
++ local level=DEBUG
++ shift
++ local 'message=Wrapping bash command with init-file: /usr/share/trae-cn/resources/app/out/vs/workbench/contrib/terminal/common/scripts/safe_rm_aliases.sh'
++ local current_priority=3
++ case "$SAFE_RM_LOG_LEVEL" in
++ current_priority=3
++ local msg_priority=3
++ case "$level" in
++ msg_priority=1
++ '[' 1 -ge 3 ']'
++ alias /usr/bin/bash
++ SAFE_RM_IS_SHELL_LOGIN=0
++ /usr/bin/bash --init-file /usr/share/trae-cn/resources/app/out/vs/workbench/contrib/terminal/common/scripts/safe_rm_aliases.sh -i ~/lrn/ai/llamasrv_rr4b.sh
++ echo '=== rr4b back ==='
+=== rr4b back ===
++ python3 /tmp/eval_rag70.py
+OK  golang http rate limit middleware            -> traefik
+OK  tokio asynchronous runtime task scheduler    -> tokio
+OK  rust serialize deserialize derive macro      -> rust
+MISS 递归下降 parser 编译器 实现                           -> antlr4
+MISS 内存分配器 arena free list                        -> protobuf
+MISS ssh handshake key exchange                   -> packer
+OK  b-tree page cache                            -> volatility3
+OK  regex backtracking nfa engine                -> regex
+OK  http reverse proxy                           -> caddy
+MISS aes gcm encryption                           -> s2n-tls
+OK  grpc streaming rpc                           -> grpc
+OK  jwt sign verify hs256                        -> jwt
+OK  ldap bind search                             -> rancher
+OK  transformer attention softmax                -> ComfyUI
+OK  容器逃逸 cgroup release_agent                    -> CDK
+MISS webshell 流量解密                                -> yakit
+MISS powershell obfuscation                       -> PowerShell
+MISS rdp negotiation                              -> fscan
+OK  memcached slab allocator                     -> memcached
+OK  redis aof rdb persistence                    -> redis
+MISS vectorized query execution olap columnar     -> query
+OK  distributed transaction mvcc tso             -> etcd
+OK  binlog replication master slave              -> mysql-server
+OK  region server wal hfile                      -> hbase
+MISS mapreduce shuffle yarn job                   -> dolphinscheduler
+OK  stream window watermark checkpoint           -> flink
+OK  lucene segment full text inverted index      -> elasticsearch
+OK  sql parser optimizer rule cascade            -> druid
+OK  dependency injection ioc container bean      -> spring-framework
+OK  servlet filter authentication security cha   -> RuoYi-Vue
+OK  rpc service registry zookeeper provider      -> zookeeper
+OK  log4j jndi lookup rce                        -> logging-log4j2
+MISS nio event loop epoll channel pipeline        -> pipeline
+OK  sql connection pool druid monitor            -> druid
+OK  api gateway plugin route predicate           -> spring-cloud-gateway
+MISS java agent bytecode instrument               -> Java
+OK  workflow dag task scheduler                  -> dolphinscheduler
+MISS react server component hydration ssr         -> react
+OK  material design component library            -> material-ui
+MISS chromium v8 ipc desktop app                  -> v8
+OK  dart widget render pipeline                  -> pipeline
+OK  react native bundle metro                    -> react
+MISS story component playground docs              -> angular
+MISS oci container runtime cgroup namespace       -> runtime
+MISS image registry docker helm chart             -> helm
+OK  ebpf dataplane xdp katran                    -> cilium
+MISS ci pipeline jenkinsfile agent                -> pipeline
+MISS git pull request webhook review merge        -> git
+OK  ssl certificate acme auto renew              -> caddy
+OK  exploit module payload auxiliary             -> metasploit-framework
+OK  implant c2 beacon malleable profile          -> sliver
+MISS 域渗透 kerberos ticket 票据                       -> pypykatz
+OK  stager launcher obfuscation empire           -> Empire
+OK  反序列化 gadget 链 rce                            -> json
+OK  nacos 未授权访问 auth bypass                      -> nacos
+OK  jndi ldap rce 利用链                            -> metasploit-framework
+OK  waf 检测规则 绕过                                  -> nuclei
+OK  网段扫描 存活检测 端口                                 -> fscan
+OK  kerberos tgt as-req kdc                      -> metasploit-framework
+OK  intrusion detection rule snort               -> platform_frameworks_base
+OK  disassembler capstone engine reverse         -> capstone
+MISS llvm ir pass optimizer codegen               -> AFLplusplus
+OK  python linter flake8 ast rule                -> Python
+OK  stdio printf malloc syscall                  -> jemalloc
+OK  webdav s3 oss sync transfer                  -> tomcat
+OK  proxy cache squid http                       -> squid
+OK  llm chain agent tool memory                  -> langchain
+OK  llm proxy openai rate limit                  -> litellm
+MISS speech recognition asr whisper vad           -> whisper
+OK  chat webui openai compatible                 -> open-webui
+OK  wp plugin theme kses shortcode               -> WordPress
+MISS hook menu node form render                   -> node
+OK  php symfony doctrine bundle controller       -> symfony
+OK  forum topic post ember discourse             -> discourse
+OK  sso oauth2 oidc saml                         -> keycloak
+MISS graphql schema resolver federation           -> nest
+
+top1 39/76 = 51%  top3 53/76 = 70%  top5 58/76 = 76%  (70s)
+  MISS: 递归下降 parser 编译器 实现 (want chibicc|mold|8cc) got ['antlr4', 'rust-analyzer', 'php-src']
+  MISS: 内存分配器 arena free list (want mimalloc|rpmalloc|klib|tcmalloc) got ['protobuf', 'pwndbg', 'hive']
+  MISS: ssh handshake key exchange (want openssh-portable) got ['packer', 'cryptography', 'rustls']
+  MISS: aes gcm encryption (want mbedtls|wolfssl|boringssl|gnutls) got ['s2n-tls', 'cryptography', 's2n-tls']
+  MISS: webshell 流量解密 (want Godzilla|AntSword) got ['yakit', 'commix', 'yaklang']
+  MISS: powershell obfuscation (want Empire) got ['PowerShell', 'nmap', 'commix']
+  MISS: rdp negotiation (want FreeRDP) got ['fscan', 'open-webui', 'metasploit-framework']
+  MISS: vectorized query execution olap columnar (want duckdb) got ['query', 'lancedb', 'query']
+  MISS: mapreduce shuffle yarn job (want hadoop) got ['dolphinscheduler', 'spark', 'hive']
+  MISS: nio event loop epoll channel pipeline (want netty) got ['pipeline', 'libuv', 'pipeline']
+  MISS: java agent bytecode instrument (want skywalking|jeecgboot|skywalking-java) got ['Java', 'spring-framework', 'Java']
+  MISS: react server component hydration ssr (want next.js) got ['react', 'zustand', 'react']
+  MISS: chromium v8 ipc desktop app (want electron) got ['v8', 'commix', 'v8']
+  MISS: story component playground docs (want storybook) got ['angular', 'open-webui', 'angular']
+  MISS: oci container runtime cgroup namespace (want containerd|moby) got ['runtime', 'linux', 'runtime']
+  MISS: image registry docker helm chart (want harbor) got ['helm', 'moby', 'helm']
+  MISS: ci pipeline jenkinsfile agent (want jenkins) got ['pipeline', 'kubernetes', 'pipeline']
+  MISS: git pull request webhook review merge (want gitea|gitlabhq) got ['git', 'expo', 'git']
+  MISS: 域渗透 kerberos ticket 票据 (want PowerSploit|Rubeus|yakit|mimikatz|metasploit-framework) got ['pypykatz', 'john', 'wireshark']
+  MISS: llvm ir pass optimizer codegen (want llvm-project) got ['AFLplusplus', 'rust', 'AFLplusplus']
+  MISS: speech recognition asr whisper vad (want FunASR) got ['whisper', 'whisper', 'whisper']
+  MISS: hook menu node form render (want drupal) got ['node', 'element-plus', 'node']
+  MISS: graphql schema resolver federation (want graphql) got ['nest', 'nest', 'nest']
++ echo '=== eval70 done ==='
+=== eval70 done ===
++ python3 -
+emb 总片 61679，README 零覆盖仓 29（修前 67）
+  duckdb          150 片 readme=3
+  netty           150 片 readme=2
+  skywalking      150 片 readme=3
+  keycloak        150 片 readme=3
+  next.js         150 片 readme=2
++ echo '=== NIGHT CHAIN v4 ALL DONE ==='
+=== NIGHT CHAIN v4 ALL DONE ===

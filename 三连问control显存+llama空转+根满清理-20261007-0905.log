@@ -1,0 +1,26 @@
+# 三连问诊断：control-center 显存 / llama 空转 / 根目录 100%（2026-10-07 09:05）
+
+## 1 gnome-control-center 占显存
+GNOME 设置面板（gapplication-service 后台驻留），22MiB 纯界面 GPU 渲染，无害。
+/var/crash 有它和 gnome-shell 的崩溃记录 → 今早注销时 gnome-shell 崩溃，
+连锁导致 GNOME 输入源被重置成纯英语（"输入法掉了"的根因）。
+
+## 2 llama 在跑什么（08:48 注销重进后 Ptyxis 恢复夜班终端拉起）
+- 18088 bge-m3 嵌入保活档：-ngl 0 纯 CPU，设计内，保留
+- 18091 Qwen3-Embedding-0.6B GPU 档：1786MiB 显存零连接空转（夜班嵌入服务复活残留）
+  → 已杀（kill 28302），显存 2263→472MiB；bonsai 18087 未在岗，用 agent 前 llm start
+
+## 3 根目录 60G 撑满（/dev/nvme0n1p6 100%）
+元凶：/var/lib/apport/coredump 21G —— 单个 core._opt_QQ_qq 20G（1007 08:57 QQ 崩溃，
+Electron 全量 core）+ /var/crash 509M（12 个 crash：llama-server 230M/QQ 76M/
+localsearch 65M/gnome-shell 51M/trae 36M...）+ gdb core 103M。
+清理（用户 sudo 执行）：
+  sudo rm -rf /var/lib/apport/coredump/* /var/crash/*.crash && sudo journalctl --vacuum-size=200M
+防复发（待拍板）：sudo systemctl disable --now apport.service
+
+## 关联事件链（今早）
+注销重进 → gnome-shell 崩溃 → 输入源重置无法输中文（已手动恢复 libpinyin 源+拉起 ibus）
+→ Ptyxis 恢复夜班终端 → 18088/18091 嵌入栈复活 → QQ 崩溃 20G core → 根目录满。
+
+## 收尾（0910 用户已执行）
+清理+断根完成：/ 100%→68%（可用 19G），apport inactive，coredump/crash 目录空。

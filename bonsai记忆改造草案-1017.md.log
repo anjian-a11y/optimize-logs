@@ -1,0 +1,46 @@
+# bonsai_agent 记忆分层改造草案（1017 夜班，供晨审）
+
+素材：agentmemory 17-skill 工程（rohitg00）+ TencentDB L0-L3 模型 + context-mode 分诊
+原则：六梯——最小 diff，本仓已有机制优先，不搭新框架
+
+## 一、现状盘点（ bonsai 生态已有的分层 ）
+
+| 层级 | TencentDB 概念 | bonsai 现状 | 差距 |
+|---|---|---|---|
+| L0 原始对话 | Conversation | save_sess 会话 jsonl 持久化 | ✅ 已有 |
+| L1 事实原子 | Atom | rag_code/rag_vec chunks（事实在语料里） | ⚠️ 无会话级提炼 |
+| L2 场景知识 | Scenario | agent_mem/ 目录 + agent_skills/（261014- 任务模式系列） | ⚠️ 提炼靠人工/事后 |
+| L3 画像认知 | Persona | ~/.trae-cn/memory/user_profile.md + project_rules.md | ✅ TRAE 层已有 |
+| lesson 行为教训 | agentmemory 独有 | project_rules.md（用户纠正→规则，1017 写码六梯即此路径） | ✅ TRAE 层闭环 |
+
+结论：分层骨架已在，真差距只有两处——
+
+## 二、两个真差距与最小改法
+
+### 差距①：会话尾无自动沉淀（agent 干完活记忆即蒸发）
+
+改法：goal_accept / 会话自然结束时加 harvest 钩子（机械闸侧，非提示词侧）：
+- 从会话 hist 提炼"决策+理由"三元组（trigger/action/consequence）append 到
+  `agent_mem/lessons-<日期>.md`——纯 bash/python 文本处理，不需要嵌入
+- 召回侧：任务开始 SYS 已注入 rag_code 检索指引，补一行 `rg agent_mem/` 先查教训
+- 与 harvest_skill.py（打靶战报回灌）同构，复用其提炼模式
+- 规模预期：每会话 1-3 条，月级 <1MB，rg 秒查——不需要向量库（YAGNI）
+
+### 差距②：工具长输出吃 ctx（1011 烧量实证，context-mode 对症）
+
+改法：bash 执行闸侧加输出分诊（机械闸哲学：harness 结构化，不判语义）：
+- 命令输出 >N KB（N=32 挂账调参）→ 只回灌 head+tail 各 N/2，全文落盘 /tmp/agent_out/<hash>.log
+- 回灌文本附指针："全文 <path>，rg 可查"
+- 与 context-mode 的 ">100KB 外置 FTS5 指针" 同构，但我们是文件指针更简单（六梯第⑤层）
+
+### 不做（明确否决，防过度工程）
+
+- confidence 强化/衰减机制：rg 无权重，文件名日期+复现次数人工可读，机器加权收益 < 复杂度
+- Memory Hub/ACL/Loadout：单用户单机场景无多身份需求
+- 嵌入式记忆库：rag_code 已是嵌入库，agent_mem 走 rg 召回形成大小互补（精确小库 vs 语义大库）
+
+## 三、实施顺序建议
+
+1. 差距②（输出分诊）先行——纯 harness 侧 ~20 行，直接省 token，A/B 可量化（对拍 -c 续跑会话）
+2. 差距①（harvest 钩子）次之——涉及会话尾 hook 点选取，先在 agent_server 长任务上试运行
+3. 均走 patch 脚本 + py_compile + 冒烟 + commit 纪律（bonsai_agent.py 444 锁）

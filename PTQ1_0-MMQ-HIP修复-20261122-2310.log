@@ -1,0 +1,61 @@
+# PTQ1_0 MMQ HIP/RDNA3 数值损坏修复战报
+时间：2026-11-22 22:30 ~ 23:0x
+机器：7900XTX (gfx1100) / Ubuntu 26.04 / llama-prism-src prism 分支
+
+## 一、症状
+7900XTX 换卡后，PTQ1_0 MMQ 路径输出英文垃圾（如 grep 教学文本），MMVQ 正常。
+对照实验：GGML_CUDA_PTQ1_0_MMQ_MAX_BATCH=0（MMQ off）输出正确 → 损坏锁定 MMQ。
+
+## 二、排查弯路（两轮证伪）
+1. 第一轮（前段）：PTQ1_0 loader x_qs/x_df 转置布局逐字节两遍核验 vs ggml-quants.c 参考实现——全对，排除。
+2. 第二轮（本段早）：把 CASE 表第 2 列误读为 ITER_K，推演"步进 128 vs 消费 256 双重累加"宣布破案 →
+   grep CASE 宏签名证伪（第 2 列是 nthreads_，第 7 列 K_vram_ 恒 256）。教训：宣布破案前先读宏定义。
+3. 同轮修复 dp4a 三件套 HIP 守卫（mmq.cuh L612）→ 重编 → 仍垃圾。原因见下。
+
+## 三、真根因（实证链）
+- common.cuh L366-368：amd_wmma_available(RDNA3)=true
+- mmq.cuh L196-200：use_mma_data_layout() = amd_mfma||amd_wmma||turing_mma → RDNA3 上恒 true
+- mmq.cuh ggml_cuda_mmq_get_util_funcs：`if (!use_mma_data_layout())` 走 dp4a switch，否则走 MMA switch
+  → 7900XTX 上 dp4a switch 是死分支，第一轮修的 L612 在 HIP/RDNA3 上根本不执行
+- mmq.cuh L792（原）：MMA switch 里 PTQ1_0 case 被 `#if !defined(GGML_USE_HIP)` 守卫掐掉
+  → 落 default 返回 nullptr 三件套（load_tiles/vec_dot/write_back 全空指针）
+  → mul_mat_q_process_tile 调空函数指针 → UB → 数值垃圾
+
+自洽验证：PTQ1_0 loader 的 MMA 分支条件只有 `TURING_MMA_AVAILABLE`（Q4_0/PQ2_0 loader 是三宏），
+正是因为 HIP 下 MMA case 被掐、loader 只需覆盖 TURING。5060 (Blackwell/CUDA) 走 turing_mma 路径
+MMA case 无守卫 → 数值正常，与历史表现吻合。
+
+## 四、修复（commit c01201f3，8 files, 39+/35-）
+1. mmq.cuh：去 MMA case 的 `#if !defined(GGML_USE_HIP)` 守卫（+dp4a case 同桌放行）
+2. mmq-load-tiles.cuh：PTQ1_0 loader 三处（x_qs/x_df 指针、row 写入、x_df 写入）
+   `TURING_MMA_AVAILABLE` → `AMD_MFMA_AVAILABLE || TURING_MMA_AVAILABLE || AMD_WMMA_AVAILABLE`
+3. mmq-config-rdna3.cuh：12 条 PTQ1_0 CASE（抄 PQ2_0，sram_layout=Q8_0，stride 76 容 8 scale 无越界）
+4. mmq.cu：should_use_mmq PTQ1_0 分支放行 + GGML_CUDA_PTQ1_0_MMQ_MAX_BATCH 旋钮
+5. mmvq 侧 + generate_cu_files.py + mmq-instance-ptq1_0.cu：配套放行
+
+## 五、验证（三连）
+- 正确性：PASSAGE 逐字复述 1/3/10 遍全 PASS（temperature=0，中文段落）
+- 纯解码基线：58.58 tok/s（对照旧 58.24，无回归）
+- ngram 重复吞吐：3 遍 82.76 → 10 遍 111.98 tok/s，draft acceptance 0.98（1161/1184，mean len 32.4 顶满 n-max 32）
+- 接受率 98%：此前 HIP 接受率 60% 的挂账项就此翻案（那是 MMQ 损坏时代的数字）
+
+## 五b、MMQ 增益定量（同题对照，18099 MMQ-off vs 18087 MMQ-on，同参数同题十遍复述）
+- MMQ off（cuBLAS fallback）：101.40 tok/s，接受率 0.9705（1118/1152）
+- MMQ on（本次修复）：  111.98 tok/s，接受率 0.9806（1161/1184）
+- 增益：+10.5%（验证步 batch=32 matmul 全走 MMQ）
+- pp512 对照尝试失败：llama-bench 双开 OOM（18087 生产 + 2 个 vulkan 实例占显存），不为对照停生产
+- 结论：tg（batch=1）不走 MMQ 走 MMVQ，58.58 无变化属预期；MMQ 收益在 batch 场景
+  （spec 验证步实测 +10.5%；pp/并发请求未实测但同路径）
+
+## 六、遗留
+- ngram 吞吐 112 vs 5060 时代 171-196：机制已全通（98% 接受），差距归因 XTX 上 27B tg 验证步本身，
+  后续可调 rdna3 表 occupancy/I/J 组合压榨（非正确性问题）
+- tg 上限分析：58.58 t/s × 9.5G 权重 ≈ 556GB/s 有效带宽 / 960GB/s 硬件带宽 = 61% MMVQ 读效率，
+  提升路径=MMVQ kernel（b54cbc48 的 amdgcn_perm 手法 +4% 可复制）；28B block 非 32B 对齐的合并读审计
+- else 分支 0% 接受率漂移：挂账未查
+- lean 版模型对拍：挂账
+
+## 七、环境
+- 18087 = 修复后二进制（MMQ on，生产可用），18099 已停
+- 编译：build 目录 cmake --build --target ggml -j8，BUILD_EXIT=0
+- 发车终端禁地纪律遵守：server 与轮询分终端

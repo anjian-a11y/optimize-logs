@@ -1,0 +1,41 @@
+# 3I swarm 层八件落地（1026）——bonsai_agent.py 移植 attack.py 平级协作基建
+时间：2026-10-25 22:50-23:55 | commit b2401c1 | patch /tmp/patch_bonsai_3i.py（11 锚点）+4 微修
+
+## 源与件目
+源：~/lrn/ai/attack.py :5768-5823（_swarm_share_mut/_swarm_post/_swarm_drain/_swarm_register/
+_swarm_beat/_swarm_reap/_swarm_tasks_*/_swarm_wlock）+:1053（claim-verify 分账）+:1460-1461（wlock）
++:731/:1603-1631（_BLK_TOLD 单次广播+正常轮复位）——0926-0927 打靶实战背书。
+八件：①BONSAI_AGENT 身份槽兼总开关（ctx=会话根名归一→~/.bonsai_agent/swarm_<ctx>/，BONSAI_SWARM_CTX
+可覆写；未设全层静默）②_share_mut/_share_read flock+tmp+replace 单点基建 ③blackboard.jsonl 恰四键
+{ts,from,kind,text}+state 档偏移跨重启 ④graph.json 心跳/stale(300s 锁内立碑)/atexit 离场 ⑤mailbox/
+<name>.jsonl 点对点 ⑥tasks.json claim 锁内判活原子抢/verify 销账释放/soft(300s) 重领转正 ⑦_swarm_wlock
+挂 file_write（自旋 8s 超时放行）+blocker 旗挂熔断闸 ⑧_sig_bb/_sig_mail 九步链生成 schema，编入时注册
+TOOLS_SCHEMA/TOOL_SIGS/_TOOLS_API+SYS 一行教学，agent_loop 分发/终答闸/执行分支三处接线。
+
+## 施工修正（4 微修，全被桩测抓出）
+1. swarm_claim/verify 未编入返假成功文本（_share_mut 静默跳过→锁内 err 留空）→入口守卫显式拒
+2. 注册键取 __name__ 得 "_sig_bb" → re.sub 剥 _sig_ 前缀
+3. drain 里 str() 冗余防御（写侧 _swarm_post 已收口）→删（RUF010 归零）
+4. claim 的 graph 读在锁外（attack 原版同形有夺占竞态窗口=双赢）→移锁内闭死（恰一程得硬验收）
+
+## 验收
+- run/test_3i_swarm_base.py 19/19：no-op 零 fs 副作用/两子进程并发 _share_mut 各100次 n=200 零丢失
+  零交错/黑板偏移跨重启只收新信/graph 心跳-stale-离场三态
+- run/test_3i_swarm_collab.py 18/18×8 连跑：信箱增量收/同抢恰一程得+soft 重领+verify 双向/写锁
+  2程×3块×512行无撕裂+超时放行/schema-check 双态 RC0/注册两态/bb-mail 执行体/未编入过校验闸
+- L1 曾 flake：非锁病，是 _T0 覆盖闸正确拒"追加他程文件"——测试桩 ba._T0=0 绕闸单测锁层后 8/8 稳
+- keep_abilities 0/0 + 5A 回归 26/0 + 4E 33/0 + smol3 31/0 + py_compile + --help + ruff 119→120
+  （+1 SIM115 同既有 46 条同族）
+
+## 真会话收尾（引擎 18087 在位）
+双 bonsai 子进程平级协作（BONSAI_SWARM_CTX=t3idemo，BONSAI_LAST 各隔离）：
+- alpha（pid 2426215）：grep attack.py swarm 函数→提炼 5 类 29 函数→bb 原生工具调用广播 finding
+  （fuse_log：tool_native bb + swarm_msg how=bb rc=0）
+- beta：轮顶 drain 增量收注入（事件流 "[swarm 来自 alpha | kind=finding]"×2）→file 直写
+  /tmp/t3i_demo/patch_notes.md（889B，fuse_log file_write rc=0）
+- 两程 fuse_log 留痕互见；graph.json atexit 清空为 {}
+现场：/tmp/t3i_demo/（a_stdout.log/b_stdout.log/patch_notes.md/last_A/B.events.jsonl）
+
+## 挂账
+- swarm_offer/claim/verify 未做模型工具面（规格仅 bb/mail 两工具）；后续需要时同件8通道一贴即得
+- T2 夺占竞态在 attack 原版仍开窗（本仓已闭）；打靶侧复用此洞眼结论待回灌 attack.py（维护态暂不动）

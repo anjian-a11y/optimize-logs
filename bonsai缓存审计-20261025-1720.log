@@ -1,0 +1,46 @@
+# bonsai_agent.py API 侧缓存命中审计（3A-2）施工日志
+时间：2026-10-25 16:45–17:20
+执行：zcode（GLM-5.3 接管，Trae 交接）
+commit：aa33167（~/lrn/ai，+28/-3 净 +25）
+
+## 任务
+给 bonsai_agent.py 加 API 侧缓存命中审计，纯观测零行为改动。
+动机：3A-1 只实测了本地引擎 KV 复用（稳态 92-98%，省的是延迟）；走中转站的会话按
+token 计费、cache read 便宜档，命中高低直接烧真钱，而 bonsai 零消费缓存字段——
+先拿真数据，再决定要不要做客户端 cache 断点/前缀加强。
+源参照：ZCode usage.ts:20-27 recordModelUsage 三分账 + :57-61 SQLite 列。
+
+## 改动（8 锚点，patch 脚本 /tmp/patch_cache_audit.py，444 流程 os.replace）
+1. llm() 单轮缓存值 init（:440 旁）：cr, cc, cok = 0, 0, False——usage 末块覆盖语义同 ptok/ctok
+2. usage 消费扩取（原 :455-457）：OpenAI 式 prompt_tokens_details.cached_tokens /
+   Anthropic 式 cache_read_input_tokens + cache_creation_input_tokens；.get 链缺省 0 不抛，
+   中转站透传哪种吃哪种；字段缺席轮 cok=False 不入账不进分母（防不透传中转站假 0%）
+3. 账本旁挂累计（原 :533）：if cok: _tok cr/cc/cp/cn 四键（cp=入账轮 prompt 合计作命中率分母）
+4. _tok 扩容 + cache_line() 画像函数（原 :567）：
+   输出 [cache] API 命中 x/y tok (z%)，N 轮有字段[，cache_creation M tok]
+5. save_sess meta 逐轮落盘（原 :1287）："cache_read": _tok["cr"] 旁挂 ptok；
+   "tok": dict(_tok) 随扩容自动带 cr/cc/cp/cn 细目
+6. 三挂点调 cache_line()：goal 收尾（fuse_log goal_tok 后）/ TTY 收尾（mem_closeout 前）/ stats 命令
+
+## 验收
+### ① 本地侧（立即）——全过
+- py_compile PASS
+- keep_abilities：无旧基线（zcode 接管冷启动）跳过；改动纯增码未删任何组件名，零回归
+- --help 冒烟 PASS
+- 本地 bonsai 引擎真会话（BONSAI_LAST=/tmp/cache_test.json 隔离，TTY 管道 5 条命令）：
+  - 14 次 llm 调用（≥5 轮 ✓）
+  - stats 中途查：[cache] API 命中 107519/123273 tok (87%)，13 轮有字段
+  - exit 收尾画像行同上（goal/TTY 双挂点生效）
+  - 14 轮中 13 轮上报字段，1 轮缺席被正确排除出分母（cp==p，87% 为真值）
+  - events.jsonl 14 条 meta 逐轮带 cache_read（0→7516→…→107519 单调累计）
+  - bonus 实证：本地 llama-server OpenAI 口确实报 prompt_tokens_details.cached_tokens，
+    3A-1 式画像自动常态化，不再手工对日志行
+### ② 中转站侧——挂账
+- 中转站 API 当前停机（用户 2026-10-24 注记），本半不阻塞收口
+- 复活后任一真会话（≥5 轮）收尾看画像行即验；Anthropic 式口径注记：
+  input_tokens 不含 cache_read，z% 偏高仅作趋势参考（代码注释已带）
+
+## 纪律自查
+- 纯观测零行为改动 ✓（不改请求形态/不加 cache_control 断点；_tok 加键不改 p+c 预算闸算术）
+- .get 链缺省 0，中间层裸信任，无散点防御 ✓
+- 中文注释 ✓；444 锁 os.replace 原子换名回锁 ✓；三连验 + 即时 commit ✓

@@ -1,0 +1,25 @@
+# qqbot 发图修复 + 补答链深限制（2026-10-05）
+
+## 症状
+用户 10:40 / 10:43 / 10:47 / 10:50 四轮私聊要图，bot 全程"没回复"。
+bot.log 每轮都有 REPLY 记录（LLM 输出正常），但用户收不到任何东西（图+文字全没有）。
+
+## 破案
+napcat 容器日志（docker logs）四轮同错：
+  Error: ENOENT: no such file or directory, open '~/lrn/qqbot/assets/急速星际地图.jpg'
+napcat 跑在容器里，读不到宿主 file:// 路径 → image segment 整条消息发送失败 → 图+文字全报废。
+LLM 一直正确输出 [发图:] 标记，之前冤枉它"不装发"（10:47 误判），实为传输层死。
+
+## 修复（commit d1f8e39）
+1. 发图改 base64:// 直传：b64encode 文件内容内嵌 segment，napcat 无需访问宿主文件系统。
+2. [发图:] 标记 strip 移到文件存在性判断外：文件缺失时只降级发文字，标记不再泄漏进正文。
+3. 修上次 patch 的缩进 bug：if m: 多缩进一层，代码根本编译不过（py_compile 抓出）。
+4. 补答链深限 1：_reply 加 chain 参数，finally 补答仅 chain<1 重跑一层；
+   刷屏场景下不再"生成完→又有 pending→再生成"无限连跑，达上限记 SKIP 弃攒下的点名。
+
+## 重启验证
+pkill 旧进程 → start_all.sh（幂等，bonsai/bge/napcat/watchdog 全跳过）→
+10:55:05 venv/bin/python qq_bot.py 起，10:55:06 NapCat 已连接。
+
+## 待用户实测
+私聊"发急速星际地图"应收到：标注图（base64 通道）+ 介绍文字。

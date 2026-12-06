@@ -1,0 +1,64 @@
+# 3F：staged 块级 journal 断点重放 + goal 三振 blocked 落地日志
+2026-10-25 20:27 ／ zcode 会话 ／ commit 1b649da（~/lrn/ai）
+
+## 目标（3C-R5 候选池两件发车，同源 claude-code-best-v5，qwen-code goals/ MAX_BLOCKED_AUDIT_COUNT=3 互证）
+1. 件1 journal 断点重放：staged 程2 块产物已落盘，补指针层——GO_FB 重发同 key 完成块
+   复用不重烧，key 分歧截断其后全部重做
+2. 件2 goal 三振 blocked：失败归一化计数（同因+1/换因清零），同因×3 转 blocked 出循环；
+   max_turns 转显式态（用户可续）
+
+## 落地形态（bonsai_agent.py 3588→3697 行，+123/-14，14 锚点 patch /tmp/patch_3f_journal_strike.py）
+
+### 件1（ccb journal.ts:17-50 / hooks.ts:79-114 / WorkflowTool.ts:124-136 同构）
+- `_sj_key`：键唯一规范化点，sha256(prompt + "\n" + json.dumps(params, sort_keys))。
+  key 核心=视觉规格全文+plan 本块 ### 段+池行；剥两展示层易变段——mem_warm 检索前缀、
+  plan 任务句首行（GO_FB 反馈前缀在此，剥掉后任务语义不变的块照常命中；ccb
+  canonicalParams 剔 label/phase 同理）。params={cwd,tmo,acc}
+- `_sj_read`：追加制重放——逐行 last-wins 按 seq 归位；cut 条目作废 seq≥其位旧账
+  （ccb invalidateJournal 截断语义的追加制翻译，文件永不重写）；坏行跳过（崩溃半截尾行，
+  入口收口一处）
+- `_sj_append`：唯一写口，账 {cwd}/.bonsai/staged_journal.jsonl；ask 全文发车时落
+  .bonsai/sj<seq>_<key8>.ask 指针文件（WorkflowTool inline 落盘换 scriptPath 同构），
+  账条目 {seq,key,script_path,done}
+- 程2 接线：发车前 seq 游标对齐查账——命中（key 同+done）零烧直接 _pool_tick 出池
+  （sj_hit 日志）；key 分歧记 cut+截断其后（sj_cut）；块结算入账 done=验收 rc==0
+  （重试 last-wins 覆盖）。视觉块规格现读逻辑原样保留（c32fa80），key 含规格全文
+  →规格升级→相关块 key 变→重做（语义正确）
+
+### 件2（ccb goalState.ts:211-238 / :112-143 同构）
+- `_goal_strike`：失败因归一化=_missing_items 头段（缺失产物清单）+数字折叠（mtime/
+  计数漂移不算换因）+小写；比对最近因（ccb lastBlockReason 同构）——同因+1/换因清零
+- 双挂点共享一本账：agent_loop 纯文字终答机械验收失败处 + run_goal 程边界验收失败处
+  （程内绕圈×3 与跨程×3 都能触发——后者才是真节省：程1 内两败+程1 末一败=blocked，
+  程2/3 不烧）
+- blocked：_goal_emit("blocked")+显式报因+hist 落 [goal 三振停机]+fuse_log，收尾链照走
+- 3 程上限由 capped 改 max_turns 显式态（ccb :112-143：用户可续）；预算/墙钟顶留 capped
+
+## 验收（全过）
+- test_3f_journal_strike.py 17/17（~/lrn/out/harness_upgrade/，桩形态不依赖引擎）：
+  R1 键定序/内容敏感；R2 last-wins/cut 作废/作废后重建/坏行跳过；R3 GO_FB 场景——
+  反馈前缀拼任务令→plan 归档再生，块1（文本还原）journal 命中零烧（发车 2→1，
+  命中日志可见）+机械勾选，块2（反馈改写）key 分歧 cut+原位重做新 key 入账；
+  R4 三振直测/换因清零/数字折叠；R5 run_goal 同因×3→blocked 出循环（第 3 程回灌
+  不再发，事件流终态 blocked）；R6 a/b/a 交替换因清零不三振→max_turns 终态
+- keep_abilities HEAD 旧版 vs 新版 rc=0
+- 回归：2B-7 18/18、3B-5 12/12、gem 预算层 40/40；py_compile 过；ruff +2 SIM115
+  （裸 open 单行读写，与文件既有 37 处同款风格，不单改）
+
+## 调试现场教训（测试件三修）
+1. stub 的程1 不写 plan 时，`~/lrn/out/*/task_plan.md` 机械拷回兜底会把真 r14 视频
+   项目 plan 拷进测试目录（发车出"块4 场景2/Root 确认"）——桩须模拟程1 再生 plan
+2. emit 事件结构 payload.key/value 嵌套，测试提取曾读顶层 key 全空
+3. monkeypatch subprocess.Popen 会连 subprocess.run 内部 Popen 一起截（git worktree
+   prune），计数须按 -a 参过滤；FakePopen 需补 args/poll/communicate/__enter__ 全协议
+4. EV 文件写句柄常驻，测试中删文件=后续事件写失联 inode——切片取段不删文件
+
+## 遗留与边界（挂账）
+- 三振账是进程内存态（run_goal 入口清零）：跨 GO_FB 轮次不累计。跨进程持久需 goal
+  断点档（ccb goalStorage 同构），未在本次 +25 行预算内
+- journal 命中率依赖再生 plan 的块文本确定性（ccb 同解：任务文本要求确定性）；
+  go 产线 TASK 把 ①②③④ 文件名钉死，机械块命中概率高，模型自由发挥段会自然分歧重做
+- S 系 S2/S3 引擎回归未跑（需 bonsai 引擎在线；S2 原本未收口）；max_turns 新态无
+  下游消费者（grep 验证），S2 若日后断言 capped 需同步
+- 块连败 3 次标死（1022 既有）与 journal done=False 并存：死块不重发车，journal 不再
+  记——一致

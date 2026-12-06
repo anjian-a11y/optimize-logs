@@ -1,0 +1,350 @@
+# DSpine 深挖调优 · 夜班工作日志（过程台账）
+
+- **任务书**：`~/Desktop/logs/DSpine深挖调优-工作任务书-给workbuddy-20261204-0100.md`（208 行，01:00 下发）
+- **执行窗口**：2026-12-04 01:25 — 03:08，17:50 复核
+- **结论出口**：`~/Desktop/logs/DSpine深挖-终报-20261204.log`（609 行，§0–§12）
+- **本文件定位**：记**过程**（每步命令、数据、翻车、判定），不重复终报的论证。两者互查：本文件按时间走，终报按挂账走。
+- **硬件/引擎**：7900XTX 25.75 GiB / 960 GB/s；`~/lrn/llama-dspine/llama.cpp-dspine`（fork，HIP 构建）；主模型 `bigdata2/dl/Qwen3.8-27B-Q4_K_M.gguf`；草稿 `bigdata2/dl/dspine-b16/Qwen3.8-27B-DSpine-b16-Q4_K_M.gguf`
+- **实验实例**：`LLM27_PORT=18098`，`LLAMA_SPEC_GATE_DEBUG=1`，日志 `~/llm_27b_exp.log`（与宿常驻 `~/llm_27b.log` 分离）
+- **测速台**：`~/Desktop/exp/dspine_bench.py`（`cache_prompt=True`，acc 取 API `timings.draft_n_accepted/draft_n`）
+
+---
+
+## 0. 时间线总览
+
+| 时刻 | 阶段 | 产物 | 判定 |
+|---|---|---|---|
+| 01:00 | 任务书下发 | — | 先读，不动手 |
+| 01:25 | 口径裁定 + 测速台重建 | `dspine_bench.py` | 5 条裁定落档（§1） |
+| 01:31–01:38 | 前缀曲线草测 ×3 | `-prefix.log` / `-prefix2` / `-prefix3` | 脚本 bug 期，作废重测 |
+| 01:41–01:46 | 挂账③ 首测 | `-curve-zh` / `-curve4-zh4` | acc 有值，tg 无收益 |
+| 01:51 | 挂账④ 原生基线六档 | `-native.log` | **35.2/34.2/33.8/32.6/27.7/24.7** |
+| 01:57–02:06 | 阈值 0.05 复测 + 污染修正 | `-minacc005` / `-minacc005b` / `-50k-clean` / `-33k-x2` | 50k 38.1，33k 31.0 |
+| 02:12–02:18 | 挂账② MTP 两轮 | `-route-mtp` / `-route-mtp2` | 破解 `-md` 契约，MTP 跑通 |
+| 02:24 | 挂账② DSpine 单挂五场景 | `-route-dspine.log` | 147.8/249.4/30.2/33.5/195.0 |
+| 02:31 | 挂账② 双草稿五场景 | `-route-dual.log` | 五场景**全败**于单挂 |
+| 02:35–02:47 | ngram 隔离实验 | `-ngram-isolate.log` | ngram 单挂零开销（104k 18.1 vs 原生 18.6） |
+| 02:48–02:59 | 挂账① think 三臂 18 题 | `-think3.log` | 长度因子被否，R²=0.9916 |
+| 03:00–03:05 | 门恒关反证 | `-gateproof.log` | 104k 23.7→**30.6**，损失 100% 来自扫描 |
+| 03:07 | 改档并起常驻 | `~/llm_27b.spec` | `drafts=dflash n=8 ub=192 ... minacc=0.05/0.15` |
+| 03:08 | 终报落盘 | `DSpine深挖-终报-20261204.log` | 609 行，七挂账全闭环 |
+| 17:50 | 复核 | 本文件 | **发现常驻实例已于 03:10 退出**（§6.1） |
+| 17:52 | 修复常驻 | `llm27b-keep.service` | 改 systemd transient unit 托管，15 s 就绪，验证通过 |
+
+---
+
+## 1. 开跑前的 5 条口径裁定
+
+任务书有 3 处与现场不符、现场有 3 类不可信源。按「不询问用户，按证据链自裁并落记录」逐条裁定：
+
+| # | 冲突 | 裁定 | 依据 |
+|---|---|---|---|
+| 1 | 任务书 `llmasrv_27b.sh`，实际 `llamasrv_27b.sh` | 按实名走 | `ls ~/lrn/ai/` 只有 `llamasrv_27b.sh` |
+| 2 | 模型路径任务书写 `bigdata3`、史册写 `bigdata2` | 用 `bigdata2` | 两路径同一文件（1257892896 字节），`bigdata2` 是现役加载路径 |
+| 3 | 任务书要求语料放 `/tmp` | 改放 `~/Desktop/exp/` | `/tmp` 是 10 MB tmpfs，语料 3.6 M 字符装不下 |
+| 4 | `bench1.py` 是否可作 acc 源 | **弃用**，另写 `dspine_bench.py` | `bench1.py` 设 `cache_prompt:false`，正踩史册 20.6.3 bug1（草稿 KV 失步→整段 0 接受） |
+| 5 | `rocm-smi` 显存读数 | **弃用**，改读 sysfs | 容器内 `rocm-smi` 报 2%，`/sys/class/drm/card*/device/mem_info_vram_used` 实为 97.7% |
+
+另：`humaneval_run.py` 已不存在（`/tmp` tmpfs 丢失），挂账① 改用**同题三臂**替代，不复建 humaneval（见 §2.7）。
+
+---
+
+## 2. 阶段台账
+
+### 2.1 挂账⑤ 两个 env 开关复证（最先做，因为它决定后面所有发车参数）
+
+**动作**：源码定位 + 二进制字符串检索。
+
+```bash
+grep -rn "LLAMA_GDN_FUSE_DISABLE\|GGML_CUDA_FA_WMMA_DECODE_ONLY" --include="*.cmake" --include="*.cpp" --include="*.h" .
+strings build/bin/llama-server | grep -c "LLAMA_GDN_FUSE_DISABLE"   # → 0
+```
+
+**结果**：两个 `*_DISABLE` / `*_DECODE_ONLY` 只出现在**非 HIP 分支**的 `#ifdef` 里；HIP 构建认的是 `LLAMA_GDN_FUSE` 与 `GGML_CUDA_FA_WMMA_PREFILL`（缺省即安全值）。二进制里根本没有这两个字符串。
+
+**判定**：启动档里那两行 `export` 是**死变量**，已删除。这是"结构性封死"——不是"设了没效果"，是"名字在这条编译分支里不存在"。
+
+### 2.2 挂账⑥ 引擎补丁归档
+
+**动作**：以 `~/lrn/llama-dspine/dspine.tar.gz`（39 MB，11-26 21:03，打补丁前原始 fork）为基准，与工作树逐文件比对。
+
+```bash
+tar xzf dspine.tar.gz -C ~/lrn/llama-dspine/_base20261204
+diff -rq _base20261204 ./llama.cpp-dspine | grep -v "^Only in"
+```
+
+**结果**：4608 个文件，**仅 6 个改动、新增 0 删除 0**。生成 `dspine-engine-patches-20261204.diff`（459 行）并逐处写注释 14 条（A1–A5 正确性、B1–B6 闸门、C1–C5 旋钮诊断）。同仓 `git init -b main`，commit `f71847a`（4607 文件，`.git` 61 MB，`git status` 干净）。
+
+**判定**：非 git 仓零版本控制的问题闭环；`_base20261204`（196 MB）在用完后删除（diff 与 git 已落底）。
+
+### 2.3 挂账④ 原生基线口径矛盾
+
+**动作**：`LLM27_SPEC=none` 起实例，六档前缀各 800 token 输出。
+
+```bash
+DSP_LOG=~/llm_27b_exp.log python3 -u dspine_bench.py prefix --port 18098 \
+  --levels 4000,8000,9000,16000,33000,50000
+```
+
+**结果**（`-native.log`）：35.2 / 34.2 / 33.8 / 32.6 / 27.7 / 24.7（4k→50k），104k 另测 18.6。
+
+**判定**：25.1 记的 36 t/s 对得上（4k 档），20.6.3 记的 15–16 t/s 是**假基线**——那次草稿在空转，加速比的分母被污染。以本轮六档为准。
+
+### 2.4 挂账⑦ SWA 8192 断崖假说
+
+**动作**：在 8k/9k 两侧（8192 是草稿窗口边界）比 acc 与 tg。
+
+**结果**（`-curve4-zh4.log`）：8k acc 0.1417 / tg 33.7，9k acc **0.1843** / tg **56.1**。跨过边界是**上升**，不是断崖。
+
+**判定**：假说**被否**。SWA 窗口不是长 prompt 接受率塌的原因；真因是散文体裁本身的低可预测性（见 2.5）。
+
+### 2.5 挂账③ 「中文接受率塌」
+
+**动作**：把"中文"拆成**语言**与**文体**两个因子，同长度同 `max_tokens`：
+
+```bash
+python3 -u dspine_bench.py zh4 --port 18098 --out 500
+```
+
+**结果**（`-curve4-zh4.log` 的 ZH4 段）：
+
+| 用例 | tg | acc |
+|---|---:|---:|
+| zh-code（中文注释代码） | 113.6 | 0.4218 |
+| zh-list（中文分点） | 35.3 | 0.0833 |
+| zh-prose（中文散文） | 36.0 | 0.1515 |
+| en-prose（英文散文） | 35.7 | 0.1278 |
+
+**判定**：塌的是**散文**，不是中文。中文代码 0.42 一点也不塌；英文散文 0.1278 与中文散文 0.1515 同水平。原挂账的"中文失配"判断错误，已改写。
+
+### 2.6 挂账② 标准 MTP vs DSpine A/B
+
+**过程最长，三次翻车**：
+
+1. `-md` 挂 MTP 头 → 日志刷 `W model has unused tensor blk.64.nextn.*`，草稿全废。
+   根因：该 fork 的 MTP 走 `LLAMA_CONTEXT_TYPE_MTP`，要求 nextn 头**在主模型身上**（主 GGUF 确有 `blk.64.nextn.*`，最大 block 索引 64）。
+   **修法**：不挂 `-md`，直接 `-m 主模型 --spec-type draft-mtp`；日志出现 `creating MTP draft context against the target model` 即正确。
+2. 第一轮 `-route-mtp.log` 的 104k 报 HTTP 400：语料变长后 `corpus*3` 超 ctx。改按 token 二分截取。
+3. 第一轮 33k 用了 78715 token 的前缀（语料拼接后变长），与 DSpine 档的 33020 不可比 → 重跑 `-route-mtp2.log`。
+
+**三路五场景最终数据**：
+
+| 场景 | MTP(n_max=3) | DSpine 单挂 | 双草稿 | 该场最优 |
+|---|---:|---:|---:|---|
+| code 256 | 82.5 / 0.9495 | **147.8** / 0.5979 | 119.3 / 0.5979 | DSpine 1.79× |
+| copy 700 | 86.6 / 1.0000 | **249.4** / 0.9917 | 203.2 / 0.9465 | DSpine 2.88× |
+| 33k 散文 64 | **38.7** / 0.4048 | 30.2 / 0.1104 | 30.0 / 0.1104 | MTP 1.28× |
+| 104k 散文 64 | **36.7** / 0.6308 | 33.5 / 0.2286 | 23.7 / 0.2286 | MTP 1.09× |
+| tools 64 | 55.0 / 1.0000 | **195.0** / 0.8333 | 196.3 / 0.8333 | DSpine 3.55× |
+
+**判定**：
+- MTP 的 acc 高（0.95–1.0）是因为它本质是"目标模型的第 65 层"，分布天然对齐；DSpine 是独立小模型。
+- 但 MTP 每次只出 3 token、要 3 次串联前向，短文本打不过 DSpine 的 15-token 并行块。
+- **长上下文上 MTP 反超**：它单步只跑 1 层、成本与 ctx 无关；DSpine 的 15 行验证在长 KV 上更贵。
+- **双草稿档在 5 个场景里一个第一都没拿到**——这是后面改档的直接依据。
+
+### 2.7 挂账① think 吞吐减半
+
+**动作**：同题三臂（6 题同一题表），只改 think 开关与 max_tokens：
+
+| 臂 | think | max_tokens | 目的 |
+|---|---|---|---|
+| A | 是 | 16384 | 复现"长 think" |
+| B | 是 | 500 | 若吞吐回升 ⇒ 长度是主因 |
+| C | 否 | 1024 | 对照 |
+
+```bash
+python3 -u dspine_bench.py think3 --port 18098 --n 6
+```
+
+**结果**（`-think3.log`，18 题全量）：
+
+| 臂 | acc 均值 | tg 均值 | gen 范围 |
+|---|---:|---:|---|
+| A | 0.3136 | **88.7** | 720–16384 |
+| B | 0.2535 | **76.6** | 全 500 |
+| C | 0.4862 | **129.4** | 248–1024 |
+
+**判定**：B 臂砍到 1/30 长度，tg **反而更低**（76.6 < 88.7）→ **长度因子死**。
+
+把 19 个点（A/B/C 各 6 + code 场景 1）回归：
+
+```
+tg = 224.16 × acc + 19.24     r = 0.9958   R² = 0.9916
+acc=0 → 19.2 t/s（独立测得的原生 104k 是 18.6，差 3%）
+acc=1 → 243.4 t/s（物理上限）
+```
+
+**判定**：think 无任何"额外开销"，它慢纯粹因为推理链的草稿接受率低。**降 n_max / 调阈值 / 换实现三条路全部封死**（终报 §9.4 有推导）。
+
+### 2.8 计划外：ngram 的两层税（本夜最大收获）
+
+双草稿档的 `draft_n` 与单挂**逐位相同**（code 383、33k 335、104k 210、tools 30），acc 也逐位相同，但 tg 全面低 19–29%。于是查 ngram 到底干了什么：
+
+**第一层：门形同虚设（源码 bug）**
+`common/speculative.cpp` 里 `acc_ema = acc_ema_num / acc_ema_den`。在"有草稿但 gen=0"的路径上**分母不增长、分子增长**，ema 数值爆到 603.722 / 79.113（百分制），而阈值 `0.15` 是分数——量纲不匹配，只要命中 1% 就永不关闸，每步全量回扫。
+
+**第二层：回扫是 O(上下文长度)**
+`common/ngram-map.cpp`：`for (j = cur_len-1; j > 0; --j)` 从当前位置暴力扫到 0。104k 上下文里就是每步 10 万次比较。
+
+**三组对照把账算死**：
+
+| 档位 | code | 104k |
+|---|---:|---:|
+| 原生 | 35.8 | 18.6 |
+| 只 ngram | 36.2（空手零开销） | 18.1（空手零开销） |
+| DSpine 单挂 | 147.8 | 33.5 |
+| 双草稿（门开着） | 119.3 | 23.7 |
+| 双草稿（门恒关 minacc_ngram=1.1） | **154.7** | **30.6** |
+
+**判定**：
+- ngram 单挂几乎零开销 ⇒ 损失不在查找算法本身；
+- 门恒关后 104k 从 23.7 回 30.6、code 从 119.3 回 154.7（**反超单挂**）⇒ **损失 100% 来自"门开着"时的每步扫描**；
+- 而门之所以关不上，是上面那个量纲 bug。
+- ⇒ **ngram 在 DSpine 存在时不存在可调出正收益的参数区间**（它的优先级硬编码在所有模型草稿之前，产出非空就 `dp.drafting=false`，等于挤掉更强的 DSpine）。
+
+### 2.9 计划外：阈值 0.15 卡在散文分布中间
+
+`-minacc005.log` 与 `-native.log` 对照：
+
+| 前缀 | 原生 | 草稿(minacc 0.15) | 草稿(minacc 0.05) |
+|---:|---:|---:|---:|
+| 4k | 35.2 | 36.8 | **58.5** |
+| 9k | 33.8 | 33.4 | **56.1** |
+| 16k | 32.6 | 32.4 | **46.2** |
+| 33k | 27.7 | 26.9 | 29.5 / **31.0** |
+| 50k | 24.7 | — | **38.1** |
+| 104k | 18.6 | — | **33.5** |
+
+**判定**：散文的 acc 就是 0.11–0.17，阈值 0.15 正好把大部分草稿关掉——史册里"散文上草稿没用"的结论是**阈值造成的假象**。降到 0.05 后同一批任务 33k +9%、104k +80%。
+
+> 诚实标注：长度扫描天然混淆「长度」与「尾部内容可预测性」。50k 的 38.1 高于 33k 的 31.0 就是这个混淆——50k 那段的尾部是结论性文字，本身更好猜。故**不要用这条曲线论证"越长越快"**。
+
+---
+
+## 3. 翻车与修复清单（工具层，12 条）
+
+| # | 现象 | 根因 | 修法 |
+|---|---|---|---|
+| 1 | `dspine_bench.py` acc 全空 | `LOG` 写死常驻日志 | 改 `LOG = os.environ.get("DSP_LOG", ...)` |
+| 2 | acc 仍空 | 日志块缓冲竞态（`print_timing` 在响应返回后才落盘） | 先改轮询 `log_since(off, tries=12)`，最终彻底改读 API `timings.draft_n_accepted` |
+| 3 | `NameError: name 'last' is not defined` | `report()` 改签名后遗留 `return r, last` | 改 `return r` |
+| 4 | `bench5` KeyError '4000' | `--levels` 默认值给的是数字 | 显式传 `--levels code,copy,33k,104k,tools` |
+| 5 | 50k 档 35.1 反超 33k | `corpus*2` 造成重复文本，ngram 白捡 | `load_corpus()` 拼多份不同文档（3,596,780 字符），重跑 38.1 |
+| 6 | 104k 报 HTTP 400 | `corpus*3` 超 ctx | `prefix_for_tokens(port, corpus, 103000)` 按 token 二分截取 |
+| 7 | MTP 张量全 unused | `-md` 与该 fork 的 MTP 契约冲突 | 不挂 `-md`，`--spec-type draft-mtp` 直接用主模型 nextn 头 |
+| 8 | `pkill -f "llama-server.*18098"` 自杀 | 发车命令自身的 cmdline 含这个串 | 改 `dsp_stop.sh`：读 `/proc/*/cmdline` 精确匹配 `--port`，排除自身 PID |
+| 9 | `LLM27_MIN_ACC=0.05` 静默失效 | 启动档两段式执行，内层重跑 `${LLM27_MIN_ACC:-0.15}` 而 `LLM27_*` 没转发 | 启动档补 8 条 `--setenv=LLM27_*`；实测 `/proc/<pid>/environ` 已进 0.05 |
+| 10 | ngram 隔离实验首次跑空 | 脚本以为发了车，实际 18098 还是旧实例 | 根因是 `/health` 在 loading 期就返回 ok → 改 `/props` HTTP 200 判据 |
+| 11 | `bash dsp_ngram_isolate.sh &` 起不来 | `setsid nohup` 在该上下文被回收 | 改用工具的后台任务托管 |
+| 12 | 隔离实验 104k 跑了 9 分钟 | ngram 每步全量回扫 10 万 token | 不是 bug，是**证据本身**（已写进 §2.8） |
+
+---
+
+## 4. 改档与同步
+
+**动作**：默认档从「DSpine + ngram 双草稿」改为「DSpine 单草稿」，模型阈值 0.15 → 0.05。
+
+| # | 文件 | 改动 | 状态 |
+|---|---|---|---|
+| 1 | `~/lrn/ai/llamasrv_27b.sh` | `NG_TYPE=${LLM27_NGRAM-none}`；头部注释重写；SPEC 串里 `m=48` 仅在有 ngram 时打印；模型阈值三处默认 0.15→0.05（ngram 阈值仍 0.15） | 已改，`bash -n` 通过，备份 `~/Desktop/exp/llamasrv_27b.sh.bak-20261204-ngram` |
+| 2 | `~/llm_27b.spec` | 运行时自动重写为 `drafts=dflash n=8 ub=192 KV=q8_0/q4_0 minacc=0.05/0.15 probe<=256` | 已核验（17:50） |
+| 3 | `~/bin/llm` 头部注释 | "128k + DSpine + ngram 双草稿"→"120k + DSpine 单草稿" | 已改 |
+
+**关于「rule 文件」的裁定**：任务书要求同步 rule 文件里的 tg 数字。全盘 `grep -rln "qwen38"`（排除 node_modules/.git/venv/rag_src/mine_src/bigdata2/cyberstrike/大二进制）只命中 `~/bin/llm` 3 处注释 + 历史日志；`find ~ -iname "*rule*"`（depth 5）只命中 nuclei-templates / vscode 扩展 / bazel patches；`~/.claude`、`~/.trae`、`~/.cursor`、`~/.codex` 均无自定义规则文件；`~/lrn/ai/env_facts.md` 无 27b/tg 条目。**⇒ 本地不存在独立 rule 文件，裁定 `~/bin/llm` 头部注释为同步对象。**
+
+---
+
+## 5. 结论索引（→ 终报）
+
+| 挂账 | 终报章节 | 一句话 |
+|---|---|---|
+| ① think 减半 | §9 | 不是 think 慢，是 acc 低；`tg = 224.16·acc + 19.24`，R²=0.99 |
+| ② MTP vs DSpine | §8 | 短文本 DSpine 胜 1.8–3.6×，长文本（>30k）MTP 反超 |
+| ③ 中文塌 | §5 | 塌的是散文，英文散文同水平 |
+| ④ 基线矛盾 | §6 | 20.6.3 的 15–16 是草稿空转的假基线 |
+| ⑤ env 开关 | §3 | 两个名字在 HIP 分支不存在，死变量 |
+| ⑥ 补丁归档 | §2 | 6 文件 14 处，diff + git 双落底 |
+| ⑦ SWA 断崖 | §4 | 假说被否（8k→9k 是上升） |
+| 附：ngram 两层税 | §8.4/§8.5 | 门形同虚设（量纲 bug）+ 每步 O(ctx) 回扫 |
+| 附：阈值假象 | §5/§11.3 | 0.15 卡在散文 acc 分布中间 |
+
+---
+
+## 6. 收尾与复核
+
+### 6.1 17:50 复核发现：常驻实例已退出
+
+| 项 | 03:08 记录 | 17:50 实测 |
+|---|---|---|
+| 18098 实验实例 | 已停 | 无监听 ✅ |
+| 18087 常驻 | "已起，spec 正确" | **无 llama-server 进程** ❌ |
+| `~/llm_27b.spec` | `drafts=dflash ... minacc=0.05/0.15` | 一致 ✅ |
+| `_base20261204` | 已删 | 不存在 ✅ |
+
+**证据**：`~/llm_27b.log` 末行 `177.41.164.317 I srv operator(): cleaning up before exit...`——服务启动后运行 **177 秒**（约 03:10）收到终止信号正常退出，不是崩溃。之后无新启动记录（`grep -c "model loaded"` 共 29 次，最后一次即 03:07 那次）。
+
+**根因判断**：启动档用 `exec systemd-run --user --pipe --wait --collect` 托管，`--pipe` 让 systemd-run 进程成为服务的管道对端；从容器内以 `setsid nohup` 发车后，**父任务结束时该进程被回收，服务随之被 systemd 停掉**。`KillMode=none` 只保证不连带杀子进程，不保证客户端退出后 unit 存活。实验实例（18098）没暴露该问题，是因为它在**同一个脚本进程存活期内**被主动停掉。
+
+**结论**：`llm start 27b` 在**有人守着的终端**里没问题；从无人值守的后台任务里发车不可靠。
+
+**修复（17:52）**：改用 **systemd user transient unit 托管**，不用 `--pipe/--wait`：
+
+```bash
+systemd-run --user --no-block --unit=llm27b-keep \
+  --property=KillMode=none --property=Restart=no \
+  --setenv=HOME=~ --setenv=XDG_RUNTIME_DIR=/run/user/1000 \
+  /bin/bash ~/lrn/ai/llamasrv_27b.sh
+```
+
+为什么这样就稳：`--no-block` 下发即返回，unit 归 systemd 管，与我的 shell 会话无生命周期耦合；
+且该 unit 跑在宿主环境（`/dev/kfd` 存在），启动档走第 96 行"宿主：直接前台跑 llama-server"分支，
+**根本不再嵌套 `systemd-run --pipe`**，回收链条被彻底切断。
+
+实测：`props` 15 s 转 200，真实推理探针通过，`systemctl --user is-active llm27b-keep` = `active`。
+进程 cmdline 核验为 `--spec-type draft-dflash`（**无 ngram**）、`-c 122880`、`-ub 192`、`-ctk q8_0 -ctv q4_0`，与 spec 一致。
+
+> 探针 `tg=37.5 / acc=0.1010` 只作"活着且草稿在动"的证据，不作性能数字：输出被截到 2 个字，`tg` 里 prefill 与首 token 占比过大。
+
+### 6.1b 顺带修掉 `~/bin/llm` 四处过期注释
+
+首次同步只改了头部 3 行，本轮回扫发现第 388/428/429/436 行仍写着"128k+DSpine+ngram"，
+且 436 行的 ctx 兜底值还是 131072（实际定档 122880）。已一并改为"120k+DSpine 单草稿"，`bash -n` 通过。
+现全脚本只剩 2 处 ngram 提及，均为"已于 1204 默认关闭"的正确说明。
+
+### 6.2 保留物
+
+| 路径 | 大小 | 用途 |
+|---|---|---|
+| `~/lrn/llama-dspine/llama.cpp-dspine/build/bin.bak-20261204/` | 123 MB | 二进制回滚 |
+| `~/Desktop/exp/llamasrv_27b.sh.bak-20261204` | 6.9 KB | 改档前（含死变量） |
+| `~/Desktop/exp/llamasrv_27b.sh.bak-20261204-ngram` | 7.0 KB | 改档前（双草稿默认） |
+| `~/lrn/llama-dspine/llama.cpp-dspine/.git` | 61 MB | 引擎仓版本控制起点 |
+
+### 6.3 已删除
+
+`~/lrn/llama-dspine/_base20261204`（196 MB，仅作 diff 基准，已回写进 `dspine-engine-patches-20261204.diff` 且 git 有底）。
+
+---
+
+## 7. 原始文件索引
+
+| 文件 | 内容 |
+|---|---|
+| `~/Desktop/logs/dspine-exp-20261204-prefix{,2,3}.log` | 前缀曲线草测（脚本演进期，作废） |
+| `~/Desktop/logs/dspine-exp-20261204-native.log` | 原生基线六档 |
+| `~/Desktop/logs/dspine-exp-20261204-minacc005{,b}.log` | 阈值 0.05 复测 |
+| `~/Desktop/logs/dspine-exp-20261204-50k-clean.log` | 50k 去污染重测 |
+| `~/Desktop/logs/dspine-exp-20261204-33k-x2.log` | 33k 双跑（31.0 / 30.8） |
+| `~/Desktop/logs/dspine-exp-20261204-curve-zh.log` / `-curve4-zh4.log` | 挂账③ 语言/文体拆解 |
+| `~/Desktop/logs/dspine-exp-20261204-route-mtp{,2}.log` | MTP 两轮 |
+| `~/Desktop/logs/dspine-exp-20261204-route-dspine.log` | DSpine 单挂五场景 |
+| `~/Desktop/logs/dspine-exp-20261204-route-dual.log` | 双草稿五场景 |
+| `~/Desktop/logs/dspine-exp-20261204-ngram-isolate.log` | 原生 vs 只 ngram |
+| `~/Desktop/logs/dspine-exp-20261204-gateproof.log` | 门恒关反证 |
+| `~/Desktop/logs/dspine-exp-20261204-think3.log` | think 三臂 18 题 |
+| `~/llm_27b_exp.log` | 全部实验的引擎侧日志（含 gate dbg 轨迹） |
+| `~/Desktop/logs/dspine-engine-patches-20261204.diff` | 引擎 14 处本地补丁（459 行） |
+| `~/Desktop/logs/DSpine深挖-终报-20261204.log` | 结论报告（609 行） |
+| `~/Desktop/exp/dspine_bench.py` | 测速台（prefix / zh / zh4 / think / think3 / bench5 / raw） |
+| `~/Desktop/exp/dsp_*.sh` | 各实验发车脚本（可复现） |

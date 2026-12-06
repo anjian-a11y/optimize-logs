@@ -1,0 +1,65 @@
+# 夜班头能力攻坚战报（1107 02:45-03:40）
+
+主攻令：用户"继续提升头能力你自己干"。三役两基建，收工时 fieldd/bonsai/bge/qemb 生态全恢复。
+
+## 一、三役战果
+
+### 1. p-seed 修复 500 题全量回归（主战果）
+- 修复：ops.py L196 种子值=判别概率 p（弃平 0.8）——纯 put 场跨原子零边，spread=种子直通，平种子分使档内排序退化任意序
+- **ALL 500 题：R@5 .576→.902（+57%）/ R@10 .714→.930 / R@20 .816→.938**
+- 六题型零倒退：knowledge-update .987/1.000/1.000、multi-session .925/.940/.940、
+  single-session-assistant .875、ssp .867/.933/.967、ssu .829/.886/.886、temporal .887/.925/.940
+
+### 2. th 扫参定案：0.1333 → 0.03（重放器饱和点）
+| th | R@5 | R@10 | R@20 |
+|---|---|---|---|
+| 0.1333 现役 | .902 | .930 | .938 |
+| **0.03 定案** | **.934** | **.970** | **.982** |
+| 0.02/0.01/0 | .934 | .970 | .982（饱和）|
+| cos-seed 对照 | .816 | .874 | .936（头强于纯 cos）|
+| 0.8-seed 对照 | .036 | .048 | .080（平种子退化复现）|
+
+- **R@10 .970 超 bge 纯向量天花板（≈95%）**——头的 7 特征组合判别力已强于纯 cos 相似度
+- 机制自洽：p-seed 后排序由 p 担分辨力，闸只挡最低噪声；低 p 原子 t<0.3 自动落 ambient 档不进正文注入
+- 分桶看涨分全来自闸级漏杀治疗（multi-session .925→.970、ssa .875→.964、ssu .829→.871、temporal .887→.902）
+- 落地：heads/out_head.npz th=0.03 + json 同步；fieldd 重启双吃（p-seed + th0.03）
+- 端到端闭环验证：eval_ssp 30 题 .867/.933/.967 与重放器口径全同（ssp 桶闸级零残余，miss 全是排序级）
+
+### 3. POS_W 类权重重训——证伪弃
+- w5/w10 重训：AUC .827 vs v1 .826；服务口径名义闸表现全同（正例过闸 .36~.40 / 负例 .04~.05）
+- 机制：加权训练推高概率分布，best_f1 的 th 跟着上移，闸点原地踏步——类不平衡不是闸级 FN 的根因
+- pair 级 ROC 太平旁证：正例存活 40%→90% 需放噪声 4.8%→48.7%
+- 产物 heads/out_head_v2.npz / out_head_v2w10.npz 留档不启用
+
+## 二、两件基建
+
+### 基建① 候选明细 dump + 离线重放器
+- ops.py recall 加 dbg 参数（4 行）：宽过滤后候选 aid→(cos,p) 存 dbg_cand，零额外计算
+- eval_lme.py eval_q 组装 cand 明细（aid/sid/cos/p/w_s/w_sp，float() 转 JSON），500 题 40MB
+- replay_th.py：离线扫任意 th×种子策略零成本（无需重跑 eval）——今后调参秒级迭代
+- 途中坑：numpy float32 json.dumps 炸（run3 首发车即死），float() 收口修复
+
+### 基建② eval 嵌入换芯 GPU（45x）
+- 症状：eval 进程 CPU 5%、95% 时间等嵌入——bge CPU 档 20 条/s 是瓶颈，150s/题 × 500 = 20h 收不了工
+- 路径：llm stop bonsai → stop 链自动拉起 qemb GPU+rr4b（占 7.6G）→ 手动停 rr4b → bge GPU 档
+  （-ngl 99 + CUDA 后端 + -b 32768 -ub 16384）→ 实测 479 条/s
+- 战果：500 题 20h → 25min（含 cache 载入）
+- 完事 llm start bonsai 全链恢复：bonsai 18087 ✓ bge CPU ✓ qemb CPU ✓ fieldd 562 atoms ✓
+
+## 三、残余 miss 定性（下一步方向）
+- R@5 .934 剩 6.6% 全是**排序级**（gold 的 p 排位 6-20 或 20+，非被闸杀；ssp 桶闸级零残余实证）
+- 方向：①排序特征增强（如 who 一致性/session 位置/长程跨度特征）②episode binding（PutOp 同 where 相邻事件建弱结构边，让 spread 真正有边——认知对位海马情节绑定）
+
+## 四、挂账
+- th/T 口径错位：train_head 的 th 选在无-T p_raw 上、heads.score 服务返回 sigmoid(z/T)——名义 th 与实际闸松紧错位；0.03 系重放器服务口径定案不受影响；根修 = train_head 改在 p_cal 上选 th
+- fieldd 场库碎原子（[482]/[525] 等）待 mind 巩固治理
+- mem_warm 仍首问单发 / 万级 WAL / 自召回污染长期观察（旧挂账续）
+
+## 五、产物清单
+- heads/out_head.npz（th=0.03）+ heads/out_head.json（含 th_note）
+- results_lme.json（500 题含 cand 明细 40.7MB，重放器粮草）
+- data/lme_rows_head.jsonl（run3 ckpt 含 cand）
+- replay_th.py（重放器）；sweep_th.py 已删（被重放器取代）
+- heads/out_head_v2.npz / out_head_v2w10.npz（POS_W 证伪留档）
+- 旧对照：results_lme_head_500.json（平种子版）、lme_rows_head.jsonl.bak-平种子 / .bak-run2-cpu
+- spec.md 已补"夜班头能力攻坚"验收行

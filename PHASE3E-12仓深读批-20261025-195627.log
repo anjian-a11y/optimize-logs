@@ -1,0 +1,7 @@
+PHASE3E 12 仓深读批战报（2026-10-25）
+任务：~/bigdata2/code_src/ 下 12 个 agent 仓全量文件级 digest，主会话派发+验收+汇总
+产物：12 份 digest 于 ~/lrn/out/harness_upgrade/（digest_stanfordnlp_dspy / deer-flow / deepset-ai_haystack / topoteretes_cognee / jlowin_fastmcp / volcengine_OpenViking / shareAI-lab_learn-claude-code / vercel-labs_agent-skills_skills(两仓合并) / composio-dev_composio / crewAI / seclab-taskflow-agent / hexstrike-ai）
+索引：digest_topics.md 尾追加「## PHASE3E 深读批索引」12 行
+执行史：并发实测限 3（用户另有任务占槽），两仓/轮四批串行；首批 12 并发仅 5 仓存活，7 仓重发，其中 3 份接管前任骨架续写（追加制生效）；crewAI 首批结果误读，D 轮补发
+验收：12 份五节结构全齐 / 主会话抽查 dspy+cognee+crewAI 各 3 条 file:line 共 9/9 grep 命中 / 值得抄清单全带判定依据 / 索引 12 行 / ai/ 全域+PK_TABLE.md+bonsai_agent.py mtime 取证零触碰
+各仓 Top1：dspy=异常驱动轨迹截断重试 / deer-flow=receipt 台账引用对账防假完成 / haystack=退出闸三件套 / cognee=确定性活动指导块 / fastmcp=签名→schema 生成链 / OpenViking=Working Memory 七节节级合并 / learn-lcc=s17 Stop 独立判卷器 / vercel=三层渐进式披露 / composio=持久 shell 三件套 / crewAI=SummarizeMessages 全历史摘要替换 / taskflow=声明式产物验收契约 / hexstrike=错误分类策略链自愈闸

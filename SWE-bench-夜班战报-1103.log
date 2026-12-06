@@ -1,0 +1,60 @@
+# SWE-bench serial6b 夜班战报（1103 00:52 发车 → 截止 1104 19:00 夜班模式）
+
+## 夜班任务书（用户 1103 00:50 定）
+
+开跑 → 跑完自己改进 → 改完继续测，截止 **1104 19:00**。可阻塞、夜班模式（低频轮询 ~1000s/阻塞跟随）。
+
+## 前情（serial6 五白卷定性）
+
+- 五题全 rc=1，同死于开工命令 `docker exec ... find . -maxdepth 2` 60s TimeoutExpired
+- 法医：dockerd 干净无 pause/freeze；摁停者全程伴随每题窗口；宿主 docker CLI 被摁 T 态无人救 → exec 永挂 → agent 60s 超时爆
+- 非模型/策略问题，纯环境杀手
+
+## 布防（1103 00:40~00:50 完成）
+
+1. **auditd 抓凶**：六条 SIGSTOP 审计规则（kill/tgkill/pidfd_send_signal × b64/b32，key=stop_hunt），自测实证 python SIGSTOP 已入档（发送者 pid/exe/ppid 全录）。查询：`sudo ausearch -k stop_hunt -i`
+2. **watchdog v2**（pid 560395，/tmp/swe_bonsai/watchdog.py）：扩匹配 docker exec/inspect/diff/cp + RESCUE 记 cmd/ppid
+3. 引擎 18087 + 中转 18190 双在线；cairosvg 已装（品牌 logo 用，挂起中）
+
+## serial6b 发车参数
+
+- 五题：psf__requests-1921 / pytest-dev__pytest-6197 / django__django-11490 / psf__requests-5414 / sympy__sympy-23534
+- 镜像 crane 重拉中（1921 ✓ 3.82GB，其余排队；收卷 rmi 全删故重拉）
+- 发车前 rm 各题 pred.json（断点重续铁律）
+- 驱动：~/lrn/tb_venv/bin/python ~/lrn/ai/swe_bonsai.py <五 iid>
+- 日志：/tmp/swe_bonsai/serial6b.log
+
+## 战况时间线
+
+- 00:46 1921 镜像 ok
+- 00:52 战报开档，等待余镜像
+- 01:00 五镜像全就位，serial6b 发车（驱动 638655，terminal 7 禁地）
+- 01:07 首查：1921 agent 过开工勘察正跑 pytest，watchdog 零 RESCUE（摁停者整批未现身）
+- 02:41 **1921 收卷 rc=0 elapsed=3389s**：pred 287KB；gate 实战 P2P 闸 v2 生效（p2p rc=1 → 回灌 → p2p-after rc=0）
+- 02:58 **6197 收卷 rc=0 elapsed=1978s**（上批白卷 84s 崩 → 本批满血逆转）；11490 接棒
+- 03:08 11490 收卷、04:09 5414 收卷、04:15 23534 收卷——**五题 agent 全 rc=0 健康退出**（布防后摁停者整批未现身，audit 零命中）
+- 04:22 **run_evaluation 出分**：resolved 2/5
+  - ✅ psf__requests-1921（282KB 满血 patch 过）
+  - ✅ sympy__sympy-23534（回归验证守住）
+  - ❌ django__django-11490：F2P 过、P2P 22/23、`test_combining_multiple_models` ERROR——守卫删过头引入回归
+  - ❌ pytest-dev__pytest-6197：空卷（43 步勘察瘫痪，判官 hint 没进对话）
+  - ❌ psf__requests-5414：空卷（agent 自己 `git checkout --` 还原修复做 A/B 对照后没重放）
+- 04:16~04:30 三处改进落地（断线前 commit 好）：
+  - `f39528b` 完成闸回灌补判官 hint（goal 跑批路径漏拼，TTY 有跑批没有）+ 判官教学"git 还原动作也刷 mtime"
+  - `0461eb2` 零改动警铃（否决时工作区干净即催落刀，不等 60% 零产出闸——6197 33min 停机快于闸到点）
+  - `8826510` P2P 闸 v3：django runtests 式旧点分 id 提 module 走官方 runner 代跑（11490 的 24 条 P2P 全 skip 放走回归）
+- **04:30 网络中断，夜班循环断档 16h**（04:30→20:25 无推进；watchdog 独活 19.7h 零 RESCUE）
+- 20:27 引擎重启（llm start bonsai，18087+18190 双在线恢复），rm 三败题 pred.json + crane 补拉 6197/5414 镜像（11490 复用评测残留镜像）
+- 20:3x **serial6c 发车**：复测三败题 6197/11490/5414（1921/23534 已过不重跑）
+- 21:05 **新代码实证生效**（bsess events seq 196）：`[判官建议]`+`[零改动警铃]` 均进回灌；hint 把 6197 从零改动勘察瘫痪推到真落刀（seq 332 判官确认"第 178 行移除 + [\"__init__.py\"]，git diff 确认"）——上批白卷死法被破
+- 21:27 用户 21:30~40 切 Windows（重启），serial6c 中止于第一题：**6197 硬收卷 551B patch**（docker exec 直抓 git diff，正是判官指引的修复）；11490/5414 未跑
+- 21:28 全产物归档持久盘 `~/lrn/ai/run/swe_serial6_1103归档/`（6.8M：五题 pred/events/gate/cmd.log + serial6b 评测报告 + 6197 硬收卷 patch）——/tmp 重启清空，已避险
+
+## 停机交接（1103 21:30，用户切 Windows）
+
+**待办（回 Linux 后）**：
+1. 评测 6197 硬收卷：`predictions_serial6c_partial.json`（551B，官方 harness 单题 ~10min；注意 6197 评测镜像已被收卷 rmi，需代理重拉或让 harness 重建）
+2. serial6c 补跑 11490/5414（验证 P2P 闸 v3 / 判官还原教学；rm pred.json + crane 拉镜像，pull_serial6c.sh 可复用）
+3. 6197 评测若过 → serial6 系列总账改写；若挂（events seq 335 判官曾疑 test_pkgfile 回归）→ 尸检 patch 方向
+4. 引擎/驱动全停（重启即清）；watchdog(pid 560395)/auditd 布防随重启失效——复跑前重新拉起（auditd 系统服务自启，规则仍在；watchdog 需手动 nohup）
+5. 远期挂账不变：GPU 档入库补跑、Verified 随机 100 题正式基准、temp 1.0 A/B、anjiancode 图标全家福（~/Desktop/anjiancode-品牌设计计划-1103.md）

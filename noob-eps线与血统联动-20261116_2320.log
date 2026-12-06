@@ -1,0 +1,23 @@
+# noob-eps 线 + 勾 LoRA 自动切底模线（2026-11-16 23:10~23:20）
+
+## 改动
+
+**comfy_gen.py（2 笔）**：
+- LINES 加 `"noob-eps"` 线：NoobAI-XL-v1.1.safetensors / 无默认 LoRA / 832x1216 / (25, 6.0, dpmpp_2m, karras)——v3 矩阵实证参数
+- NEG anime 集合认 noob-eps
+
+**pxv_gui.py（3 笔）**：
+- 线下拉 values 加 "noob-eps"（width 8）
+- LORA_LINE 血统映射表：tpolika/tpolika2→anima；maikazi/tlipokaIL/yog4in1→noob-eps（星铁/风格系无映射不切）
+- on_lora_toggle 头部加联动：勾上且有映射 → linev.set(对应线)，后勾优先；注意联动放在 `if not trig: return` 之前（IL 无触发词也要切线）
+
+## 验证
+
+- py_compile 过
+- 冒烟：gen(line='noob-eps', loras=[teliboka-noob-e05 0.8], seed42) → 21s 出图 /tmp/noobeps_smoke/gen_00583_.png（maikazi 家 noob-eps 直线实证通）
+- ComfyUI 已停
+
+## 效果
+
+GUI 勾 tpolika → 线自动跳 anima；勾 maikazi/yog4in1/tlipokaIL → 自动跳 noob-eps。生成即走血统正确底模，不再有 boleromix 混血损耗。
+冲突语义：混勾两家（如 tpolika+maikazi）以后勾的为准——线切过去，先勾的 LoRA 仍挂着（跨血统混挂出图质量自负，GUI 不拦）。

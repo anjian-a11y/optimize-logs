@@ -1,0 +1,75 @@
+# 7900XTX 迁移收官战报（HIP 重编 + 功耗/风扇终审）
+
+时间：2026-11-22 | 卡：Sapphire OEM 113-X4257W-NB4 涡轮 7900XTX 24G（gfx1100）
+
+## 一、速度账目（核心）
+
+| 档位 | HIP 实测 | CUDA 基线(5060 8G) | 差 |
+|---|---|---|---|
+| 裸模 tg256 (llama-bench) | **63.87 ± 0.20** | ~57.5（56.2 剥 LoRA） | **+11%** |
+| 裸模 pp512 | 742.67 | 682 | +9% |
+| pp4096 b2048（压力档） | 720.38 | - | 功耗峰 310W |
+| server 全配件 tg | **52.9 稳态**（首轮 56.7 系抖动） | 56.2 | **-6%** |
+| server no-LoRA tg | 58.5 | - | LoRA 嫌疑对照 |
+
+带宽对账：tg 63.87 ≈ 379GB/s 有效 = 39% 带宽效率（CUDA 档 74.5%）。
+原因：PR#218 planar-transposed mat-vec kernel 是 CUDA 专属，ROCm 走通用 kernel，
+960GB/s 大带宽没吃满。追平需 HIP 移植 PR#218（大工程，挂账）。
+
+## 二、LoRA 案（今天新增两案）
+
+1. **merge 兼容案**：fork merge（dfe57da5，+2634 commits）带入上游 0682a576，
+   拒载 token_embd LoRA（hadamard latent 表语义）。处置：strip 该对 tensor 生成
+   `-stripped.gguf`（258→256），余下走 folded 正确路径。原文件保留作 A/B 基准。
+2. **HIP LoRA 慢路径案**：同配置 no-LoRA 58.5 → +LoRA 52.9，开销 -7 tok/s
+   （CUDA 档仅 -1.3）。无 CPU fallback（日志确认），是 HIP 后端 lora_mm 小 kernel 慢。
+   出路：bake 进权重（需复刻 #30910 primal input 补偿数学 W'f = Wf + s·B·(A·H) +
+   PTQ1_0 requant），export-lora 工具只导 F16（54G）不可用。挂账。
+
+排除项（今天 A/B 过）：KV q4_0→F16 持平（非元凶，顺手白赚质量）、-b 512 持平、FA 无罪（63.36）。
+
+## 三、功耗终审（用户问"功率才300w"）
+
+空载 25W / tg 解码 ~300W / pp4096 峰 **310W** / cap=402W 在位。
+**402W 是许可上限非工作目标**：1.75bpw 三值模型 MAC 极简、DRAM 搬运为主，
+LLM 推理天生 ~300W 出头。吃满 402 要 FP16 重 compute（ComfyUI 生图 350W+）。
+解锁价值 = 不再被 257W 摁住，留生图/超频余量。
+
+## 四、风扇案终审（用户拿来外部 AI 方案复核）
+
+外部方案主推 acoustic_limit + fan_curve + rocm-smi，内核要求 ≥6.12（本机 7.0 满足）。
+实测增量：acoustic_limit 写 2500+commit 成功，转速 2931 纹丝不动（第七路灭）。
+关键反证：fan_curve 早已是 0C 0% 全零曲线（回读生效），但 pwm1=102/255=40.0% 焊死；
+OD_RANGE 明文 FAN_CURVE(fan speed): 40%-100%、MINIMUM_PWM: 40-100——接口自身下限 40%。
+该方案治天花板，本卡病在地板（OEM 涡轮 PMFW 怠速钳 40% PWM≈2930rpm）。
+八路全灭（Linux 7 + Windows Adrenalin 1）终审结案，唯一出路物理方案：
+降速线 7V 档 ~10 元 / 外置 PWM 控制器 ~30 元 / 换涡轮总成 50-80 元。
+
+## 五、工程坑存档（ROCm Ubuntu 打包路径）
+
+1. hip-config.cmake 找 /opt/rocm/bin/hipcc（Ubuntu 打包在 /usr/bin）→ symlink 补
+2. find_package(hip) 需 HIP_PLATFORM=amd + CMAKE_PREFIX_PATH=/opt/rocm
+3. libhipblas.so.3 在 /opt/rocm/lib 不在默认 ld 路径 → /etc/ld.so.conf.d/rocm.conf 一劳永逸
+4. llama-server 非阻塞发车后终端报 Exited 系包装层误报，进程实际在跑（pgrep 验证）
+
+## 六、落地变更清单
+
+- /usr/local/bin/amdgpu-powercap.sh + systemd（前段会话，402W 持久化）
+- /etc/ld.so.conf.d/rocm.conf（新增）
+- ~/bigdata/gguf_dl/bonsai2-27b-abliterate-own42-lora-stripped.gguf（新增，256 tensor）
+- ~/lrn/ai/llamasrv_bonsai_ptq10.sh：KV q4_0→F16（24G 红利第一笔，质量↑速度持平）+ stripped LoRA
+- ~/bin/llm：两处 nvidia-smi 输出滤非数字行（换卡后红字修复，FREE=0→CPU 档语义不变）
+- HIP 引擎：~/lrn/llama-prism-src/build/bin/（dfe57da5，ROCm 后端确认 gfx1100）
+
+## 七、llm 编排终态（g4 验收通过）
+
+llm start bonsai 全链：bonsai 18087 ✓ bge-m3 18088(CPU) ✓ qemb 18091 ✓ 中转代理 18190 ✓
+冒烟：256 token 生成正常，内容质量在线（算术强度解释正确）。
+
+## 八、挂账（按优先级）
+
+1. LoRA bake（folded 补偿 + PTQ1_0 requant）→ 找回 7 tok/s，server 档可上 58+
+2. PR#218 kernel HIP 移植 → 裸模带宽效率 39%→74.5%，理论 tg 120+
+3. 24G 红利未兑现项：ctx 45056→131072 全开 / MTP spec 复活（8G 判死项条件全满足）/ Gyro-M 86G 试跑
+4. 风扇物理方案（用户自选时机）
+5. ComfyUI 生图线迁移（g5）

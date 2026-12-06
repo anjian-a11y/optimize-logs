@@ -1,0 +1,122 @@
++ cd ~/lrn
+++ ss -tlnp
+++ awk '/:18090/ {print $NF}'
+++ grep -oP 'pid=\K[0-9]+'
+++ head -1
++ RPID=
++ '[' -n '' ']'
++ ss -tlnp
++ grep -q ':18090 '
++ echo '=== rr4b stopped ==='
+=== rr4b stopped ===
++ ok=
++ GGML_BACKEND_PATH=/usr/lib/ollama/cuda_v13/libggml-cuda.so
++ LD_LIBRARY_PATH=/usr/lib/ollama:/usr/lib/ollama/cuda_v13
++ nohup /usr/lib/ollama/llama-server -m ~/bigdata2/models/Qwen3-Embedding-0.6B-Q8_0.gguf --host 127.0.0.1 --port 18088 --embeddings --pooling last -c 8192 -ngl 99 -b 32768 -ub 16384 -fa on --no-webui
+++ seq 1 45
++ for i in $(seq 1 45)
++ grep -q ok
++ curl -s http://127.0.0.1:18088/health
++ sleep 2
++ for i in $(seq 1 45)
++ grep -q ok
++ curl -s http://127.0.0.1:18088/health
++ ok=1
++ break
++ '[' -z 1 ']'
++ echo '=== emb srv 18088 up ==='
+=== emb srv 18088 up ===
++ python3 -
+embedding dim: 1024
++ '[' 0 -ne 0 ']'
++ echo '=== dim 1024 OK ==='
+=== dim 1024 OK ===
++ python3 -
+  emb 153 chunks (9.9/s)
+  emb 283 chunks (11.2/s)
+  emb 473 chunks (12.9/s)
+  emb 636 chunks (14.2/s)
+  emb 790 chunks (15.0/s)
+  emb 940 chunks (15.6/s)
+  emb 1079 chunks (14.1/s)
+  emb 1316 chunks (15.2/s)
+  emb 1577 chunks (15.9/s)
+  emb 1727 chunks (16.5/s)
+  emb 1877 chunks (16.4/s)
+  emb 2044 chunks (16.8/s)
+  emb 2224 chunks (16.7/s)
+  emb 2416 chunks (16.7/s)
+  emb 2590 chunks (16.9/s)
+  emb 2740 chunks (17.1/s)
+  emb 2890 chunks (17.4/s)
+  emb 3040 chunks (17.4/s)
+  emb 3194 chunks (17.3/s)
+  emb 3427 chunks (17.5/s)
+  emb 3619 chunks (17.7/s)
+[50/591] repos | cum 3619 chunks (204s)
+  emb 3819 chunks (17.6/s)
+  emb 3969 chunks (17.5/s)
+  emb 4167 chunks (17.7/s)
+  emb 4328 chunks (17.8/s)
+  emb 4478 chunks (17.9/s)
+  emb 4628 chunks (17.9/s)
+  emb 4778 chunks (17.9/s)
+  emb 4928 chunks (18.0/s)
+  emb 5078 chunks (18.1/s)
+  emb 5228 chunks (18.2/s)
+  emb 5483 chunks (18.3/s)
+  emb 5633 chunks (18.5/s)
+  emb 5783 chunks (18.5/s)
+  emb 5933 chunks (18.6/s)
+  emb 6107 chunks (18.7/s)
+  emb 6257 chunks (18.7/s)
+  emb 6407 chunks (18.9/s)
+  emb 6557 chunks (19.0/s)
+  emb 6707 chunks (19.0/s)
+  emb 6854 chunks (19.1/s)
+  emb 7004 chunks (19.2/s)
+  emb 7154 chunks (19.3/s)
+  emb 7304 chunks (19.4/s)
+  emb 7454 chunks (19.6/s)
+  emb 7604 chunks (19.6/s)
+  emb 7744 chunks (19.6/s)
+  emb 7894 chunks (19.7/s)
+  emb 8035 chunks (19.6/s)
+  emb 8165 chunks (19.6/s)
+  emb 8315 chunks (19.8/s)
+  emb 8463 chunks (19.8/s)
+  emb 8617 chunks (19.8/s)
+  emb 8767 chunks (19.9/s)
+  emb 8951 chunks (20.0/s)
+  emb 9101 chunks (20.0/s)
+  emb 9349 chunks (20.1/s)
+Traceback (most recent call last):
+  File "<stdin>", line 12, in <module>
+  File "~/lrn/ai_rag_tool/rag_code.py", line 355, in build_emb
+    flush()
+    ~~~~~^^
+  File "~/lrn/ai_rag_tool/rag_code.py", line 324, in flush
+    vec = _emb_batch([r[2] for r in buf])
+  File "~/lrn/ai_rag_tool/rag_code.py", line 252, in _emb_batch
+    with urllib.request.urlopen(req, timeout=600) as r:
+         ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.14/urllib/request.py", line 187, in urlopen
+    return opener.open(url, data, timeout)
+           ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.14/urllib/request.py", line 493, in open
+    response = meth(req, response)
+  File "/usr/lib/python3.14/urllib/request.py", line 602, in http_response
+    response = self.parent.error(
+        'http', request, response, code, msg, hdrs)
+  File "/usr/lib/python3.14/urllib/request.py", line 531, in error
+    return self._call_chain(*args)
+           ~~~~~~~~~~~~~~~~^^^^^^^
+  File "/usr/lib/python3.14/urllib/request.py", line 464, in _call_chain
+    result = func(*args)
+  File "/usr/lib/python3.14/urllib/request.py", line 611, in http_error_default
+    raise HTTPError(req.full_url, code, msg, hdrs, fp)
+urllib.error.HTTPError: HTTP Error 500: Internal Server Error
++ '[' 1 -ne 0 ']'
++ echo 'FATAL: rebuild fail'
+FATAL: rebuild fail
++ exit 1

@@ -1,0 +1,36 @@
+# qqbot 提速：思考预算治本（2026-10-05）
+
+## 症状
+用户"感觉速度好慢"。量化：build_reply 全链路 24.7s（正文仅 20 字）。
+
+## 分层定位（数据）
+1. bonsai.log：prefill 无罪——2639 tok 仅 3.4s（775 t/s，prefix cache 命中后 4 tok/147ms）
+2. 生成才是大头：task 10641 生成 461 tok 全是思考、正文 0 → llm() 判 content 空触发重试
+   → task 11125 再生成 413 tok 出正文。两次调用叠出 24.7s
+3. RAG 无罪：rag_user 0.10s + rag_topic 0.03s + duo_facts 0.00s
+4. 正文话痨：修复前单轮 865 tok 生成 18s（47 t/s）
+
+## 关键证伪
+chat_template_kwargs 的 thinking_budget（384/200/100）引擎完全忽略：
+同一难题 budget=100 vs 无 budget，思考都 ~1400 字、正文 0、顶满 700。
+之前"384 收尾 149 tok"是巧合，不是 budget 生效。
+
+## 修复（commits）
+- e4d7a2f 前置：回复长度硬上限（平常 30 字/介绍 100 字）+ max_tokens 1024→512
+- 2c051de 治本：start_all.sh bonsai 启动加 --reasoning-budget 200
+  （llama.cpp server 级强切：思考超 200 tok 注入 </think> 收束；prism fork 实测支持）
+  + llm() 删无效 thinking_budget 键，注释记录证伪结论
+
+## 实测效果
+- 思考长度：1400 字失控 → 333 字强切，正文正常出
+- 全链路：24.7s → 9.0~9.6s（冷 cache；QQ 热路径 prompt prefix 稳定，预计 7~9s）
+- 提速 ~2.5 倍，且消灭"content 空→重试"双倍耗时链
+
+## 追记：think 泄漏正文（11:15，commit f32d7e4）
+reasoning-budget 强切的副作用：句子切在中间模型不换挡，思考腔直接续成正文
+（11:13:08 REPLY "］开头。这里用户问q是什么，不是发图…"；curl 复现 content 开头 "地图.jpg] q是什么？我按上下文猜是…"）。
+修：--reasoning-budget-message "思考到此为止，现在直接输出给用户看的最终回复："
+注入收束提示让模型换挡。复测同题：content='[发图:地图.jpg] 地图这就发给你，看这里就行。' 5.7s 干净。
+
+## 服位备注
+bonsai 18087 现带 --reasoning-budget 200 + budget-message，全局生效（persona 提炼等所有调用同享）。

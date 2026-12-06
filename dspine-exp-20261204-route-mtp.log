@@ -1,0 +1,5 @@
+code   p=29     pp=16    tg=70.5  acc=0.9495  meanlen=1.29  gen=256  draft=198  wall=    5s
+copy   p=92     pp=328   tg=88.1  acc=1.0000  meanlen=1.33  gen=636  draft=477  wall=    8s
+33k    p=78715  pp=376   tg=38.0  acc=0.5652  meanlen=0.93  gen=64   draft=69   wall=  211s
+104k   FAILED HTTP Error 400: Bad Request
+tools  p=276    pp=326   tg=83.3  acc=1.0000  meanlen=1.33  gen=28   draft=21   wall=    2s

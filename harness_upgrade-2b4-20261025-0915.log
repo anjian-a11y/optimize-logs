@@ -1,0 +1,27 @@
+# 2B-4 施工日志：SYS 分层按需注入 + 工具结果超限落盘（digest_claudecode ④⑦移植）
+时间：2026-10-25 09:00-09:30 | 仓：~/lrn/ai | commit e808861 | 施工记录 PK_TABLE.md §八
+
+## 件1 SYS 分层（#31）
+- SYS_CORE（协议/纪律/通道语法/落盘铁律+工具教学段）全档常驻 ~2.5k
+- ENV_TOOLS（llm/web_search/浏览器/fetch/ghapi/rea/wakaru，无机械闸）tty/goal
+- ENV_IDX（rag 三线/scrapling/hindsight，机械闸已喂料）仅 tty
+- GOAL_NOTE（无人值守语义，~150 新写）goal/child；台账（4.5k）child 豁免
+- 四档实测：child 3288 字 -71%（staged 块发车量大头，~2.5k tok/块）
+  / goal 9404 -15% / tty 10810 -2%；顺手修六梯重复两份历史事故（-225）
+- 注入点 main() 定型一次（BONSAI_CHILD→child 优先；ask/pool/staged→goal）
+
+## 件2 cap 落盘（#36 形态升级）
+- 超 12000 字符→全文落 SESS_DIR/out_<pid>_<n>.txt（x 独占写防重写）
+  +视图投影=尾部 15 行+路径+cat 回取指引；落盘失败降级头尾各半
+- transient/durable 二分与 2B-2 衔接：cap 单点收口，hist/obs 事件即投影
+- seq 1 100000 实测：视图 <1.2k（99986..100000）/全文 588894 字符完整可回取
+- 替代删除 cap_out 旧中段预览形态
+
+## 验收
+- 三连验过（py_compile/keep_abilities 0/0/--help）；+103/-68 净 +35（2789→2824）
+- 真引擎冒烟：带 -A 正审轮 A 路原生 2 步→机械验收 rc=0 收程 RC=0 ✓
+
+## 挂账（PK_TABLE §8.4）
+- 无 -A goal 任务纯文字死循环（既有病新定位，85 事件实证）：did_work=1 且
+  无 accept 时 plain_streak 无上限放行——修法一行，待单独施工
+- OUT_CAP 阈值未动；goal 档再瘦需 ENV_TOOLS 关键词门控（未立项）

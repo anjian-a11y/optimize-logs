@@ -1,0 +1,13 @@
+### ROUTE base  spec=none  02:35:13
+--- spec 实测: drafts=none
+--- 进程 env 核验: 
+code   p=29     pp=127   tg=35.8  acc=-       meanlen=-     gen=256  draft=0    wall=    7s
+copy   p=92     pp=323   tg=35.9  acc=-       meanlen=-     gen=636  draft=0    wall=   18s
+104k   p=103020 pp=354   tg=18.6  acc=-       meanlen=-     gen=64   draft=0    wall=  294s
+### ROUTE ngonly  spec=ngram  02:41:24
+--- spec 实测: drafts=ngram-simple(only) n=8 m=48 minacc=0.15
+--- 进程 env 核验: 
+code   p=29     pp=126   tg=36.2  acc=-       meanlen=-     gen=256  draft=0    wall=    7s
+copy   p=92     pp=321   tg=188.6 acc=0.9760  meanlen=1.02  gen=636  draft=624  wall=    5s
+104k   p=103020 pp=355   tg=18.1  acc=-       meanlen=-     gen=64   draft=0    wall=  294s
+### DONE 02:47:10

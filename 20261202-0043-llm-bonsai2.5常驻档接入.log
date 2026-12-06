@@ -1,0 +1,39 @@
+# llm 加 bonsai2.5 常驻档（llm start bonsai / llm agent bonsai）
+
+时间：2026-12-02 00:43
+诉求：bonsai2.5 无启动路径，给 ~/bin/llm 加 `llm start bonsai` 和 `llm agent bonsai`
+
+## 改动
+
+### 1. 新起服脚本 ~/lrn/ai/llamasrv_bonsai25.sh（commit e5d88dd）
+
+- 端口 18099，权重 `~/bigdata/gguf_dl/Ternary-Bonsai-2.5-27B-PQ2_0-mtp-fixed.gguf`（7.5G）
+- 1201 扫参定档：`LLAMA_MTP_CHAIN=1` + `--parallel 1`（链式必配，n_slots>1 引擎判死）+ `--spec-type draft-mtp --spec-draft-n-max 3`（甜点 n3：106.5 Fibonacci/101.9 代码/113.9 数学）
+- ctx 16384，请求级 `backend_sampling:true` 由 agent 端自带（+1.1 t/s）
+- 引擎：prism fork `~/lrn/llama-prism-src/build/bin/llama-server`
+
+### 2. ~/bin/llm（非 git，bash -n + 实跑验证）
+
+- PORT/SRV 表加 `[bonsai]=18099 / llamasrv_bonsai25.sh` → start/stop/switch 通用路径自动覆盖
+- 四处互斥/循环列表加 bonsai：start_flash 清场（:128）、start_coder 清场（:229）、status 循环（:336）、switch 互斥（:403）
+- 删 agent case 旧别名收编（原 :413-414，`llm agent bonsai` 从此走真档分支）
+- agent case 新增 bonsai 分支（:435）：alive 检查→自动拉起→/props 查 ctx→AGT 三件套（BASE=18099/MODEL=bonsai/COMPACT_AT=85% ctx）→exec bonsai_agent.py
+- LOGF 修正：bonsai 超时报错指向真实日志 /tmp/llm_bonsai.out（通用路径默认 .log 与实际 .out 不符，27b 有同款覆盖先例）
+- 兜底注释更新：默认档仍 coder（bonsai 编码基准无优势 100.9 vs 106 tok/s）
+
+## 验证
+
+- `llm status`：bonsai 档正常展示（修复前 set -u 报 PORT[$1] 未绑定——见坑）
+- `llm start bonsai`：引擎就绪 @18099，bge 联动拉起（CPU 档）
+- `/props` n_ctx=16384；chat completion 冒烟"1+1等于2"正确
+- bash -n 双脚本过；llamasrv_bonsai25.sh chmod +x + commit e5d88dd
+
+## 坑（重要）
+
+**并行 SearchReplace 同文件互相踩踏**：一批 9 个并行编辑同文件，只存活 3 处，其余 6 处被静默覆盖回旧态（各编辑各自 read-modify-write 整文件，并行写互相冲掉）。教训：同一文件多处改动必须串行逐个来，改完 grep 全量复核。本次靠 `llm status` 报 unbound 才暴露，bash -n 查不出这类丢失。
+
+## 当前状态
+
+- bonsai 引擎 RUNNING @18099（留驻：显存空闲，strata 系全下，`llm agent bonsai` 即用）
+- strata 系（flash 8080 / coder 8082）本就不在跑；起 strata 档会自动停 bonsai（互斥已入清场列表）
+- AGT_MODEL=bonsai 命中 bonsai_agent.py 的 _QWEN 谓词（no_think 开关可下发）

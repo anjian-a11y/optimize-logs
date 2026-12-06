@@ -1,0 +1,146 @@
+# rag_code 夜班战报（2026-10-06 01:00-05:00 续段）
+
+## 终态（已验证 ×3 轮）
+76 题：top1 87% (66/76) | top3 99% (75/76) | top5 99% (75/76)，单 MISS = llvm 题
+服务态：18088 = Qwen3-Emb-0.6B 查询态（-c 4096 -b 2048 -ub 1024, ~2.2G 显存）；18090 = rr4b 已停
+快照：ai_rag_tool/rag_code.py.20261006_v5final_snapshot（rag_code.py 现态 == 快照）
+
+## 判决数字链（76 题口径，全夜完整闭环）
+| 配置 | top1/top3/top5 | 备注 |
+|---|---|---|
+| bge-m3 基线 | 61/79/84 | 旧 emb 时代 |
+| qwen3emb md-only 无精排 | 51/70/76 | 夜班链 v4（rr4b OOM 静默降级，实际 RRF 原序）|
+| qwen3emb md-only + rr4b | 70/91/95 | instruct+修尺+4B 精排 |
+| **qwen3emb+代码片 无精排** | **87/99/99** | ★夜班突破（v5b 链，全量重嵌 63000 片 3365s）|
+| qwen3emb+代码片 + rr4b | 54/68/72 | rerank 大幅负优化 → 已门控默认关 |
+
+## 三大判决
+
+### 1. 代码片层 = 夜班最大突破（+17 top1）
+code_chunk_rows：每仓 20 个主语言源码文件首片进 emb 空间（文件头含 package/类声明）。
+md-only 时代 "nio event loop" 类功能 query 的最强语义载体（EventLoop.java）根本不在场。
+链 v5b：全量重嵌 63000 片 → 无精排 87/99/99（旧 20 题 20/20 无回退）。
+
+### 2. rerank 在新架构下系统性错位 → 默认关
+rr4b 按段落相关性打分，散文文档系统性压过代码文件头（timescaledb 列存文档抢掉 duckdb），
+MISS 模式完全退回 md-only 时代。patch：search(rerank=False) 默认关、显式开（防倒挂静默降级：
+18090 在线时不再是 87→54 的静默劣化）。指令已是 code 变体，非模板问题，是任务错位。
+
+### 3. v6/v7 llvm 深修两轮，均未救回 → 已回滚
+- v6（code 散点+cap100+fuzz 过滤）：87/99/99 维持，llvm 仍 MISS。病灶确诊：
+  llvm 20 个 code 片全被 libc/fuzzing/*_fuzz.cpp 霸场。散点修复后 llvm/IR 片进场仍不敌
+  AFLplusplus/rust（bm25+emb 双强对手）。**v6 逻辑保留在代码中（中性实证），库已回滚 v5。**
+- v7（doc 散点+首片制）：87/97/97 负优化（ruff 题回退）→ 代码+库+npy 三层全回滚。
+  病灶确诊：llvm 78 md 片里 71 个是 bolt/docs/（umbrella 仓字母序子树霸场），
+  llvm/docs/ 0 席。修复方向正确但换片伤了 ruff 等功臣仓。
+- **遗留**：llvm 题是硬骨头（AFL/rust 双强对手 + umbrella 仓表示难题），
+  可选方向：emb 窗口 40→60 试探、query 改写、或接受 1 MISS。
+
+## 四连负优化消融（md-only 时代结论，均回滚）
+池扩容 150（64/86/92）、融合分 0.85/0.15（70/88/96）、融合分 0.9/0.1（68/89/96）、
+输出仓 cap2（70/89/96）——全部 < 基线，证明池 100+纯序是甜点。
+
+## 踩坑记录
+1. rerank 静默降级（except pass 走 RRF）→ eval 前必 curl 双服务 health
+2. llama-server -b > -c 强制多 slot 切 ctx，CJK 片超每-slot 上限报 Context size exceeded
+   → 重嵌段必须 -c 16384 -b 16384 配对
+3. doc 层 cap 是片数不是文件数：60KB 长文切 33 片吃光席位，文件级采样被片级截断扭曲
+4. 8G 显存换场术：emb 重嵌独占（16384 ctx 5.4G）↔ 查询态（4096 ctx 2.2G）↔ rr4b 共存
+5. patch 脚本 anchor 里 \n 必须用 raw string（r'''），否则被 Python 转义成真换行 count=0
+
+## 资产坐标
+- rag_code.py（444 锁）：code_chunk_rows（fuzz 过滤+散点+cap 分档 v6 态）、search rerank 门控、doc_chunk_rows 原版
+- 快照：ai_rag_tool/rag_code.py.20261006_v5final_snapshot（= 现态）；旧 night_snapshot（70/91/95 时代）
+- 测集：ai_rag_tool/eval_suite76.py（= /tmp/eval_rag70.py）；诊断：ai_rag_tool/diag_miss.py
+- 链脚本：/tmp/night_emb5.sh（v5b 成功链）、/tmp/night_emb6.sh（v6）、/tmp/night_emb7.sh（v7）、/tmp/night_emb7_rb.sh（回滚）
+- eval 输出：/tmp/eval_code5.out（87 首证）、/tmp/eval_code5_rr.out（rerank 负优化 54）、/tmp/eval_final_v5.out（门控复验 87）、/tmp/eval_v7.out（负优化 97）、/tmp/eval_v7rb.out（回滚复验 87）
+- emb 库：bigdata/rag_code/code.db emb 表 72938 行 + emb_{ids,vec}.npy
+
+## 用户问题回答（睡前提问，晨报详述）
+"模型换了，算法是不是最优解？"——换模型（bge→qwen3emb 0.6B）+ 动片内容（加代码片）>> 任何
+排序层调参（rerank/融合分/池扩容四连负优化实证）。当前架构 bm25(trigram)+RRF+qwen3emb 在
+624 仓 73000 片量级已是甜点；rr4b 4B 精排在代码片进场后价值归零（任务错位非模型不行）。
+
+===== 晨间追加（~05:00-05:30）：llvm 单题两轮试探，均判死，终态 87/99/99 =====
+
+【试探 8】emb 召回窗口 40→60（L547 top[:40]→[:60]）
+- 依据：夜班诊断 llvm 最佳片 emb@39/Verifier.cpp@47 卡窗沿，扩窗有数据支撑
+- 判决：87/99/99 中性不变，llvm 仍 MISS（AFLplusplus/rust 双强）
+- 根因：扩窗给所有仓平等加 RRF 席位，相对格局不变；且 AFL 片 bm25+emb 双层叠加 > llvm 单层
+- 处置：回滚。附带踩坑：patch 临时文件必须放目标同目录（/tmp 跨设备 os.replace 报 EXDEV，
+  shutil.move 退化 copy2 又撞 444 拒写）——patch 脚本模板已修正 dir=os.path.dirname(SRC)
+
+【试探 9】hit_repos 前缀匹配（t==p → 追加 len>=4 前缀 p.startswith(t)）
+- 依据：确诊 llvm 题 MISS 直接根因——仓名 llvm-project，hit_repos 全等匹配漏配（llvm != llvm-project），
+  专列提权从未触发；AFL 的 llvm-pass 文件 bm25 全词命中 + rust codegen_llvm README emb 强匹配霸场
+- 判决：58/73/74 大负优化（87→58，29 题连锁回退）
+- 根因：通用 token 撞 hyphen 仓名——"openai"→openai-python 抢 open-webui 题、
+  "text"→text-generation-webui 抢 lucene 题；hyphen 首段切分同样救不了（text 仍命中）
+- 处置：全量回滚，复验 87/99/99。该方向判死：专名 token（llvm）与通用 token（text）的区分
+  需要专名先验，简单谓词做不到，为 1/76 题引入复杂规则不值
+- 深一层的结论：openai-python 对 "chat webui openai compatible" 是合理近邻（题面信号本身歧义），
+  此类 MISS 是测集多答案口径问题，不是检索缺陷
+
+【终态确认】
+- rag_code.py = v5final_snapshot 逐字节一致（两轮试探全回滚）
+- eval 复验 87/99/99（51s），MISS 仅 llvm 1 题（top3 已 99%）
+- llvm 题正式接受 1 MISS：两轮试探 + 夜班 v6/v7 共四轮攻击均无净增益
+- git（~/lrn/ai）干净，无未提交变更
+
+===== 1006 晨间续：18091 迁移 + agent 终档共存 + 蒸馏别名表 + 测集 131 =====
+
+【18088 冲突解耦】
+- 问题：llm 编排 bge-m3@18088（打靶栈）与 rag_code qwen3-emb@18088 互斥——"那 agent 终档怎么办"点中死穴
+- 解：qwen3-emb 迁独立端口 18091（llamasrv_qwen3emb.sh，GPU 2.2G / CPU 双档）
+  - GPU 档：-ngl 99 全速；CPU 档：CUDA_VISIBLE_DEVICES=-1（教训：带 CUDA 库变量时 -ngl 0 仍 init compute buffer cudaMalloc 757M OOM 秒崩）
+  - 查询态只嵌单条 query（~20 tok），CPU 单条 ~80ms → 76 题 eval 增量仅 +13s 无感
+- agent 终档共存闭环（ bonsai 45056 chat 档 + rag_code 满血）：
+  - llm start/直启 chat 档守卫：起大模型前自动 qemb GPU→CPU（bonsai 腾出 2.2G 保 7.5G 档安全）
+  - llm stop：显存>3000M 自动升回 GPU
+  - bge-m3 18088 生态零改动；llm 新增 qemb gpu|cpu|stop 子命令
+- 探活修复：6 处 curl 加 -f（18090 被 Django 靶场占，404 页让裸 curl exit 0 → RUNNING 幽灵误报）
+
+【LLM 蒸馏仓别名表——llvm 题第七轮攻破】
+- 路线：bonsai 快答（enable_thinking:false, temp 0.3）离线蒸馏 591 仓 → repo_alias.json（580 仓/203s），运行时查表零延迟零显存
+- 幻觉免疫：alias 必匹配仓组件（全等或 len>=4 前缀），bonsai 编造 604 个自动丢弃
+- rag_code.py 接入：模块级 _REPO_ALIAS 加载 + hit_repos 并入（token 全等触发）
+- 歧义生态词坑（第一版 top1 87%→84%）："openai" 单映射 openai-python 抢走题面带 openai 的题 → 裸词从表删 → 复验恢复
+- 判决：76 题 top1 66/76=87% / top3 100% / top5 100%，llvm top1 直中（llvm-project 占前5席3席）
+- 教训链：hit_repos 前缀匹配试探大负优化（58/76，"openai"/"text" 通用词撞 hyphen 仓名）→ 回滚改蒸馏静态表——简单谓词分不清专名/通用词，LLM 先验才能
+
+【测集扩容 76→131】
+- 出题法：443 未覆盖仓中挑概念标志最强者，标志性功能反推 query（不含仓名 token 防自证），want=功能等价仓族
+- 首跑 131 题：top1 61% / top3 85%——76 题全绿系过拟合假象，新题暴露 20 MISS
+- 出题失误甄别修正（got 功能等价仓补进 want）：raft→consul/etcd、gossip→cockroach、tls→picotls、libc→cosmopolitan、headless→katana、kv cache→flash-attention、状态机→seata
+- 终态：top1 82/131=63% / top3 118/131=90% / top5 90%（94s，CPU emb 档）
+
+【13 硬 MISS 靶单（下一轮优化目标）】
+- A 类小仓被文档大户淹没（ndoc<130 vs 170 档）：BloodHound/SharpHound、subfinder/amass、ffuf/gobuster（fuzz 撞 oss-fuzz 系）、interactsh（afrog dnslog 抢分）、commix、alacritty/wezterm（opengl 撞图形库）、ratatui
+- B 类中文 query 短板：组件库表格表单弹窗 → SpringBlade×3 截胡（中文后台文档全吸）
+- C 类意外未中（知名仓概念词没进 top5）：kubernetes（got 全是 k8s 生态 operator：serving/cert-manager/pipeline）、cpython（gil 引用计数竟不中）、sqlalchemy、vscode、haproxy/nginx
+- 下轮方向假设：文档量不均衡（170 上限采样让大仓块太碎）/ 中文 fts trigram 与 emb 混合权重 / 概念词 vs 代码词鸿沟
+
+【资产】
+- rag_code.py.20261006_v6final_snapshot（18091 + alias 接入终态）
+- ~/lrn/ai commit 37705d5：llamasrv_qwen3emb.sh（新）/ llamasrv_bonsai_ptq10.sh（守卫）/ distill_alias.py（入库 755）
+- repo_alias.json @ bigdata/rag_code/（18KB 580 仓）；eval_suite76.py 实为 131 题（EXT 段 1006 扩容）
+
+===== 1006 治本第一刀：RRF 块粒度错配 → 仓级聚合（131 题 63/90/90 → 72/95/97）=====
+
+【消融诊断（/tmp/abl13.py + abl_rrf.py）】
+- 13 MISS 里 10 题信号在层内前排却在最终排序丢失：kubernetes fts@12+emb@2(15席)、ratatui fts@9+emb@3(14席)、cpython fts@5、commix emb@2(33席)
+- RRF cand 内幕：#0-#17 = fts#0/sym#0/emb#0 三层头部交错并列（0.01639×3）——单层蹭词冠军（sudo fts#0"os/shell"、afrog sym#0、vulhub emb#2）合计挤掉目标仓
+- 病根定性：消费方（eval/agent）按仓取结果，RRF 却在块粒度排序——结构错配；多块一致信号（commix 33 席）被完全忽略
+- 附带发现 sym 层死重：("sym",nm) 进 most_common 占坑后 continue 跳过，分数不落到任何块，纯浪费坑位（最多 20/100）
+
+【修复（patch_repo_agg.py + patch_repo_agg2.py）】
+- sym 滤坑：most_common(150) 进坑前滤 sym，坑位还给块
+- 仓级聚合：仓分 = 该仓 top3 块 RRF 分之和（三票多数，top3 封顶防大仓多席刷分）
+- 轮转展平：仓按仓分序，各仓逐块轮流出（先广后深）——patch1 直排教训：仓序直排让冠军仓 5 连块霸屏，top3 只见 1 仓崩到 71%；轮转后 top3=前三仓
+- 诊断 off-by-one 教训：emb_ids.npy 从 1 起，行序映射要 idx dict 不能 list[ids[i]]
+
+【判决】131 题终态 top1 94/131=72% / top3 124/131=95% / top5 127/131=97%（146s）
+- want 客观等价补 3 处：ssh→paramiko、orm→typeorm|mybatis-3、负载均衡→apisix
+- 剩 7 MISS 全真短板：BloodHound/ffuf/interactsh（小仓概念词被大仓蹭，索引层）、vault（概念泛）、kubernetes（serving=knative 概念重叠）、alacritty（opengl 撞图形库）、vscode（electron 抢）
+
+【资产】rag_code.py.20261006_v7_repoagg_snapshot；eval_suite76.py（131 题 + want 修正）

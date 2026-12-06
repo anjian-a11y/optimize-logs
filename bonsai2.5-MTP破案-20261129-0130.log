@@ -1,0 +1,94 @@
+# bonsai2.5 MTP 破案战报 20261129-0130
+
+## 用户问题
+"这不政策（不正常），这个 mtp 是不是有问题" —— bonsai2.5 MTP 版挂 --spec-type draft-mtp 后 acceptance 0.00000、8.9-15 tok/s 灾难速度
+
+## 破案链（三重证据交叉验证）
+
+1. **输出对拍**：同 prompt temperature=0
+   - 裸版 PQ2_0.gguf → 正常中文 ✓ 58 tok/s 基线
+   - mtp.gguf 带 spec → acceptance 0.00000 + 输出 `3333...`（60 个 3 塌缩）
+   - mtp.gguf **裸跑（无投机）→ 同样 3333 塌缩** ← 关键转折：坏的不止 draft，target 前向整个崩
+2. **tensor 字节对拍**（md5）：mtp.gguf 的 trunk 被动过
+   - blk.0.attn_qkv.weight DIFF、output.weight DIFF（同 size 不同内容）
+   - blk.30.ffn_up MATCH（大部分 tensor 没变 → 选择性事故）
+   - norm 类留 F32 正确、nextn tensor 命名与 fork 命名表 100% 匹配（gguf 元数据侧无辜）
+3. **合成归因实验**（/tmp/mkh.py）：裸版 851 tensor（好 trunk）+ mtp.gguf 的 blk.64.* 15 tensor（MTP 头）+ mtp kv → 合成文件跑 --spec-type draft-mtp
+   - **acceptance 0.84530**（153/181，mean len 4.33 逼近 n_max=4）
+   - 输出与裸版逐字一致（投机数学等价性成立）
+   - 代码任务 **132.39 tok/s**（2.3× 裸版 58）✦ 破案+顺手修活
+
+## 定性
+
+- **mtp.gguf 文件坏：trunk 权重被转换事故改崩**（blk.0/output 塌缩 → target 前向吐 3333 → draft 验收全拒 + 输出本身垃圾）
+- MTP 头（blk.64.nextn 15 tensor）本身是好的
+- fork 引擎（qwen35 架构 + draft-mtp 构图）完全无锅，原生支持完好
+- 附注：mtp 头 eh_proj 是 Q4_0（type 2），与 trunk PQ2_0 (type 142) 混装——不影响正确性
+
+## 修复产物
+
+- `~/bigdata/gguf_dl/Ternary-Bonsai-2.5-27B-PQ2_0-mtp-fixed.gguf`（7.48G，866 tensors）
+- symlink: `~/bigdata3/bonsai/models/Ternary-Bonsai-2.5-27B-PQ2_0-mtp-fixed.link`
+- 跑法：`--spec-type draft-mtp --spec-draft-n-max 4`（LLAMA_MTP_CHAIN=1 链式未试）
+- 当前服务：PID 553337 @18099 mmap 旧 inode 跑着（132 tok/s 热态），重启后请指到 fixed 路径
+
+## 速度表（bonsai2.5 全家）
+
+| 档 | 速度 | 备注 |
+|---|---|---|
+| 裸 PQ2_0 | 58 tok/s | 与旧 bonsai2 (56.2) 持平 |
+| 原 mtp.gguf + spec | 8.9-15 tok/s | 判死：trunk 坏 |
+| **fixed + spec** | **代码 132 / 问答 62** | acceptance 0.85，MTP 复活 |
+
+## 遗留（待用户拍板）
+
+- bigdata3 100% 满：两个废件可删（rm 白名单拦了需用户手动）
+  - `Ternary-Bonsai-2.5-27B-PQ2_0-mtp.gguf`（7.5G，trunk 坏实锤，MTP 头已提取）
+  - `Ternary-Bonsai-2.5-27B-PQ2_0-mtp-fixed.gguf`（6.18G，半截残骸，首次 mv 空间耗尽所留）
+  - 大头另有 `~/bigdata3/dl` 56G
+- /tmp/mkh.py 合成脚本（可复用：任何 gguf tensor 级嫁接）
+
+---
+
+# 续报：速度再榨 20261129-0400（用户问"速度还能更高吗"）
+
+## 先纠错：132 是"好任务"的数字，不是档位速度
+
+- 132.39 那次 prompt 仅 25 tok（当前测试任务 65 tok）= **不同任务**；acceptance 强任务依赖（同服务 0.31→0.85）
+- 修正后诚实基线：**斐波那契代码任务 n_max=4 多 slot = 87 tok/s**（acc 0.467）；132 属于 draft 头擅长的内容
+- 逐项排除：--parallel 1 无关、kv_unified 无关、slot 数无关（多 slot 复测同样 87）；唯一变量=任务内容
+
+## 引擎顺手修掉一个必崩 bug（已 commit 54966bc3）
+
+- `LLAMA_MTP_CHAIN=1` 链式 draft 原本必崩 SIGABRT：qwen35.cpp:973 assert 笔误
+  `ubatch.embd` → 应为 `ubatch.embd_state`（MTP hidden state 通道；token 输入下 embd 恒 null）
+- 修后链式可用，greedy 产出与 loop 逐位一致（0.45714 逐位复现 = 数学等价性验证）
+- chain 在 7900XTX 上微赢 loop（+1.7%），与 B580 注释（-0.2~-0.8%）方向相反——ROCm 上 host 往返省得更值
+
+## n_max 全曲线（斐波那契任务，chain+单slot+unified，warm）
+
+| n_max | tok/s | acc | mean len | 备注 |
+|---|---|---|---|---|
+| 裸版 | 58 | - | 1.0 | 基线 |
+| 1 | 87.6 | 0.777 | 1.78 | 收益摊不开固定开销 |
+| **2** | **100.9** | **0.685** | **2.37** | ✦ 最优档 |
+| 3 | 98.2 | 0.568 | 2.69 | |
+| 4 | 88.8 | 0.467 | 2.87 | 原"132 档"实为任务运气 |
+| 8 | 45.1 | 0.270 | 3.16 | 深 draft 错误累积，纯亏 |
+
+- 跨任务 sanity：中文快排解释 90.4 tok/s（acc 0.56）——n_max=2 档稳定 90-100
+- 物理：n_max=2 每轮 ~2.4 token @ ~19.8ms；n_max=4 每轮 2.87 @ 25ms——多收的 0.5 token 摊不平多 1 步 draft+verify 的成本
+
+## 最终档配方（bonsai2.5 MTP 定档）
+
+```bash
+export LD_LIBRARY_PATH=~/lrn/llama-prism-src/build/bin
+export LLAMA_MTP_CHAIN=1
+nohup ~/lrn/llama-prism-src/build/bin/llama-server -m ~/bigdata/gguf_dl/Ternary-Bonsai-2.5-27B-PQ2_0-mtp-fixed.gguf \
+  --host 127.0.0.1 --port 18099 -c 45056 -b 256 -ngl 99 -fa on -t 8 --no-webui \
+  --parallel 1 --kv-unified --spec-type draft-mtp --spec-draft-n-max 2 &
+```
+
+- 常驻服务 PID 612176 @18099 跑此档；与 qwen38 llama-server 互斥（各吃 ~24G），换挡先 pkill
+- 注意：--parallel 1 = 单并发档（链式要求）；要多并发走默认 4 slot 时去掉 --parallel 1 --kv-unified 且 n_max 拉回 4（多 slot 档 87 tok/s ×4 并发）
+- 天花板：58 → 100.9（**+74%**），深挖到此为止；再往上需双 nextn 头或 draft 微调，非跑法能解

@@ -1,0 +1,23 @@
+pixiv 作品元数据逆向检查（2026-11-17）
+========================================
+作品：https://www.pixiv.net/artworks/136269318（Tlipoca，作者 Vanity，74页 R-18 漫画，aiType=2 AI生成）
+工具链：PHPSESSID cookie + 0dcloud 代理 → ajax/illust API + pages API + i.pximg.net 原图直下
+坑：pages API 必须带 UA + x-user-id，否则吃 Cloudflare 挑战页
+
+检查结果（全维度，全空）：
+1. JPEG 段扫描（p0/1/2/10/40/73 六页抽查）：仅 JFIF/DQT/SOF0/DHT/SOS——无 COM 段、无 APP1(EXIF/XMP)
+2. 74 页全 JPG，无 PNG（tEXt parameters 通道不存在）
+3. EOI 后尾随字节 = 0
+4. 作品描述 = Unifans 订阅广告 + ZIP 密码（gH8jK7zA9b），无 prompt
+5. API 无生成参数字段（pixiv 不托管）
+
+结论：作者上传前剥离元数据（分辨率 1373x2072 非 1024 系，导出再加工成品），无法逆向出 LoRA/prompt/workflow。
+替代路径：74 张同角色高清图可直接做训练集自训 LoRA（本地可跑）。
+
+检查脚本要点：struct 遍历 JPEG marker（跳过 FFD8/FFD9/RSTn，APP1=0xe1，COM=0xffe）；EOI=rfind(b'\xff\xd9') 对比文件长。
+
+--- 追加（$ts）：148337770 复查 ---
+作品：148337770（有这么可爱的前台你会来这家旅馆干嘛，Vanity，28页，aiType=2）
+结果：同样剥净——28页全JPG，抽查 p0/p5/p14 段=JFIF+DQT×2+SOF0+DHT×4+SOS，无COM/EXIF/XMP，尾随0字节。
+定性：与136269318同作者同流水线（Unifans引流+ZIP密码gH8jK7zA9b+1376x2072分辨率系），元数据剥离是Vanity固定发布习惯，全线不可逆向。
+旁记：该作tag拼法为toripoka（第5种拼法），图剥离状态下无检索增益。

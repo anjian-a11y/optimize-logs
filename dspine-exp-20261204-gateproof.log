@@ -1,0 +1,5 @@
+### ROUTE gateoff  minacc_ngram=1.1  03:00:05
+--- spec: drafts=dflash+ngram-simple n=8 m=48 ub=192 KV=q8_0/q4_0 minacc=0.05/1.1 probe<=256
+104k   p=103020 pp=348   tg=30.6  acc=0.2275  meanlen=0.30  gen=64   draft=211  wall=  299s
+code   p=29     pp=115   tg=154.7 acc=0.5979  meanlen=0.67  gen=256  draft=383  wall=    3s
+### DONE 03:05:27

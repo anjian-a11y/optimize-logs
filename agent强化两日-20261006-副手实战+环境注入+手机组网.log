@@ -1,0 +1,101 @@
+# agent 强化两日战报（2026-10-05 ~ 10-06）
+# 主线：bonsai 从"本地推理服务"进化为"可实战的自主副手 + 手机遥控计算节点"
+# 代码库：~/lrn/ai（git），关键 commit：df91c8a（环境注入）、d3e63ed（增量存盘）
+
+━━━ 一、agent 本体强化（~/lrn/ai/bonsai_agent.py）━━━
+
+1. 私有环境知识注入（df91c8a，10-06）
+   - 新建 ~/lrn/ai/env_facts.md（1855 字符）：四节——代理与网络（0dcloud 17891、
+     mihomo 9090 查组/切节点用法、"外网超时先换出口节点别死磕代码"）、本机 AI
+     生态（llm 命令族、rag_code）、已知坑（snap Firefox 杀不掉、pixiv Referer、
+     nohup 轮询）、数据坐标
+   - SYS prompt 尾部强制：任务第一步 cat env_facts.md；知识更新写回 → 环境知识自生长
+   - 起因：pixiv 爬虫 CDN 超时，agent 不知本机有 mihomo——缺的是"本机坐标"不是
+     "模型知识"（递话后它立刻 GET/PUT mihomo API 玩得纯熟）
+
+2. 会话持久化自修（d3e63ed，10-06）
+   - 原缺陷：save_sess 只在任务终答后调用，中途 kill 丢全部历史（20+ 轮实测丢失）
+   - 修法：agent 自己改自己——compact 后 + bash 回灌后两处即时 save_sess（恰好 2 行）
+   - 验证：monkeypatch 单测 + 后续实战（agent4b 引擎流断后 -c 续会话历史无损）
+
+3. agent 机制要点（核实）
+   - think（reasoning_content）只打灰字速览，不入史不占 ctx
+   - COMPACT_AT=34000 软压缩线 < 40960 安全边界 < 45056 引擎 -c 硬容量
+   - OUT_CAP 3000：工具输出回灌上限
+
+━━━ 二、agent 实战三连测（10-06 上午）━━━
+
+1. pixiv 爬虫（参考 Windows 爬虫写 Linux 版）
+   - 卡点 1：i.pximg.net CDN 20s 超时 → 递话 mihomo 知识 → 自查组切 AA5美国3 IPLC 秒回
+   - 卡点 2：403 → 自查出 pixiv 图床硬性要求 Referer: https://www.pixiv.net/
+   - 交付：pixiv_dl.py（ID/bookmarks/artist 三模式 + Range 断点续传 + ugoira GIF）
+   - 验收：作品 143722793 全 13 张 original 6.6s 落盘
+   - 前置：Firefox cookie 迁移（用户 F12 手改闭环 + 自动落盘确认）
+
+2. 图库任务（人话需求能力测试，用户纠正"太专业的测试不真实"）
+   - 输入："下了一堆 pixiv 的图，一张张开太累，弄个方便看的东西"
+   - 交付：make_gallery.py（10.9KB）+ gallery.html（16.8KB）+ 13 张缩略图
+   - 亮点：主动做缩略图（懂性能）、缺图占位、用户误用 <ID> 占位符时把 bash
+     重定向机制解释清楚——终答质量老手级
+   - 中途插曲：用户重拉 bonsai 掐断生成流 → -c 续会话恢复（增量存盘生效）
+
+3. 能力画像（用户问"智商如何/强度如何"）
+   - 智商：老手型判断力——先读内核再动手、排障链路清晰、缺情报一递就会用
+   - 强度：35 分钟长任务零衰减；历史 llm code 生成-编译-对拍 7/7 首轮 PASS
+   - 量化锚点：CF 2100 本体级 / 代码保留 99.3% / AIME 3/3（PTQ1 量化下）
+
+━━━ 三、基建修复与建库（10-06 下午）━━━
+
+1. bge 降级不启根因治本
+   - 现象：rag build 拒连 18088；bgem3.log 尾部 "cleaning up before exit"（10-05
+     22:06 正常关闭）后无人重拉
+   - 根因：ensure_bge 只接在 llm bge 手动子命令，llm start 流程只有 demote_bge
+     （降级已在跑的，没在跑则不动作）——"自动联动保活"记忆与实现不符
+   - 修复：llm start 分支两个 exit 0 点前接线 ensure_bge（FREE>2500 自动 GPU/CPU
+     选择）；555 锁文件 patch 纪律（chmod u+w → 改 → bash -n → 回锁）
+
+2. rag_vec 全量建库收官
+   - 112,774 片（复用 112,572 / 新算 202），370s，rag_vec.npz 1315MB
+   - CPU bge 嵌入实测：5.4 核满载 ~1.4s/片——"假卡死"实为 CPU 模式固有慢
+   - 设计确认：wp-nuclei 8.3万 yaml 不嵌入（attack.py wp_vuln 二段式精确查）
+
+━━━ 四、手机遥控体系搭建（10-06 下午，进行中）━━━
+
+1. Tailscale 组网 ✅
+   - 电脑 anjian-ms-7e44：100.x.x.x（tailscaled 已 enable，登录态持久
+     /var/lib/tailscale，重启不掉；设备密钥默认 ~180 天，可 admin 页 Disable expiry）
+   - 手机 redmi-k80：100.92.143.106（F-Droid APK 1.102.4，电脑局域网 8888 端口
+     直传安装：http://192.168.x.x:8888/）
+   - ping 通 78ms（同 WiFi 走局域网直连）；4G 可用；分裂隧道设计——只接管
+     100.x 网段流量，手机日常网速零影响
+
+2. Android 工具链 ✅
+   - ~/android-sdk：cmdline-tools + platform-tools + platforms;android-35 +
+     build-tools;35.0.0，licenses 全收，Java 21（走 0dcloud 代理安装）
+   - 目标：原生 Kotlin+Compose+SYSTEM_ALERT_WINDOW 悬浮窗 APK（小球点开变面板，
+     用户明确否决 WebView 套壳方案）
+
+3. agent 网关（bonsai 自写，进行中）
+   - 任务：agent_gateway.py @ 0.0.0.0:18092，纯标准库；/chat SSE 流式（复用
+     bonsai_agent 内核，严禁破坏 TTY 用法）+ /upload + /list + /file；token 认证；
+     单 slot 409
+   - 观察：先通读内核（think 流/复读保险丝/save_sess）再动手；设计 load_gateway_
+     session + emit 事件推送结构；首版 309 行已落盘（SyntaxError global 声明序，
+     正在自测迭代修复中）
+   - 等终答后：审查 → 起服务 → 手机浏览器首验 → commit
+
+━━━ 五、代码库状态（~/lrn/ai git）━━━
+
+- f67e1d9 bonsai 启动脚本显存换场守卫
+- 37705d5 qwen3-emb 迁 18091 双态 + 别名表（eval 87/100/100）
+- 33e0be6 rag_code -rr 深查教学
+- df91c8a env_facts.md 环境知识注入 ← 两日强化关键
+- d3e63ed agent_loop 每轮增量存盘 ← 两日强化关键
+- agent_gateway.py 进行中待 commit
+
+━━━ 六、待办 ━━━
+
+- 网关终答审查 + 联调 + commit
+- 原生悬浮窗 APK 开发（bonsai 出码）
+- 全链 systemd 化（重启自愈：bonsai/bge/网关）
+- 遗留：全量 eval 131 题复验（夜间择机）

@@ -1,0 +1,62 @@
+# skill 向量检索接入 Bonsai —— 2026-10-17 15:44
+
+## 目标
+把全库 SKILL.md 做成可检索的 skill 目录，接入 Bonsai 首问自动召回 + SYS 教学行。
+
+## 做了什么
+1. 全库扫描 SKILL.md
+   - 根：bigdata/code_src、bigdata2/code_src、bigdata/code_src_extra、lrn/ai/rag_src
+   - 13,513 个文件，按 frontmatter name 去重后 6,343 个唯一 skill
+2. 生成索引 ~/lrn/ai/agent_skills/skills_index.md（2.1MB，6,289 条带 description）
+3. 建向量（复用 qwen3-emb 18091，与 rag_code 同款）
+   - CPU 4.6 条/s → 停 bonsai 切 GPU 117 条/s → 6343 条 47 秒
+   - 产物 ~/lrn/ai/agent_skills/skill_vec.npy（6343×1024）+ skill_vec_meta.json
+4. 检索入口 ~/lrn/ai/skill_find.py（query → 余弦 top-k → name/desc/path）
+5. bonsai_agent.py（444 锁，patch 原子替换）
+   - SYS 增教学行：skill_find 用法 + 命中后 Read path
+   - mem_warm 增自动召回：首问顺带 skill 向量 top2
+   - 去掉 SKILL_DIR 的 rg 分支（会捞到 skills_index.md 自身，输出整段索引噪声）
+   - 记忆宫殿结果过滤含 "role" 的整段会话 JSON
+6. 台账 agent_tools.md：仓数 760→1193，新增 skill_find 一行
+
+## 修复的事故
+bonsai_agent.py 曾被写入一段无缩进的 _extract_entities/_save_entities（死代码，无调用），
+导致 IndentationError、agent 起不来。已整段删除，py_compile 通过，权限恢复 444。
+
+## 实测
+- `python3 skill_find.py "remotion 字幕动画短视频"` → subtitles 0.825 / remotion-video-creation 0.824 / remotion-create 0.803
+- `"视频转场与时间轴编排"` → storyboard-director 0.666 / video-storyboard 0.661
+- `"agent 长期记忆检索"` → memory-systems 0.793 / AgentDB Memory Patterns 0.772
+- `"写一个 react 动画组件"` → animated-component-libraries 0.743 / animate-expo 0.717
+- mem_warm("remotion 字幕动画怎么做") → 注入 2 条 skill 命中，无索引噪声
+
+## 当前服务状态
+- bonsai 18087 就绪（qemb 已回 CPU，检索单 query ~80ms）
+- rr4b 已停（llm 编排按显存自动）
+
+## 未做/注意
+- 没有把 6343 个 SKILL.md 正文复制进 agent_skills：正文按 path 现场 Read，零冗余不陈旧
+- skill 向量是独立 npy，不占 rag_code 的 SQLite；新增/更新 skill 后需重跑 build_skill_vec.py
+
+## Remotion 脚手架修复 —— 2026-10-17 16:06
+
+- 卡死根因：create-video CLI 交互层在 npm 12.0.2 + Node 22.22.1（要求 ^22.22.2）组合下挂在 "Welcome to Remotion!"，多次 kill 重跑均复现
+- 绕过方案：手工脚手架 ~/lrn/out/ai_pipeline_video（package.json/tsconfig/remotion.config.ts/src/{index,Root,Composition}），remotion 4.0.536 + react 19
+- npm install 272M node_modules 正常（走 0dcloud 代理）
+- IDE 报"index 全部有错误"= node_modules 未装完时缓存，tsc --noEmit 实测 0 错误
+- 端到端验证：remotion bundle 成功；remotion still 出 out/frame.png（首次渲染自动下载 Chrome Headless Shell 98.9Mb，之后缓存）
+- 用法：npm run dev（Studio）/ npx remotion render MyComposition out/video.mp4
+- 坑：发车终端跑渲染后再跑新命令回显会挂死（发车终端禁地又实证一次），换 MCP Exec 绕过查状态
+
+## Bonsai 全链路实测：25s 流水线视频 —— 2026-10-17 16:39
+
+- 用户原始任务原样重跑："做一个25s的视频，4个ai像素外观在做代码，代码在流水线上，背景精致，先看skill和代码库再行动"
+- 执行轨迹（全部正确）：
+  1. 查 env_facts + 项目结构 → 读脚手架三文件
+  2. 主动跑 skill_find "remotion 动画 spring interpolate" + rag_code search（用户指令的检索路线，SYS 教学行生效）
+  3. 零 create-video（agent_tools.md 视频节生效，不再碰交互式脚手架命令）
+  4. fedit 拒覆盖已有文件 → 自动换 python 脚本写入（闸生效不死锁）
+  5. npx tsc --noEmit 通过 → npx remotion render → ffprobe 自验证
+- 产出：out/video.mp4（1.6MB，1920x1080/30fps/750帧/25.000s 整，ffprobe 复核）
+- 瑕疵：think 推演漩涡烧 ~6500 行日志/20+ 分钟才落盘（27B 执行纠结，机械闸边界内的已知行为；timeout 1800 护住没失控）
+- 结论：修卡死方案闭环 = 现成脚手架 + agent_tools.md 教学行 + run_cmd 既有 DEVNULL/timeout 闸

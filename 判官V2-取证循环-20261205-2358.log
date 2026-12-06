@@ -1,0 +1,192 @@
+# 判官 V2：取证循环取代转述判卷（2026-12-05 2358 收官）
+
+## 本段三件落地
+
+### 1. rule 最高优先级定稿（用户裁定"通过"）
+
+~/lrn/.trae/rules/project_rules.md 首节重写：
+
+- 写码将判断与能力完全下放调用者（C++ 理念：语言只给能力不替调用者做决定，错归调用者）：
+  不对代码服务的目标与使用者施加先验限制——判官步数/工具面/上下文保留额度等一切
+  "会花时间/占空间"类顾虑均不构成限制理由，深度广度由预算/ctx 顶自然兜底（物理顶≠限制）
+- 代码（判官/agent/框架）对目标拥有调用与适配自由：调用代码内目标做检验，
+  或对目标施加影响其行为的控制（跑目标本体/env/timeout）均合法
+
+三次校准：Q2 语义（不是"判官可限制目标"而是能力下放哲学）→ C++ 理念确认
+（判断+能力双下放）→ 补"判断"二字 + 物理顶≠限制 → 通过。
+
+### 2. 1205ad：打断 think 全量暂存（commit 2d82adf）
+
+用户指出 ctrl+c 只保留尾部 600 token 与上下文丢失同病、疑似漏改——核实确认：
+1205ab 只改了轮末正常入史路径，打断路径（半死流 idle 300s TimeoutError 与
+Ctrl+C 同一条 except）漏网。L6537 `t[-600:]` → 全量 `t`；注入端去省略号前缀。
+上下文丢失真实来源之一已堵。
+
+### 3. 判官 V2 九刀（commit 623019c，95+/49-）
+
+五件套（1205a 用户裁定）全部落码：
+
+| 刀 | 位置 | 内容 |
+|---|---|---|
+| 1 | L5622-5652 _JUDGE_SYS | 取证循环协议头 + claim 降权（final_claim/actions_tail 全是待验证主张）+ schema 增 next_cmd 必填 |
+| 2-5 | L5678-5753 _goal_judge | 取证循环 while True：probe→代跑→回灌→再判；probe 无步数上限；全工具自由（_XP 容器同口径 timeout 300s）；judge_probe 留痕；judge_tok 每轮 llm 记账；坏 JSON 协议回灌两试为限 |
+| 7 | L4830-4840 TTY 回灌 | 独立查证文案（非采信自述）+ 建议下一条 + 禁全量重写 + NO_NEXT_ACTION 出口 |
+| 8 | L5863-5870 goal 档回灌 | hint→nxt（next_cmd 条件拼接，sg 路径 jv=None 兼容）+ 禁全量重写 |
+| 9 | L5933-5936 gate 档 | 完成闸否决行拼 [判官建议下一条]（随 out 流入验收闸回执进对话） |
+
+## 关键设计点
+
+- **_veto dict**：`{reason, impossible, next_cmd, n_probe}`，hint 字段废弃（grep 清零确认）
+- **终局 schema**：`{"ok","reason","impossible","next_cmd"}`——ok=false 时 next_cmd 必填
+  （引领性建议，只否决不给路=加重模型错误概率）；ok 与 impossible 不可同真
+- **probe 协议**：`{"probe": "<bash cmd>"}` → harness 代跑 → `[probe 结果 rc={rc}]\n{out[:4000]}`
+  回灌（超 4000 字附自取提示）→ 再判；无 probe 字段即终局
+- **fail-open 兜底**：probe 无上限由 ctx 顶/llm 病自然兜底；llm 异常直接 return None
+  （判官短路放行，不阻塞主流程）
+- **1103 serial6b 同病根除**：判官最值钱输出（next_cmd）三条路径全进对话，不再只进 fuse
+
+## 实施坑（留档）
+
+- SearchReplace 对 `_goal_judge` 函数名持续失配（token 化拼写漂移 judge/jjudge）
+  → 改走战场惯例 patch 脚本（/tmp/patch_judge_v2.py：行号锚点切片 + os.replace 原子换名）
+- Read 渲染吞字干扰（显示双 j 实际单 j；think 剥离正则行标签被吞）
+  → python repr() 打真实字节校准 + patch 按行号切片保留原行
+
+## 验证
+
+- py_compile 过；hint 引用全仓清零；三个调用点（TTY L4815 / goal L5859 / gate L5925）
+  dict 新结构一致
+- git：2d82adf（1205ad）→ 623019c（判官 V2），均在 ~/lrn/ai
+
+## 待办
+
+1. ~~判官 V2 实测~~（见下节，2026-12-06 00:17 首战完成）
+2. 判官路由（一切 did_work 轮末送判 + _DONE_RE 过程词污染）留待 V2 实证后再议——
+   判官有取证能力后误判率预期大降
+3. 暂缓：frontend.py L923-925 Anthropic str content 丢字段 bug（非紧急）
+
+## 判官 V2 首战实测（2026-12-06 00:00-00:15，任务：鹈鹕骑车 HTML 动画）
+
+发车：`python3 bonsai_agent.py -w ~/Desktop/pelican_html -a "鹈鹕骑车任务句"`（qwen4-35B
+判官，goal 模式无验收命令=纯判官信封路径）。全程 15min，judge_tok 162K 单列。
+
+**五件套逐条实证**（fuse_log.jsonl 基线 40006 行后增量）：
+
+- **取证循环（件1/件2）**：三轮送判共 20+ probe。判官亲跑 head/tail/wc、grep
+  闭合标签与动画结构、node --check 抽 script 验语法、playwright 实跑页面查
+  console 错误、自己写截图脚本落 4 帧（/tmp/judge_frames/f0-f3.png）、PIL
+  ImageChops 逐像素比帧验动画在动、写 DOM 坐标采集脚本查脚/踏板对齐（正对
+  任务句"脚的位置连贯性"检测点）、查 BB/HIP/CR/L1/L2 曲柄连杆几何——全工具
+  自由+无步数上限实际展现
+- **claim 降权（件1）**：两次否决理由全是亲跑命令实证（"实测 149 行只有
+  `<script>` 开标签无闭合无动画主体代码"/"文件本体成立但任务句验证承诺未闭环"），
+  无一次采信 agent 自述
+- **next_cmd 必填（件4）**：两次 veto 回灌均带引领性建议，agent 收到后立即续做
+  而非重写（decl_gate 规划"补 sections 3-5+闭合标签"）
+- **回灌文案（件5）**：agent 两度终答被拦（exit_reason done ×2 后继续逼续），
+  第三轮终局放行——判官自己截帧+跑页面+验脚位后才判 ok
+- **坏 JSON 两试（1128v）**：第三轮判官输出 2 次混入 XML 工具调用残留
+  （judge_parse_fail），协议回灌后重出 probe 继续取证，未触发 fail-open
+
+**产物**：pelican_bike.html（12K，266 行，SVG 太阳/云/山/树背景+双骨 IK 腿锁踏板
++动态翅膀+喉囊），Firefox 已 xdg-open 给用户。
+
+**行为链总结**：残缺文件第一终答 → 4 probe 实锤否决 → agent 续补 12K →
+第二终答 → 5 probe 深验（文件成立但验证承诺未闭环）否决 → agent 三终答 →
+判官 3 probe 补验脚位/截图 → 放行。否决→取证→引领→续做闭环全通。
+
+## 后续小刀：1205ae（commit 7c82cbe，2026-12-06 00:30）
+
+首战 2 次 judge_parse_fail 全是判官输出混 XML 工具调用残留
+（`</parameter></function>` 尾巴）——返回侧加翻译层：json.loads 失败先切
+JSON 主体（`find{`/`rfind}`）重 parse，救不回才走协议回灌，省 2 轮 llm
+（1128v 翻译优先原则的返回侧延伸）。
+
+夜班交接：任务单在 ~/Desktop/logs/夜班任务单-判官V2验证-20261206-0030.md
+（任务 A gate 档第二单 + 1205ae 验证 / 任务 B frontend bug / 任务 C 27b 矩阵单）。
+
+## llm chat 落地（1206 01:5x，用户需求：纯聊天，无 bge/记忆）
+
+- 选型：aichat 0.30.0（~/.cargo/bin/aichat，Rust CLI）多会话现成——用户记的"aichat 的东西"对上了；
+  旧 ~/bin/chat 带自动 RAG（bge）+ 老卡代引擎表（bigbang 18085 等全过期），不合需求弃用
+- config：~/.config/aichat/config.yaml 加 local（18087：qwen4/27b 两模型名）+ bonsailocal（18099）
+  两 client，client 级 proxy: null 覆盖全局 0dcloud 代理（实测本地直连不走代理，通）
+- ~/bin/llm：gui 分支后插 chat) 分支——`llm chat [qwen4|27b|bonsai]` 三档显式（引擎不在自动
+  "$0" start 拉起）+ auto 档（谁活着用谁 qwen4>27b>bonsai，全灭默认拉 27b）；bash -n 过
+- 实测：`llm chat qwen4` 单问端到端通（思考链+答复）；`-s chat试跑` 命名会话两问跨进程
+  记忆保持（"代号蓝鲸"第二轮准确答出）+ --list-sessions 列表正常；试跑会话已清
+- 用法：llm chat qwen4 进 REPL（.session new/.session list/.session resume 管多会话）；
+  llm chat qwen4 "一句话" 单发；会话存 ~/.config/aichat/sessions/
+- 注意：aichat 不发 reasoning_effort（聊天走端点默认档 high；与 agent 的 xhigh 无关，聊天场景
+  用户无此要求不动）
+
+## 1206 用户裁定：模型思考强度全 xhigh（一切走最高档）
+
+三主力模板实证（qwen4 模板 + HF 拉 Qwen3.8-27B chat_template.jinja + strings 抽本地
+bonsai gguf 内嵌模板）：
+
+| 模型 | 档位 | 不传默认 | 结论 |
+|---|---|---|---|
+| qwen4-35B | xhigh/high/low/off | **high（四档最差，毒档）** | 必显式下发 |
+| qwen3.8-27B | xhigh/medium/low | **xhigh（默认即最高）** | 零干预天然合规 |
+| bonsai2.5 | xhigh/medium/low | **xhigh（默认即最高）** | 零干预天然合规 |
+
+27b/bonsai 同族模板（prism 系）：`reasoning_effort|default('xhigh')`，非法值
+raise_exception（xhigh 合法无害）；effort 注入 system reasoning_instructions 文案。
+
+落点：
+- agent 路径：_llm_once L1505 已只对 qwen4 显式 xhigh（27b/bonsai 默认即 xhigh
+  天然合规，无需改码）→ 三主力 agent 全路径全 xhigh
+- chat 路径：aichat 两 client（local/bonsailocal）各加 patch.chat_completions
+  body 注 reasoning_effort:xhigh（aichat 0.30 现成 patch API；qwen4 吃到 27b/bonsai
+  端点不认则忽略无害；实测一单无报错）
+- rule：project_rules.md "本地 AI 与工具授权"节加总则行（1206 裁定原文+三模型
+  差异注记，qwen4 毒档警示）
+
+复测单（xhigh 档判官 V2 首战同款任务）：~01:0x 发车 RUNNING，判官已进取证
+循环（probe 查背景要素/layers/截帧 diff/浏览器），fuse_log 40078→40144。
+
+## 1206 复测单终局：xhigh 档判官 V2 同款任务（判官放行 ✓）
+
+任务句同首战（鹈鹕骑车 HTML 动画）。agent 进程已退，firefox 留开（PID 1500363，
+tab 内容进程存活）。用户亲验"感觉很不错"。
+
+xhigh 档 vs 首战（high 档）对比：
+- 时长 17 分 15 秒 vs 首战 15 分钟（同量级；初报"~35 分钟"系查询时点粗算勘误，
+  fuse_log 全链时间戳实证 00:44:53 → 01:02:08）
+- probe 更深：八时刻 playwright 渲染（t=0/0.2/0.4/0.6/0.8/1.0/1.3/1.7）vs 首战六帧
+- **5.83px 归因案（xhigh 思考直接产出）**：判官测得脚-踏板距离全程恒 5.83px，
+  非简单放过——主动诊断该常量来源（脚多边形质心 vs 踏板矩形中心的固定几何
+  偏移，跨帧恒定 → 脚锁踏板无漂移）+ 首战无此深度
+- 像素级判色统计：天空 155677px / 草地 77851px / 白鹈鹕 33818px / 红车架
+  5931px / 橙喙腿 4060px（10830 种颜色）
+- 背景丰富度逐一数过：trees 84 / groundDetail 170 / mtnFar 12 / clouds 9
+- claim 降权生效：agent 首轮终答只说"帧已就绪"没开浏览器没亲验 → 判官否决
+  回灌 → agent 续做补齐（firefox 打开 + 数值级 IK 验证）→ 二次终答过
+- 车轮 rotate 与云层 translate 随 t 单调推进（连续性核验）
+
+会话画像：61 轮 / think 29678 tok / cache 75% / 压缩 2 次省 51561 tok。
+
+结论：思考强度换档复测通过——xhigh 档判官验证深度显著高于 high 档（数值级
+连续性 + 异常值归因 + 像素级判色），时长同量级（17'15" vs 15'）。判官 V2 五件
+套 + xhigh + 1205ae 翻译救取全链路稳定。
+
+## 1206 复测单用时明细（fuse_log 全链时间戳）
+
+总账 00:44:53 → 01:02:08 = **17 分 15 秒**，四阶段：
+
+| 阶段 | 区间 | 用时 | 占比 |
+|---|---|---|---|
+| agent 首轮写码（HTML+IK+截帧，~25 轮） | 00:44:53-00:57:03 | 12'10" | 71% |
+| 判官一轮（7 probe 取证 + 否决） | 00:57:09-00:59:19 | 2'10" | 12% |
+| agent 续做（否决回灌后补 firefox+IK 验证，1 轮） | 00:59:19-00:59:45 | 17" | 2% |
+| 判官终局（7 probe + 放行） | 00:59:45-01:02:08 | 2'23" | 14% |
+
+- 判官两轮合计 4'33"（26%），judge probe 14 次执行时间均在 6-50s（playwright
+  八时刻渲染最重 30-50s）
+- think 29678 + 正文 13290 tok @ ~89 t/s ≈ 纯生成 ~8 分钟；三轮大间隔
+  （110s/112s/107s）= xhigh 深思考长码轮（IK/动画段）；cache 75% 抵掉大部分
+  prefill
+- **judge_parse_fail 6 次全被 1205ae 翻译救取消化**（判官 xhigh 输出更长 →
+  XML 残留概率升 → 翻译层价值放大；协议回灌口径每省一轮 = 30-60s）
+- agent 续做轮只要 17 秒——1128v"续做不重写"原则的红利（否决回灌只补缺口）

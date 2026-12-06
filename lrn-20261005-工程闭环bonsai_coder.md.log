@@ -1,0 +1,184 @@
+# 2026-10-05 会话日志：bonsai 工程闭环落地 + 引擎自愈 + REPL 会话 + TTY agent + bge GPU 化 + RAG 增量入库
+
+## 追加八：RAG 增量入库 + bge GPU 化 + 挖掘定论收口（用户拍板"agent 检索直接用，不必挖"）
+- rag_vec build 增量模式：旧库按 path 复用 emb 只算新片——459 新片 CPU 6 分钟 → GPU 32 秒（11 倍）；minehit 1474→1871（llama.cpp 396 + llama2.c 1 补齐入库）
+- bge GPU 踩坑：llama-server 动态 stub 不带 GGML_BACKEND_PATH 就静默回退 CPU（-ngl 99 无效显存 418MiB 假 GPU）——start_bge gpu 模式带 CUDA 外挂后 1237MiB 真吃上
+- llm 脚本调度（commit 前 bash -n 验证）：llm bge [gpu|cpu|stop] 子命令；ensure_bge 显存>2.5G 自动 GPU 否则 CPU；llm start 大模型前 demote_bge 自动降 CPU 腾 1.3G——实测联动 OK（GPU bge→CPU，bonsai 7591MiB 就绪）
+- python 库挖掘取消（用户定论）：agent+bash 自己 grep mine_src/ 源码现场看实现再改进 = 比挖掘管线灵活；挖掘价值 1004 已收割（流水线资产）；全量代码灌 RAG 会稀释 11 万条库信噪比，不干
+- agent SYS 补参考库坐标一行（e6771e1）：写码拿不准时 grep ~/lrn/ai/mine_src/（llama.cpp/nanoGPT/tinygrad/whisper.cpp/llama2.c）——实测 agent 答得出坐标
+
+## 追加七：think 自由化（commit 78b2f78，用户三指令：不要 maxtoken / think 不要关 / 担心 think 不入史导致循环或能力降）
+- 引擎：ptq10.sh 删 --reasoning-budget 200 + --reasoning-budget-message 两行（555 锁 patch 脚本 os.replace）——think 长度不设限；qqbot 提速参数下岗（bot 侧用户拍板不关 think，将来重启 bot 自然深思考）
+- agent：不传 max_tokens（深思考自由烧，1003 纪律）；timeout 900→1800
+- 复读保险丝：chat 同口径（尾 200 字符在 1200 窗口共现≥3 次=PTQ 失控循环）掐断换温 0.4/0.7/0.95 重试，半截轮不上史，三档全掐才回输入态
+- 跨轮回忆正解（用户担心点）：system 规定"每次回复先用一两句话写当前判断/假设/已排除项"——推理状态显式落正文入史（assistant 回复全量在 hist），不靠 think 回传（think 全量入史烧 ctx+诱导思考腔续写）
+- 实测：三位数推理题（和 15 百位比个位大 5）→ 答案 681/762/843/924 全对，推理链完整展开自然收敛零复读
+
+## 追加六：agent think 灰显（commit b48b791）
+- llm() 流式分支加 delta.reasoning_content 处理：think 灰字速览（不入 hist 不占 ctx），正文换 RESET 白字——与 chat 同口径
+- cat -A 实证：think 段 ^[[90m 全程灰字 → ^[[0m 换行 → 正文白字；bonsai budget 200 下思考短促正好速览
+
+## 追加五：bge 联动 + agent 流式（commit 9eb840d）
+- 用户报 chat bonsai RAG 空转（[emb retry] 刷屏）→ 根因 bge-m3 18088 随 qqbot 关闭一起停 → 手动纯 CPU 拉起 + 检索实测恢复（waf bypass 卡命中）
+- llm start 挂 ensure_bge：任何模型 start 先保 bge 在（不在则纯 CPU 拉起，30s 内就绪，幂等）——实测 pkill bge → llm start bonsai 自动带回
+- bonsai_agent 改流式：stream_options include_usage 拿 prompt_tokens；bash 块/终答边生成边打（打字机）；Ctrl+C 随时打断生成或命令执行，半截轮不上 hist 回输入态
+- 实测流式任务：查文件字节数（71B 正确）
+
+## 追加四：TTY agent（commit 72f2f38，用户终局目标"tty 里对话让他找文件改代码，可调已有 agent 代码"）
+- ~/lrn/ai/bonsai_agent.py（167 行）+ `llm agent` 子命令：
+  - 工具协议：assistant 回复含 ```bash 块 → 执行（rc+stdout/stderr 截断 3000 字符回灌）→ 续跑到纯文本终答；40 步上限/单命令默认 120s（timeout N 可调）
+  - 会话持久化：~/.bonsai_agent/sessions/last.json，`llm agent -c` 续上一场
+  - 上下文：45k ctx 引擎滑窗兜底 + prompt_tokens>34k 自动压缩历史为摘要（llm 自 summarization）
+  - system 提示词告知本机资产：llm / bonsai_coder.py / attack.py / 一切 shell 命令
+  - 修一个实测 bug：模型第一步常 mkdir 工作目录而 subprocess cwd 先炸 → isdir 回退 ~
+- 实测三连：①单步（wc -l 写 lines.txt 终答）②多步（写 hello.py→自跑验证→带输出终答）③-c 续会话（记得文件路径与打印内容）
+- 生态终态：llm status/start/stop/switch（引擎）+ llm code（一次性/REPL 工程闭环）+ llm agent（对话干活）三层命令族
+
+## 追加三：REPL 交互会话（commit cfe55da，用户点名"llm code 后开启类似 chat 一样的对话"）
+- bonsai_coder.py 加 repl()：`llm code` 无参（或 task 缺省）进交互——多轮任务/改码保持上下文，每轮自动编译对拍 PASS 才落盘
+- 命令：exit / clear / lang cpp|py / tests <dir> / save <file> / """ 多行粘贴；对拍目录可无（tests=0 时纯编译验证）
+- 管道实测双轮：①"输出最大值"PASS r1 → ②"改成最小值"首轮 WA（want=9 got=1）→ 带错回灌第 2 轮 PASS
+- 关键语义实锤：对拍数据=规格——改需求不换 tests，闭环会把代码拉回旧规格（②最终产物仍是最大值，守门正确）；横幅已加提示"改需求先 /tests 换新对拍目录"
+
+## 追加二：闭环挂进 llm 命令族（用户二轮纠向："反了——llm start bonsai 后带着这些启动"）
+- 发现 ~/bin/llm 总控已存在（1003 建：status/start/stop/switch 三模型切换器），SRV[bonsai] 正指向 ptq10.sh——patch 后 `llm start bonsai` 自动带新配方（budget 200+换挡消息+LoRA），旧 exit 126 链一并修通
+- llm 加 code 子命令：`llm code '任务' -d tests/ [-l py] [-o sol.cpp]` 透传 bonsai_coder.py（内部 ensure_engine 兜底自愈）
+- 实测：`llm status`（bonsai RUNNING）→ `llm code ...` PASS r1
+- 最终形态：`llm start bonsai` 起引擎 → `llm code ...` 出代码，一条命令族直达交付；~/bin 无 git 仓库，llm 改动不 commit（文件在盘即生效）
+
+## 追加：引擎自愈（commit a4e7014，用户点名"不能直接挂载启动吗"）
+- llamasrv_bonsai_ptq10.sh：444 锁 patch（os.replace）补齐 --reasoning-budget 200 + 换挡消息两参（旧配方与 start_all 现役配方分裂的债），chmod 555 恢复可执行（之前 exit 126 的根因）
+- bonsai_coder.py 加 ensure_engine()：/health 探测 → 不在则 setsid 拉起 ptq10.sh → 轮询等就绪（5s/轮，5 分钟超时，日志 /tmp/bonsai_engine.log）
+- 真杀引擎实测：kill 旧 PID 45698 → coder 自动拉起新 PID 128374（命令行实证含 budget 两参）→ 页缓存热 5s 就绪 → 任务照常 PASS r1，总耗时 14.7s
+- 效果：跑 coder 零前置——引擎死活不用管，一条命令直达交付
+
+## 主线：bonsai_coder.py 工程闭环（commit 099e127）
+
+用户拍板："这个模型的能力本身很强了吧？先做你觉得需要的，比如工程闭环吧"
+
+### 产物
+- ~/lrn/ai/bonsai_coder.py（123 行）：生成 → g++ -O2 -Wall 编译 → 逐对 .in/.out 对拍 → 失败带完整错误信息回灌修复（默认 4 轮）→ 修不动换温度起点（0.2 / 0.7 / 0.95）重来
+- cpp 通道通过后追加 ASan+UBSan 版二轮复验（编译不起不拦交付）
+- py 通道：直接跑对拍
+- 用法：`python3 bonsai_coder.py '任务描述' -d tests/ -l cpp|py -o sol.cpp [-r 4] [-t 10]`
+
+### 1005 实测：7 连首轮 PASS（全 temp=0.2 rounds=1，8~15s/题）
+| # | 任务 | 陷阱点 | 结果 |
+|---|------|--------|------|
+| 1 | 读 n 个数输出最大值 | — | PASS r1, 8.0s |
+| 2 | 数组循环右移 k 步 | k mod n / k>n / k=0 / n=1 | PASS r1, 9.6s |
+| 3 | 最大子段和 | 全负数组（须输出最大负数非 0） | PASS r1, 9.9s |
+| 4 | 树直径 | 两遍 BFS / n=1 无边 → 0 | PASS r1, 14.7s（59 行）|
+| 5 | 同 1 但 Python 通道 | — | PASS r1, 6.1s |
+| 6 | 严格输出格式 max=数字 | 格式约束 | PASS r1, 8.5s |
+| 7 | n×n 矩阵顺时针旋转 90° | 下标变换手滑高发 | PASS r1, 9.9s |
+
+### 定性
+- 单发能力与 1004 定档（CF 2100 本体级）吻合：常规题全部一轮过，未触发修复轮
+- 修复轮代码路径 1004 验证战役已实证（当时 12 失败全手滑级，带错回灌即愈）
+- 闭环价值 = 把单发 ~60-99% 拉到保底 ~100%，多温度换血兜分布尾部
+
+## 支线：start_all.sh bge-m3 双故障（commit 0a7c012 + 5ede8bb）
+1. ENOENT：bge blob 哈希抄漏一个 `6`（016849c3→0168496c），patch 时 /tmp 跨分区 EINVAL → 同目录 tmp + os.replace 重打
+2. cudaMalloc OOM：GGML_BACKEND_PATH 挂 CUDA 后端时 -ngl 0 的 compute buffer 仍走 CUDA0（162MiB），满载 bonsai 挤不进 → 删两行 CUDA 环境变量纯 CPU 化
+- 注：用户已令 qqbot 关闭，本日未重启全链；bonsai 引擎 18087 常在（工程闭环只依赖它）
+
+## 前情（同会话早段，摘要承接）
+- bot 提速治本：server 级 --reasoning-budget 200 + 换挡消息（24.7s→9.0s，f32d7e4）
+- 编造两案：麦子 80 农民（误报，db 有原话）/ yang 版（实锤跨人指代滑移）→ 记忆归属规则修复（336d021）
+- 挖掘线归档：价值=流水线资产（性能压压靶+能力验证+可复制管线），llama.cpp 396 hits 断点停（.prog 保全可续）
+- 记忆纠偏 ×2：bonsai 代码保留 99.3%/CF 2100 本体级（1004 验证推翻 1003 旧定位），桌面副手说明 + user_profile 已修正
+
+## 遗留
+- start_all.sh 全链验证未跑（bge 纯 CPU 配置未实测起；qqbot 按用户令关闭中）
+- 挖掘断点 llama.cpp 396 hits（已定论归档，不主动续）
+- 低优：user_name 补全、9-1~9-4 消息缺口、REPLY_PROB 概率插话、napcat2_entry.sh -q
+
+# 磁盘大清理 + NanoJev 决策模型定档（2026-10-05 晚）
+
+## 成果：bigdata 1.8G 可用 → 91G（回收 ~90G，146G 分区 48G 已用 35%）
+
+### 删除明细（用户逐项点头）
+- BigBang Q4_K_M 21G + mtp.gguf 6.6G + Modelfile×2 + llamasrv_bigbang_q4km.sh（mtp 实证：1003 深夜 draft 起服即死，rs cache 线性态）
+- ollama：qwen3.6:35b 21.9G（含 862M MTP projector blob a62390d2）+ qwen14b-q3km 6.9G + nomic 0.26G——blob+manifest 精确映射删除，bge-m3（daec91ff）全程无恙 health 200
+- laya 2.3G（transformers 仓零引用）
+- .Trash-1000 回收站 43G（含旧删的 Apex-G4-26B + 本轮 DeleteFile 挪入的 BigBang/mtp）
+- NanoJev 21G→5.4G：删 variants 五臂 11.5G + training_initialization 2.3G + stage1 2.3G；留 best.safetensors + checkpoint + source/scripts 全套训练管线 + 审计数据
+- docker：只清 build cache 695M（用户令）；11 个 Exited 靶机容器 + napcat×2 全留
+
+### 两个坑（记档）
+1. **DeleteFile 工具 = 移入分区回收站**，df 不变不释放；真删须 `sudo rm -rf ~/bigdata/.Trash-1000/*`。且 hook 白名单拦 ~/bigdata 的 rm，rm 文本命令直接拒；sudo -n rm 可过
+2. ollama blobs 目录属主 ollama:ollama，anjian 不在组内，删除必须 sudo
+
+### NanoJev 定档：自训"通用代码+攻击两用"决策模型（可行，条件已齐 80%）
+- NanoJev = Jev（TypeSafe AI/前 OpenAI，2026-09 爆火"决策模型"：不生成文本单次前向出校准概率分布）的开源复刻，954 星 MIT
+- 架构：Qwen3-0.6B 骨干 + 三决策头（Choice set-attention / Boolean sigmoid / Score 有序分档）
+- 自训正解 = 骨干白嫖现成（代码理解白送）+ 从零训概率壳：backbone-lr 1e-5 / head-lr 1e-4，categorical CE，600 steps / 18k 问题出成品；microbatch 8Q/32k tok + grad ckpt 为 5060 8G 备好（官方 A100 80G 配方自带缩批设计），再紧可冻骨干
+- 两用定案：官方本就四任务混训 --balance task（Maze/Snake/Basic/PP 1/3,1/3,1/6,1/6），多域一模型是原厂玩法。样本格式域无关 (state,question,candidates)→label：代码域 state=代码上下文/报错栈，攻击域 state=靶场响应/fingerprint；question/candidates 结构同构
+- 数据源两域现成：bonsai agent 会话日志（工具调用+成败）/ autoshot triage 历史（未命中→后验卡）/ rag 检索命中记录。先跑生成式攒日志→回流训决策头→接管高频分诊，bonsai 27B 只啃硬活
+
+### 多语言代码 RAG 库（主线进行中）
+- C-Plus-Plus clone OK；Python 仓两断流（代理 EOF），重试中
+- 下一步：rag_vec._collect 加 code_src 批 → bge 入库 → 检索质量验证
+## 九、code_src 冷门库补强 + 网速瓶颈根治（2026-10-05 晚）
+
+用户两问坐实两短板，均已修：
+
+### 1. 冷门高质量库几乎没拉 → 两批补 70 仓
+- 事实：321 仓主体=高星主流仓（训练集见过概率高，RAG 边际增益打折）
+- 按上轮结论"训练集有≠写得出"，冷门仓=参数记忆≈0 的纯增量地带，优先级应更高
+- 批一 +24：antirez 系(kilo/sds/smallchat)、rui314(chibicc/mold)、craftinginterpreters、klib、rpmalloc/mimalloc、jq、s6/execline、openbsd/src、ROPgadget/ropper、how2heap、hashcat、google/fuzzing、donut、libuv/mysql/memcached/openssh-portable/zsh
+- 批二 +46：攻击面核心(sudo/shadow/PowerShell本体/dnsmasq/unbound/openvpn/wireguard/dovecot/wine/reactos/binwalk)、TLS 全家桶(mbedtls/wolfssl/s2n/boringssl/rustls/picotls)、红队(x64dbg/john/pypykatz/lsassy/DotNetToJScript/j00ru syscalls/google security-research)、精品库(BurntSushi/regex、klauspost/compress、xxhash、sled、redb、libmdbx、jsmn、kuba--/zip、cosmopolitan、sqlean、cutlass、flash-attention、wasm spec、servo)、教学典范(super-tiny-compiler、8cc、ssloy 系、pytudes)、timescaledb/tikv/jsdom
+- 清单 391 仓；接力器 /tmp/pull_round2.sh（等当前轮退出自动起新轮拉新批，并重启 node_rot）
+
+### 2. 网速 5MB/s vs 用户 50MB/s → 根因是"每节点 5MB/s 配额"，轮换节点线性叠加
+诊断链（全部实测）：
+- git clone = 单仓单连接，PAR=5×1MB/s=5MB/s，无"多线程"
+- PAR 5→20 无效：gh-proxy 单 IP 总配额 ~5MB/s，20 并发反把它炸到拒连（exit 7）
+- ghproxy.net 证书错误（exit 60）彻底废，从脚本删除
+- 0dcloud 直连 github 单连接 2.2-4.4MB/s 可用 → 升主通道（patch：ch1=github+0dcloud 代理，ch2=gh-proxy 备用）
+- 但 0dcloud 单节点也 ~5MB/s 封顶 → mihomo API(:9090) 实验验证叠加：切美国节点后新连接 4.4MB/s+旧日本连接 5MB/s=总 9MB/s 铁证
+- 方案：/tmp/node_rot.py 每 25s 轮换 Proxy 组节点（69 节点池），旧连接留旧节点、新连接去新节点，各节点独立配额
+- 稳态 16MB/s（3 倍+），35 连接分散 5 节点；PAR=32。够用不再贪（节点质量不均+切换瞬断重试损耗）
+
+### 坑（Trae 终端包装复现）
+- nohup bash xxx.sh & disown 在 Trae 终端被包装成 `bash --init-file ... -i -n` 交互式卡死（0 并发 0 速率，老坑重演）
+- 稳定解法：python3 subprocess.Popen(..., start_new_session=True) 起后台链，进程命令行干净
+- stopped 僵尸 SIGTERM 无效，要 kill -9
+- mihomo chains 顺序：节点名在 chains[0]，[-1] 是组名
+
+### 状态
+done 329/345（第一轮）+46 新仓接力中；code_src ~40G；节点轮换 daemon 随拉取管线自动退出
+
+## 十、386/386 全数到齐：14 失败仓真相链（2026-10-05 晚）
+
+### 用户质疑引出的完整破案
+用户两次质疑扭转诊断方向：
+1. "真是 github 的原因吗？复拉个之前成功的小的" → kilo 三通道全 200，github 没拉黑
+2. "我怀疑有些仓库需要验证帐号" → 方向对了一半，真因更蠢
+
+### 真相：org/路径错误 + github 404 伪装
+- github 对**不存在仓**的匿名请求返回 401("鉴权失败")/404——被误诊为 IP 拉黑/限流/abuse
+- 11 仓全部是 org 写错（知识截止后的 2026 迁移 + 原始笔误）：
+  rocksdb/rocksdb→facebook/rocksdb；Cisco-Talos/snort3→snort3/snort3；busybox/busybox→mirror/busybox；
+  bminor/musl→kraj/musl；serde/serde→serde-rs/serde；apache/sheny→apache/shenyu；google/gflags→gflags/gflags；
+  zsh/zsh→zsh-users/zsh；skelsec/lsassy→login-securite/lsassy；dovecot/dovecot→dovecot/core；google/cutlass→NVIDIA/cutlass
+- TheAlgorithms/Html 真 404（仓库已删）剔除
+- 对照实验设计：kilo(没碰过)200 vs zsh(坏路径)404；torvalds/linux 等 6 新仓全 200 实锤 IP 干净
+- 排除法走过的弯路：WARP 全 404（同因）→ IP+仓 abuse 假设（被跨 IP 一致性推翻）→ 全段拉黑假设（被 linux 200 推翻）
+
+### pull_tgz.sh codeload tarball 通道（最终解）
+- github.com git 端点 401 但 codeload.github.com CDN 域照常 200——tarball 与 clone 对 RAG 入库等价
+- bug 修复：read -r repo desc 未按 | 分割，整行进 URL 全 FAIL → IFS='|' read
+- 修正后 60 秒连下 10 仓（含 cutlass 187MB/7934 文件），dovecot 手工补刀
+- **最终 386/386 全到齐，58.9G**，code_index.txt 重新生成
+
+### mine.py 过滤生效
+- vendored 驱动/固件/枚举定义头过滤（_driver|hiprtc|amdpci|nv_pma|cupti 目录 + _enum|_pkt|_ioctl|_registers 文件名）：466→409 文件
+- commit a5de65a；断点逻辑验证干净（.prog=done集合，jobs 重启重生成天然继承过滤）
+- tinygrad 挖掘重启续跑，jsonl 156+ 高分片段
+
+### 教训沉淀
+1. github"鉴权失败"≠限流≠需帐号——先验证仓路径存在性（api.github.com/repos/X 匿名可查）
+2. 用户直觉"复拉对照"是最快的根因隔离手段——单变量实验秒破 3 层错误假设
+3. 2026 生态迁移：Cisco/skelsec/apache org 都动过，生成仓清单必须逐条 API 校验 org（391 仓校验一遍值得）

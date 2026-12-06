@@ -1,0 +1,55 @@
+================================================================================
+PHASE3M M-0+M-1 段战报（2026-10-26，zcode 接管续跑）
+================================================================================
+【M-0 全契约对拍】commit 3cfe375
+对拍权威源：ZCode/packages/shared/src/zcode-protocol-v4/{rows,snapshot,delta,command,
+  transport,core,session-config}.ts + execution-output-preview.ts +
+  ui/v4/conversationProjectionStore.ts（renderer 装配链）+ 旧版 zcode-protocol/index.ts
+
+核对全绿项：
+- rows.ts 九种 row 必填字段投影全齐（turnHeader/userInput/assistantText/toolCall/
+  subagent/timelineMarker）；delta op 形状（row.appended/row.upserted/state.updated）匹配
+- _preview 五键恰好匹配 strict executionOutputPreviewSchema，截断 2000<4096 上限
+- snapshot 构造必填全齐（config/provider/model/thought/followupMode、meta、usage、
+  queue{items:[],autoDrain}、control 含已修 stopTargetKind、availability 八键、rows window）
+- subscribe/resync ack 三键吻合 subscribeAckSchema（v4 result strict 只含 ack 键）
+- rowsRange result 五键吻合；commandAck 形状吻合（createSession/inputAccepted 按 type 判别）
+- commands/query 三层 strict（result/item/key）逐字吻合；timestampSchema=number
+
+实锤雷 1（已修）：帧水位空区间 (n,n]
+- _push_state 与 turn 收口 fixes 帧搭在 (sent_seq,proj_seq) 上，turn 起止时
+  sent_seq==proj_seq → 空区间帧
+- renderer conversationProjectionStore.ts:725 规则 2a：frame.toSeq<=current.seq
+  静默丢弃 → phase=running/completedSuccess 与 turnHeader 终态永远到不了 UI
+- 修法：_Sess.frame_seq 独立计数，每 delta 帧占一位（fromSeq=frame_seq-1,
+  toSeq=frame_seq），envelope 构造+计数入 sub_lock 消 run_turn/pump 双线程竞态；
+  subscribe initial/resync recovery/rowsRange atSeq 同步换 frame_seq；
+  sent_seq 死代码删除
+- 衔接不变量保持：:729 fromSeq===current.seq；snapshot 帧 fromSeq=0 不变
+
+实锤雷 2（已修）：availability 与命令能力缝隙
+- availability 声明全 true 但 fork/queueEdit/sendQueuedNow/pauseGoal/resumeGoal/
+  switchModelConfig 命令 handle_command 全 rejected → UI 误点弹错
+- 修法：六键改 {allowed:false, reasonCode:"capability.unsupported"}；
+  compact/setFollowupMode 保持 true（真接受）
+
+记账不修（M-0 清单产出）：
+- legacy 漏网 method（session/goal、session/subscribe、session/send、
+  provider/testModelConnectivity、workspace/generateText 等）：均非挂载路径，
+  官方对 method-not-found 有降级容忍（zcodeProtocolMethods @deprecated 注释锚）
+- stop reasonCode="not_implemented" 无命名空间：UX 瑕疵非契约炸点
+- subscribe initial 帧与 pump deltas 帧跨线程乱序窗口：renderer 自愈（requestRecovery），
+  概率低（subscribe 时无 turn 在跑），挂账
+
+【M-1 双冒烟】全绿
+- h2_anchor_test：PASS，锚 0.03s < 2s 宽限
+- h2_dual_test：全绿，且帧序列直接实证修复——state.updated（@0.3s phase=running）、
+  row.upserted（@3.37s turnHeader 收口）、state.updated（@3.37s phase 收口）各自
+  独立成帧（修复前这些帧是 (n,n] 空区间会被 renderer 丢）；B deltas 5 帧；
+  A 会话仅 1 snapshot 帧=无串流
+- py_compile OK / ruff All checks passed / sent_seq 零残留
+
+【M-2 待办】改 appserver 须重启 dev 链才生效（appserver 是 Host 子进程）：
+用户起 dev 链（Super 图标 anjiancode，脚本 ~/.local/bin/anjiancode-dev）发话实测。
+若仍卡按嫌疑序：renderer rows strict 丢行（对拍已证必填齐，剩渲染器侧兜底 parse 行为）/
+queue 依赖/轮头条并发；取证 grep -an 'projection silent\|assembly' /tmp/anjiancode_dev.log

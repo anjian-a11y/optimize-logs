@@ -1,0 +1,23 @@
+# digest_zcode 完成战报（goal 6/6：zcode 解构 + deepseek harness 扫描）
+
+产物：~/lrn/out/harness_upgrade/digest_zcode.md（31443B，汉字 4365）
+
+## 子任务A：zcode goal 模式解构（源码级，全部 offset 可复核）
+- 解包：/opt/ZCode/resources/app.asar (341MB) → /tmp/zcode_asar (398M)；核心实现在 /opt/ZCode/resources/glm/zcode.cjs（15.2MB minified 单行 bundle，offset 引用+python复核法已写进文档）
+- goal=target 四态机（active/paused/budget_limited/complete），SQLite session_target 表，记账即状态迁移（无竞态），objective≤4000字符
+- verifier=无工具纯文本 LLM turn（tools:[]），只读 transcript 判定；「计划/todo/规划完成/耗时/貌似可信终答」五类明文不算完成证据；todo 有 pending 必 fail；疑罪从有
+- 双层 fail 策略：模型侧 fail-closed，runtime 侧 fail-open（verifier 坏 JSON/试图调工具/异常→放行）；仅用户取消 fail-closed+paused
+- 循环：turn 完成/task-notification → kxt for(;;) → wxt 五道检查（active/后台defer/verify/no_next_action停/target变了skip）→ continuation 注入（model-only 合成 user 消息，Bsn prompt 含 budget 块+completion audit 八条）
+- 面板：goalStats 七项机械计数（iterationCount/contextUsed/toolCallCount 等）+ 每迭代独立 todoGroups + verify timeline marker（nextAction=下迭代标题）
+- subagent：Agent 工具（.zcode/agents/*.md frontmatter 定 type 的 model/tools）；独立 child session（kind=subagent_child，fork bundle 逐条 child-local 校验）；子 SYS 报告契约（只回 essentials）；同步结果带 <usage> 三计数；异步通知即 turn 触发器；canReadOutputFile 按父工具集裁剪
+
+## 子任务B：12 仓精选（上下文管理/长任务循环/编排三线）
+- 长任务循环：goal-acceptance（标准前置锁定）、dsh-todo-guard（三态证据验证 verified/blocked/unverified）、dsh-task-supervisor（plan 覆盖率审查）、dsh-continue（失败类型路由续跑）、dsh-circuit-breaker（代码级循环防护+父中断子）
+- 编排：dsh-kimicode-swarm（两阶段自适应并发+碰撞退避）、dsh-taskswarm（依赖序波次+worktree 泳道+崩溃恢复）、dsh-background-agents（per-child 工具范围+委派深度上限）
+- 上下文：billion-context-dsh（模型自决压缩）、dsh-context-budget（prefill 实测三档预算，为 8G 小模型设计）、dsh-file-mount（行级挂载去重+mtime 失效）、dsh-context-doctor（SYS 组成 token 审计）
+
+## 对 bonsai_agent 的六条移植要点（详见文档 1.7/2.5）
+1. verifier 结果带 nextAction 回灌 + 空则停机闸  2. 后台任务 defer + task-notification 二次触发
+3. 验收器自坏 fail-open 分层  4. 面板三计数器零成本  5. 每迭代 plan 快照  6. 子 agent <usage> 计数回灌
+
+纪律核对：/opt/ZCode 未写（只读）；解包在 /tmp/zcode_asar；中文；追加制落盘全程执行

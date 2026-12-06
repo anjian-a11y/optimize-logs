@@ -1,0 +1,5 @@
+code   p=29     pp=18    tg=119.3 acc=0.5979  meanlen=0.67  gen=256  draft=383  wall=    4s
+copy   p=92     pp=328   tg=203.2 acc=0.9465  meanlen=0.97  gen=636  draft=654  wall=    3s
+33k    p=33020  pp=473   tg=30.0  acc=0.1104  meanlen=0.19  gen=64   draft=335  wall=   72s
+104k   p=103020 pp=266   tg=23.7  acc=0.2286  meanlen=0.30  gen=64   draft=210  wall=  267s
+tools  p=276    pp=318   tg=196.3 acc=0.8333  meanlen=0.93  gen=28   draft=30   wall=    2s

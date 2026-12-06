@@ -1,0 +1,31 @@
+# rag_log 建库收口（r42 暂停挂起）2026-10-20 21:40
+
+## 本段任务链
+1. 三阶段/agent 记忆等前情见同日 0110 日志
+2. 用户：桌面 logs 是 AI 自己的项目记忆，与 rag_code（代码库）分开，bonsai 用不上 → rag_log.py 独立库
+3. r42（单程模式跑 NEXT.md 小项）发出后为 GPU 建库让路，StopCommand 停掉挂起（agent 会话持久化在，续跑可 -c）
+
+## rag_log.py（~/lrn/ai_rag_tool/，与 rag_vec 平级独立，非 git 仓不 commit）
+- 收录 ~/Desktop/logs/*.log 文本化：尾部 "# 总结" 段分片、正文 head -800 前置节
+- NPZ：~/lrn/ai_rag_tool/rag_log.npz，1066 片
+- 检索：python3 rag_log.py search "query" -k 2（余弦 top-k 带原文节选）
+
+## 关键 bug（本段唯一弯路，两次翻车都在同一处）
+- os.environ.setdefault("RAG_EMB_LSRV", "...18091") 写在 import rag_vec **之后** → rag_vec 模块级 EMB_LSRV 已锁 bge-18088
+- 第一次建库全程走 CPU 档（1066 片预估 12min），tail -5 吞进度+zero output 误导"卡死"判断
+- 修复：setdefault 移到 import 前（模块级环境变量读取的标准坑：设置必须先于 import）
+- 二跑 GPU 档 30 片/s，97s 建完 896 片，全库 2 分钟（35 倍速差实证）
+
+## 检索闭环验证
+query="r38 视频物理对齐 传送带 卡片" → 命中 视频r39加强-闸实测-20261020-0012.log，返回 r39 vs r38 改动清单（ImpactRing/beltTicks）——语义准确，AI 恢复上下文从此一次检索替代翻文件三轮
+
+## 服务终态（用户去 Windows，21:40 走）
+- bonsai 未拉回（用户叫停 llm start）；qemb-18091 GPU 档在跑（建库完自动闲置）；bge-18088 之前被 kill
+- 回来恢复：llm start bonsai（自动联动 bge 保活 + qemb 降 CPU）
+- r42 续跑：bonsai_agent -c 续会话或重发单程任务
+
+## 挂起待办
+- r42：NEXT.md 剩余小项（打字机波浪+尖头小改），单程模式发车（tee 日志 /tmp/agent_r42.log）
+- agent_loop 终答互锁 bug 未修（r39/r40 两连实证）
+- 程 3 断层（不读现状重做已完成块）未修
+- rag_log 与 rag_code 混检去重（同 query 各查一次侧栏并列，两连实证后升闸）

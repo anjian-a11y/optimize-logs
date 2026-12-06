@@ -1,0 +1,119 @@
+# memfield 白天班（1105 下午段）：bge 劣化双杀 + viz 词权网络 + put 混训链收尾
+
+## 战果
+
+### 1. bge 劣化根因双杀（本班核心战果）
+- **第一层·实例劣化**：老 18088 实例（20h）锁死 33 seg/s；新起同参数实例 170-174 seg/s → A/B 实锤实例自身劣化 5 倍，-np 16 无关（对照实验）
+- **第二层·压缩瓶颈**：np.savez_compressed 压 230MB float16 高熵向量 5-6min/次 → 改 np.savez 秒存（commit 1cf329d）
+- **尸检补刀**：新实例 40 分钟后劣化复现（170→21 seg/s）——cancel 风暴=服务端单批 128 task 连环自 cancel（客户端 timeout=180 未断连，128 连发正好=BATCH），compute buffer 失配警告（349.67 vs 期望 320.03 MiB）+ GPU 89%→22%（卡清理不卡计算）。机制：持续大批量 → buffer 膨胀种子 → 服务端自 cancel 整批 → 恶性循环锁死
+- **修复**：embed_pairs BATCH 128→32 缩爆炸半径（commit 2c97c2f），ckpt 粒度对齐 12800 段不变。待下条链（mkpairs_out）实测验证
+- **运维手段**：bge 劣化即 pkill 重启（13s 就绪），embed_pairs 3×重试自动撑过窗口
+
+### 2. viz_memory.html 词权网络版（用户两轮反馈迭代）
+- 第一版原子球网络 → 用户：太暗/权重应是词与词之间/球不够震撼 → 整体重写
+- 词即节点（canvas 发光文字 sprite）、三层球布局（核心 r=24/二级 r=62/三级 r=102，子词偏向父词方向）、贝塞尔外拱弧线编码权重（opacity=.14+conf*.38）、etype 三色（structural 青/coactive 绿/probed 品红）
+- spread 逐行复刻 core.py（BEAM 64/三模式权重/ANALOGICAL_BOOST/无向图双向传导）+ fireEdge 弧线流光 + Hebbian 巩固 + Ebbinghaus 衰减 slider
+- 震撼增强：双层二十面体球壳反向慢转 + 双层星尘 4100 粒 + 整体提亮
+- 浏览器验证通过（修 computeSpread const 赋值 bug）：spread 48 词激活/3 hops、HUD 激活总量 14.96、无新错（commit 1cf329d）
+
+### 3. put 混训链收尾（用户重启电脑前断点）
+- embed done 992s → put_vecs.npz 426MB 落盘（208112 段含 bonsai 12w 混训语料）✅
+- train_put_head 到 ep5/30 val_loss=0.0660 时被关机中断（纯 CPU，无 ckpt，下次重训 ~十几分钟，零风险）
+- 链尾 smoke_put_domain（域移位复测，期望 F1 从 .804 回升验证混训）未跑
+
+## commit
+- 1cf329d：savez 修复 + viz_memory.html 词权网络版
+- 2c97c2f：embed_pairs 缩批 128→32
+- （前班：ab0a1b4 bonsai 语料+域移位考卷 / 8808095 三头换芯接线）
+
+## 断点交接（下次开机）
+1. bge 由 llm 编排在管（llm start 联动）
+2. `cd ~/lrn/memfield && python3 train_put_head.py && timeout 900 python3 smoke_put_domain.py` 接上
+3. smoke 出分后串行接力：mkpairs_out(N_Q 300) → train_head out_head → mkpairs_linkmind → train_head mind_head → LME A/B（MEMFIELD_RULE=1 vs 头档）
+4. 挂账：link 头 LLM 蒸馏标注、bonsai_agent 两钩子（ingest+prefill）、bge 劣化根治验证（下条链实测 BATCH=32 是否免疫）
+
+## 夜班里程碑（1106 凌晨）
+
+### put 头混训重训收官（0:38）
+- 训练卷: AUC 0.9988 / F1 0.9837（前值 .986→.9988，12.6 万对含 bonsai 混训）
+- 域移位复测（heads/put_smoke_domain.json 落盘）: AUC .826→**.966**, F1 .804→**.924**
+- 同卷 cos 基线 AUC .468（随机级）——头学的切分模式非 cos 捷径，域移位防御实证成功
+- smoke 落盘补丁: heads/put_smoke_domain.json（原先只 stdout 滚丢，已补重跑）
+
+### 夜班接力链（0:10 发车, command 4ebf90a9）
+mkpairs_linkmind 500题(跑中) → mkpairs_out 500题 → train out/mind → llm start bonsai → distill_link 通宵蒸馏
+
+== 夜班值守 0-4 点里程碑（1106 04:25 追加）==
+[mind_head 500题扩训收官] AUC 0.9945 / F1 0.9968 / n=58869（cos基线 .716/.910，beats_cos true，ECE 7e-5）——300题时 .980，扩题后反而升到 .9945，弱标注 mind 头数据越多越强，无需蒸馏实锤。
+[接力链第二棒→第三棒] mind_head 04:21 出分 → llm start bonsai 成功（18087 ok，bge 18088 ok 降 CPU）→ distill_link.py 04:21 接棒（PID 1345865）。
+[link 污染率定量实锤] 蒸馏首批 210 对（idx 3-826，全 y_weak=1）：LLM 只认 4 对相关（1.9%），弱/LLM 一致率=llm_pos%=1.9%——"社交媒体零售 vs 海盗醉汉"、"Ibotta返现 vs 早晨瑜伽"、"比特币矿工 vs 看电影"全判无关。弱标注正例 ~98% 语义污染，AUC .542 死因板上钉钉。
+[蒸馏速度] ~100+ 对/min（快答开关 enable_thinking:false 生效），2.4万对预计 3-4h（预算 8h 大幅提前），明早 8-9 点收尾，时间充裕。
+
+== 夜班收官 + 早班 A/B 发车（1106 08:50 追加）==
+[link 蒸馏全链收官] bonsai 蒸馏 23997 对（CAP 24000 分层，80min 零卡顿，~300对/min 快答档）：弱标正例污染率 96.5% 定格（12586 弱标正例 LLM 只认 446）。三部曲：弱标注 .542 → 蒸馏 3 特征头 .6225 → 蒸馏 text 头 .6697（bge 3075 维特征，hidden64 赢 logreg；cos 基线 .610，F1 口径不平衡下波动不作主判据）。commit b88f17f。
+[embed 第二实证] 41026 条唯一文本 @ CPU 档 8.7条/s 80min 零失败（BATCH=32+截断400）；对照首跑 BATCH=128 长文 3 连 500——bge CPU 档大批+长文必自毁，缩批免疫实证×2。
+[LME cache 修复] embed_cache_lme.json 尾部截断（重启写坏），rfind 修剪保 3813 条。
+[bge 切 GPU 档] llm stop bonsai（蒸馏任务已完）→ 杀自动拉起的 rr4b（今日不用精排）→ bge GPU 档手起（-ngl 99 + CUDA 外挂 env，0.18s/3条），LME 嵌入提速 20 倍（250s/题→12s/题）。
+[LME A/B 全量发车] 规则档 500 题 6 题型跑中（~100min），完后头档全量（cache 命中 ~25min）。上轮 50 题 single-session-user 头档 any-hit 0.7 → 全量六题型才是终局口径。
+[挂账推进] bge BATCH=32 免疫性验证完成（实证×2）。下一项：bonsai_agent 两钩子（ingest+prefill）研究中。
+
+═══════════ 1106 上午段（早班自主：用户外出至 20:00）═══════════
+[11:00] LME 规则档 500 题首发车死于第 54 题：bge 400 Bad Request 炸全评估
+  根因：haystack 有超长 turn（全库 top5: 31122/37208/41855/41855/76560 字符），
+  bge ctx 8192 token 装不下 → llama-server 400；eval_lme._http 无重试无截断，
+  53 题成果全丢（cache 嵌入幸存）
+  修法（commit 5f48131）：① 嵌入入口截断 MAXLEN=6000（CachedEmbedder._k 收口，
+  prefetch/__call__ 同口径，cache key 同步换）② 断点档 lme_rows_{rule,head}.jsonl
+  每题 append，重启 qid 对齐续跑（学费不交第二次）
+  重发车：nohup 脱离终端（发车终端 SIGINT 禁地教训）+ 断点护身，14.5s/题稳定推进
+
+[11:30] bonsai_agent 场记忆两钩子落地（commit 048c17f，ai 仓）
+  mem_put/mem_recall 五面单源：TOOLS_SCHEMA 两条（who/what/when/where/facts；
+  what/who/k）+ _sig_ 签名档（--schema-check 漂移 0）+ _tool_ 实现（urllib 打
+  fieldd:18095，facts 分号/换行拆 list）+ RE_TOOLS 注册（tutil 直通分支零改动
+  复用）+ TOOL_DETAIL "mem_" 首用详解（与 hindsight:8888 分工：主人喂只读 vs
+  agent 自记可写）
+  函数级冒烟全通：safe_parse ✓ put 3 原子 ✓ recall verbatim/gist 命中 ✓ 空结果
+  路径 ✓；LLM 端到端等 LME 双档跑完拉 bonsai（8G 卡不共存）
+
+[11:45] fieldd 双 bug 修（今早冒烟 edges=0 没踩到）
+  ① save() 取 Edge.id 属性——Edge 没有 id 字段，id 在 fld.edges 的 dict 键
+    （commit 8fe2641）
+  ② /put 字符串 facts 被 ops list() 逐字符拆原子（curl 直传实测 37 字符原子）
+    → 入口收口 str→分号/换行拆 list（与 _tool_mem_put 同口径）
+  ③ 6h 自动巩固 daemon：/mind 无人调则衰减合并永不发生（commit 4ed93e5）
+  清场重启闭环：put 3 事件 5 原子 → save → kill → 重启 restored=5 → recall 命中
+
+[11:50] llm 编排挂 fieldd 保活（~/bin/llm）
+  ensure_fieldd：health 探活 → cd memfield 拉起，挂 start bonsai 两处挂载点
+  （与 ensure_mem/ensure_proxy 平级），bash -n 过
+
+进度：LME 规则档跑中（13/500 @ 14.5s，预计 ~13:40）→ 头档（cache 全命中
+~25min）→ bonsai 拉起 agent 端到端冒烟 → 20:00 前全套战报
+
+── 1106 上午二段（IO 止血 + 双档重发）──
+09:12 eval_lme IO patch 三处（commit 35aea84）：
+  - prefetch 全命中早退（957MB/题全量 dump=IO 瓶颈主因，止血后 33s→13s/题）
+  - miss 攒批 2000 才 dump + tmp+os.replace 原子写
+  - __init__ JSONDecodeError 空 cache 自愈（实证：pkill 时 lme.json 100MB 半写态、head.json 957MB cp 撞半写态，双损坏全删）
+09:20 双档重发：rule（MEMFIELD_RULE=1，断点 109 续）+ head（LME_CACHE=embed_cache_head.json 空起）
+  bge 实况：18088 全 GPU 档（-ngl 99，1.2G）+ qemb 18091（1.8G）→ GPU 剩 4.8G 起不动 bonsai，agent 冒烟等 LME 收官
+09:35 rule 档中期 n=117：ALL R@5 .504 / R@10 .624 / R@20 .684（旧 50 题版 .44/.58/.68 全面升）
+  分型：multi-session .638/.681/.702 > single-session-user .414/.586/.671（跨 session any-hit 红利）
+10:4x 中期 A/B 前哨（rule n=296 / head n=198，分型内对齐比）：
+  multi-session：head .724/.816/.908 vs rule .632/.729/.774（R@20 +13.4pt 碾压）
+  single-session-user：head .471/.700/.771 vs rule .414/.586/.671（全面领先）
+  single-session-preference：head .133/.267/.467 vs rule .233/.400/.633（劣化！out_head 训练分布不匹配信号）
+  中期判读：蒸馏头换芯非全面胜利——preference 题型翻车，分题型混合闸（路由）是后续方向
+10:2x 双开卡死确诊（30GB 内存机实证）：
+  双进程各持 ~12GB cache dict（1.9GB JSON 的 dict 膨胀）→ 22G used + zram 5.5G 抖动 + 攒批 dump 2GB 全量序列化互踩 → 15 分钟只跑 3 题
+  15 分钟前 16 分钟 +60 题 → 卡死三角（内存顶死/swap 抖/dump 互踩）
+10:30 拍板串行：双档全杀（断点 300/202 全保）→ 攒批 2000→8000（commit）→ rule 独跑续断点
+10:47 rule 349/500 恢复 20s/题（15 倍速回）。教训：30G 机跑双 12G 进程没戏，A/B 并行前先算 RSS
+17:4x rule 500 题收官备份 results_lme_rule_500.json；head 断点 202 续发（中断 6h 学费）
+18:0x GPU util 14% 归因+热点攻坚（用户点题"out_head 搬 GPU"）：
+  - out_head 是 numpy 小 MLP（μs 级/atom）非瓶颈；真热点 _cos 纯 Python 1024 维循环 ×3 sum
+  - _EmbedStore ndarray 化 + _cos np 化（commit d25a0b2）：微基准 500 次 31.7→2.1ms = 15x，test_ops 16/16
+  - 诚实归因：eval 单题 _cos 仅 ~30ms（微增益）；GPU 不满真因=嵌入 HTTP 串行小批（BATCH=32 喂不满 5060）+ingest Python 循环
+  - 真实收益方：fieldd 常驻 recall 同路径，atoms 千级时撒种延迟 63μs×N → 4μs×N
+  - fieldd 热重启吃新代码：restored=5，recall gist 命中正常

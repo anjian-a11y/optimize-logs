@@ -1,0 +1,78 @@
+# 1128u/v：err_stop 直停拆除 + Qwen 参数式 file 方言翻译闸
+
+## 背景
+stickman 会话（20:06-20:33）三层病症连环：
+1. 20:14:25 [exit_reason] error = ls stickman_bike.html 文件不存在 → err_stop 直停（设计行为但用户裁定不该停）
+2. 20:13/20:30 两次 toolcall_drift：模型把 file 直写吐成 Qwen 模板杂交方言
+3. 用户观察"多次被退回，每次退回重新选"= drift 回灌语义错配死循环
+
+## 1128u：err_stop 直停集合清零（用户裁定）
+- 拆除 L4811-4826 直停分支（语法/文件不存在两类）
+- 五类全走 _err_heal 自愈链回灌（策略附注齐全），高级模型自己消化
+- bash [syntax] 闸签名不在 _ERR_CLASSES 正则 → 透传回灌原文自修
+- exit_reason=error 只剩真异常路径；_heal_seen 指纹单发防复读
+
+## 1128v：方言破案链
+两笔 drift reply 解剖（events.jsonl 实锤）：
+- A 版（20:13）：<file=path> 值在体式 + <parameter=append>true + <parameter=content>body + </parameter> 闭标签不带名
+- B 版（20:30）：<file=path=值</file> 内联 + <content sh="1">body + 内容腐烂（U+240A ␊ LF 可视符 ×4）
+
+三闸全漏实锤：
+- FILE_RE 要引号 path + </file> 闭 → 等号变体不匹配
+- FILE_OPEN_RE 要 <file 空格 → <file=path 紧贴不命中（file_unclosed 也不拦）
+- TOOLCALL_RE 认 <tool_call> 头但 body 剥壳遇 HTML 标签/腐烂符脏检查弃；A 版无 ``` 终止根本不匹配
+- 落 drift：<tool_call 子串误命中（<tool_call> 包含 <tool_call 前缀超集）→ 回灌"改发 bash"
+- 语义错配：模型要写文件非跑命令 → 退回重新选路 → 又吐方言 → 死循环
+
+## 修复（翻译优先于回灌，1010 拍板同构）
+parse_parafile(reply)（L2239+）：
+- 标签流提取：path（A 体式/B 内联/引号三态）+ append 真值 + content 体
+- 闭标签截断兜底（开标签后全收，file_unclosed 族同哲学）
+- 顺洗 U+240A → \n（LF 可视符，KV 爆烂流后遗症）
+- 无路径感（纯单词）弃——宁窄勿宽防假阳性劫持真终答
+挂点：fw = parse_filetag(reply) or parse_parafile(reply)（标准版失配才启）
+
+## 对拍（真实双笔 reply）
+- 20:13 笔：path=~/stickman_bike.html append=True body=2174 尾 </script></body></html> 完整
+- 20:30 笔：path=~/stickman_bike_seasons.html append=True body=2701 U+240A 残留 0
+- py_compile 过；快照 bonsai_agent.py.20261128_u_snapshot / .20261128_v_snapshot
+
+## 自坑记录
+- U+2400 记错码点（那是 ␀ NUL）：␊=U+240A，对拍 count=0 疑云靠 unicode_escape 验明
+- RunCommand 工具管道渲染层会吃转义序列造成障眼（print repr 看似有 ␊ 实测两计数皆 0）——二进制级 unicode_escape 才作数
+
+## 遗留
+- drift 闸 <tool_call in reply 守门过宽（前缀超集误命中）——不修，扩 parafile 后此类被消费，宽守门留作兜底
+- 20:30 笔内容腐烂根源 = strata KV 爆烂流（引擎侧，另案）
+
+—— 1128w 追加（23:51）：drift 回灌补"续做"指令（"被拒→重头开始"循环闭合）——
+
+【用户指认】火柴人骑车那次"写完之后被格式拦截，然后再次从头开始，重复多次"——
+非会话级重发，是轮级重复。
+
+【实锤链（s1128-202300.events.jsonl）】
+- 20:30:55 assistant 2857字：完整 <file=path>…</file> 方言体（整份 HTML 已生成）
+- 20:30:55 drift 闸拦 + 回灌"把同样的操作改写成正文代码块发出"
+- 20:33:07 模型把上轮当失败丢弃："重建单文件 HTML 分节（先删旧半截）"——
+  从头重写（还要删一个根本没落盘的"旧半截"）
+- 20:33:23 撞 file 工具 JSON 闸再回灌；不关机即继续循环
+
+【两层根因】
+1. drift 回灌无"续做"指令——unclosed 族有"从截断处续发不要重写"，drift 没有，
+   模型理解成"整个操作失败"→ 从零重新规划
+2. 语义错配：写文件被引导成 bash 路线（引号地狱最差路线）
+
+【修复】L4535-4541：回灌消息补三段——
+- "接着上轮进度续做，不要丢弃已写内容从头重写"
+- 写文件指回 <file path=...>内容</file> 直写或 file 工具
+- 命令才走 bash 块（原职责保留）
+
+【自坑一笔】字面量 "——<tool_call> XML 本环境不解析" 被渲染层吃标签显示
+"——(空) XML"——Read/Grep 双层一致障眼，二进制 ord 验明 0x3c..0x3e 标签在位；
+压缩总结记的 "addock XML" 是记错。
+
+【验证】py_compile 过；字面量真值含 file 直写/闭合标签（find+assert）；
+快照 bonsai_agent.py.20261128_w_snapshot 落。
+
+【与 1128v 关系】方言闸消主路径（今两笔方言直接落盘不走 drift）；
+1128w 消残余 drift 命中（其他格式漂移）时的丢弃重写。

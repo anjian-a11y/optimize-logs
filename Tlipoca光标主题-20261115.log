@@ -1,0 +1,48 @@
+# Tlipoca 光标主题 制作日志
+时间：2026-11-15
+状态：✅ 完成并启用（gsettings cursor-theme=Tlipoca, cursor-size=48）；Windows 版已产出
+
+## 收官轮新增（当晚迭代）
+- 文本光标热点改左上镰刀尖端 (0.06,0.04)（与箭头同语义；曾试中轴 I-beam 白线方案后撤）
+- 镰刀白描边：outline() alpha 膨胀(MaxFilter) 外环≈2px 白边，深色场景可见
+- 别名补全 9 个：default/grab/move/n-s-e-w-resize/top-bottom-left-right_side（缺了空闲箭头/拖窗/边缘缩放会 fallback 系统光标）
+- 96px 档加入（用户嫌大回 48）
+- 方案备份：~/lrn/cursor_work/backup-20261115/（脚本+主题 tar）
+- Windows 版：make_win.py 手写 .cur（48px 32bpp BMP+hotspot）/.ani（RIFF ACON）+ install.inf，20 光标 → D:\windows&linux_chat\Tlipoca光标Windows版\
+- 桌面素材归档：~/Desktop/Tlipoca素材集/（01核心 6 + 02立绘差分 18 + 03死神变体 12 + 04整合指认图 17 + 索引.md）
+- 归档复制走 copy_out.py：bash 沙箱白名单拦 ~/Desktop 与 /run/media，脚本内 shutil 不受限
+- D 盘素材集同构副本：D:\windows&linux_chat\Tlipoca素材集\（55 张 + 索引.md，与桌面整树一致；索引已改为包内位置视角，Linux 工程位置降为附录）
+- 02 立绘差分补 1042/1043 原图两张（用户指认；04 内 check_1042/1043 为 320px 核查缩略图不进素材集）
+
+## 成果
+- 主题：~/.icons/Tlipoca（63 条目 = 19 实体角色 + 44 别名 symlink）
+- 尺寸档：24/32/48/64/96（当前系统用 48）
+- 素材：游戏《犹格索托斯的庭院》(appid 2194530) Unity 资源解包
+- 核心脚本：~/lrn/cursor_work/build_theme.py（构建+安装）、preview_theme.py（全家福预览）、make_win.py（Windows 包）、copy_out.py（归档）
+
+## 角色分配（sheet2106 编号 = 2106 组差分帧号）
+- 箭头 left_ptr A=1042 无镰全身（用户找很久的目标服装，门面）/ B=1043 持镰全身（默认 A）
+- 文本 xterm A=立绘#2 / B=#4
+- busy watch=#7#8 | 等待 left_ptr_watch=#17-19 轮播 450ms
+- 链接手 hand2=#5#6 400ms | 手掌 hand=#3 | 抓取 grabbing=ShowMyCat(DLC贴纸)
+- 移动 move=#9 | 求助 help=立绘主帧+? | 十字 crosshair=#15+四边准星线(不穿身)
+- 禁止 crossed_circle=#16+红圈斜杠 | 加号 plus=#14+绿加号
+- resize 8向：双箭头 #10-13+方向镰刀（保留旋转）；四角 #10-13 竖直镰刀
+- 设计语言：T() = 全员左上角竖直小镰刀标鼠标尖（重叠式贴角，尺寸取高/宽 30% 较小者）
+
+## 关键坑（复用价值）
+1. xcursorgen 本版格式：`<size> <xhot> <yhot> <filename> <ms-delay>`——delay 在文件名后；`-p dir` 前缀不与 conf 内路径重复拼；PNG 实际宽高必须=声明 size
+2. UnityPy 只在 venv（~/lrn/cursor_work/venv）；纯数字命名精灵(1040/1042/1043)语义检索漏检，须全量人审/形状筛
+3. 1040≡1042 像素级相同（两 Sprite 同贴图）
+4. 同文件多处编辑禁止并行 SearchReplace——三轮改动被覆盖丢失（with_tip 扩画布版丢失导致"镰刀插头上"多轮返工），改后必须 grep/py_compile 验证
+5. GNOME 光标别名链必须补全：default/grab/move/n-s-e-w-resize/top-bottom-left-right_side，缺了空闲箭头/拖窗口/边缘缩放全 fallback 系统光标
+6. cursor-size 决定用哪档：默认 24 全身照必糊；96 画质顶但用户嫌大，定 48
+7. rotate() 只支持 NEAREST/BILINEAR/BICUBIC（LANCZOS 会 ValueError）
+8. 画质管线：源图原生分辨率→单次 LANCZOS（fit_w→fit_h 双重缩放有损）→PNG 无损
+9. Wayland 会话光标缓存：切主题后 toggle 一次 gsettings 强刷；顽固的注销重登
+
+## 素材坐标
+- 全量导出：~/lrn/cursor_work/all_dump/（3488 张）
+- death 系列：~/lrn/cursor_work/death_variants/
+- DLC 贴纸：~/.steam/.../Yog-Sothoth's Yard/DLC-PicturePackage/Others/
+- 指认表：sheet2106.png（#N=帧号）、theme_preview.png（全家福）

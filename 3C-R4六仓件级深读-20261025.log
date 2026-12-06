@@ -1,0 +1,10 @@
+3C-R4 六仓件级深读 完成（2026-10-25，主力档）
+产物：~/lrn/out/harness_upgrade/digest_topics.md「3C-R4」节（L383-761，shell append）
+范围：ClawMem/openhuman/SkillOpt/OpenHarness/opensquilla/grok-build 六仓，对齐 R3 候选节既定深读件
+三优先销账：openhuman 阶梯件级行号 / opensquilla 配对修复件定位 / grok-build 主体件定位 ✅
+两个 R3 判定收窄：
+  1. OpenHarness microcompact——bonsai_agent.py:1436 已于 1021 落地（R3"可抄四件之首"销账，余短路联动+豁免分档 2 小件）
+  2. opensquilla 孤儿配对修复——bonsai_agent.py:1717 已吸收尾部版（增量=中间孤儿/重复去重/中断批次三件）
+候选池 R4 增量 14 件登记（高优 4：cap 豁免表/compact 触发双条件/mem_warm rg 强信号旁路/意图路由）
+关键坑：openhuman vendor/tinyagents 子模块 tar 未带（阶梯执行体不可读，策略侧语义完整无碍移植）；
+grok-build R3 战报"300s 墙钟"本地源码无实据（实为 sampling_timeout_secs=120，config.rs:234）

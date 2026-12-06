@@ -1,0 +1,56 @@
+===== PHASE3K ZCode 换芯战役·晨班卷 2026-10-26 =====
+【开场侦察 06:15-06:22】
+- 窗口：06:00-09:00 硬窗，实际 06:15 开工，08:50 收尾闸。
+- 引擎异常处置：到场时 llama-server 实际未运行（socat 只挂 LAN 口转发，llm status 全 -，疑为 10-24 停机保全后未重启）。按"勿停勿重启运行中进程"精神判定：无进程可杀，走标准 llm start bonsai 拉起（06:17 发起，06:20 就绪 @18087，bge-18088/qemb-18091 联动拉起）。全班不再触碰引擎进程。
+- 实测模型 id：~/bigdata/gguf_dl/Ternary-Bonsai-2-27B-PTQ1_0.gguf（n_ctx=45056，与规格一致；PrismML /v1/models 为 Ollama+OpenAI 混合格式，data[].id 取值已验）。
+- 工具链：系统 node 22.22.1 不满足 engines>=24，mise 未装 → 段一子 agent 装 mise 拉 node 24.14.0/pnpm 10.33.2；GPU 416MiB/8151MiB 空闲。
+- 仓库态：~/lrn/ZCode 干净（HEAD 3c5b2276，LICENSE/NOTICE/THIRD-PARTY-NOTICES 齐全）；语料 digest 两份定位（harness_upgrade/digest_zcode_gui.md §4.6/§5.4-5.8 + digest_zcode_src.md §9.2 表 A）。
+- 发车：06:22 三段并行（A=H-0 mise+bootstrap+dev:desktop，B=H-1 provider_config.json 四段配置，C=H-2 bonsai app-server 协议模式）。每段独立子 agent，段成即 commit/落盘锁死。
+
+【段二 H-1 provider 换芯纯配置 06:22-06:31 完成】
+- 子 agent B 因并发上限（限 2，A/C 占满）未起飞，H-1 由主会话人肉执行（任务精确、零代码，风险面小）。
+- 写盘 ~/.zcode/v2/provider_config.json（原 535B anthropic 空骨架已备份 provider_config.json.bak-20261026，合并保留不覆盖）。
+- 与任务书偏差两处（以源码实读为准）：①文件形状是 {schemaVersion, config:{四键}} 双层——provider-config-file-codec.ts:26-34 strict 实读+现存文件同形佐证；②defaultModelSelection.options 是 strict 且只收 reasoningLevel（packages/shared/src/model-selection.ts:4-15），任务书的 maxOutputTokens:4096 塞入会被整文件拒收——改由 optionSpecs.maxOutputTokens.max=4096 承载默认值。
+- optionSpecs 语法实读锚点：packages/shared/src/model-config.ts:5-64（enum/limit spec sparse 形状，map-only 合法）+ config/provider/zcode-builtin.json:2515-2527（通配 map 字符串语法照抄基准）。
+- 四段落位：providerRules[1] local-bonsai/standard-personal/api-key sk-local/openai-chat-completions @18087/v1/personalModelIds=[Ternary-Bonsai 全路径 id]；providerModelRules[1] properties{contextWindow:45056,supportsToolCall:true,supportsJsonSchemaOutput:false}+reasoningLevel map="{}"（压内置四键注入）+maxOutputTokens map="{'max_tokens': maxOutputTokens}"；defaultModelSelection={local-bonsai,同 id,options.reasoningLevel=disabled}；schemaVersion=1。
+- 实弹验证：/v1/chat/completions 200（choices 回包正常，16 token 截断在 reasoning——思考默认开，map="{}" 下不注入 thinking 参数走引擎默认，GUI 侧 reasoning 行可渲染，不影响链路通断判定）。
+- H-1 段成。GUI 层验收（chat 面板选模型发流式）待段一 dev:desktop 起来后做。
+
+【段三 H-2 agent 换芯主战场 06:22-06:36 完成（子 agent C）——L1 20/20 + L2 PASS】
+- 方法集考据收口：权威分发表 bootstrap/src/zcode-protocol/server.ts:539-849（60+ case，default -32601）；desktop 实际序列=runtime/capabilities → session/create（legacy 严格八键快照）→ v4/conversation/subscribe（ACK+initial wire 帧）→ v4/command sendText（commandAck）→ v4/conversation/rowsRange/commandsQuery。
+- 产物：新件 ~/lrn/ai/zcode_appserver.py（~370 行：LF 分帧读写循环+方法分发+bonsai 事件流→v4 row 投影器，十 kind 按 digest src§9.2 表 A；print 全引 stderr 保帧纯净）；bonsai_agent.py 444 锁 patch 6 行（app-server 分流，patch 脚本 os.replace 纪律，尾随参数不崩）。
+- commit 锁死：97658b7 主体 / d90815d L1 修复（v4/command 漏派+sess.rows 漏存）/ 65b6c25 turnHeader 终态收口。py_compile+ruff 复核过，主会话已验（git log/py_compile/444 态）。
+- L1：/tmp/h2_l1_test.py 20/20 PASS（capabilities/session-create/subscribe+initial snapshot 帧/sendText ack+row.appended delta 帧/rowsRange/commandsQuery/未知方法 -32601/stdin EOF exit 0）。
+- L2：真引擎 18087 对话 PASS——9 秒帧流全链 turnHeader→userInput→toolCall(原生 bash 卡 outputPreview=h2-l2-ok)→assistantText→turnHeader(completedSuccess)。
+- 断点位（夜班续）：①并行会话事件按 active 路由会串流（emit 加 session 维度）；②pendingInteractions 审批+row.delta 流式未做；③desktop 端到端 env 档（ZCODE_AGENT_SERVER_COMMAND=python3 + ARGS_JSON=[bonsai_agent.py,app-server,--stdio]）未跑——L2 是协议管道级，GUI 像素级待真机。
+- 子日志：~/Desktop/logs/H-2-zcode_appserver-20261026-0635.log。引擎全程未动。
+
+【段一 H-0 起服考古 06:22-06:41 完成（子 agent A）——dev:desktop 全链起服】
+- mise 2026.10.19 装妥（0dcloud 代理），node 24.14.0+pnpm 10.33.2 就位（38.6s）；pnpm bootstrap 一次过零重试（~6 分钟，/tmp/zcode_bootstrap.log）。
+- 两个环境坑修掉（未动业务代码）：①inotify 上限 65536 不够 vite watch——sysctl -w fs.inotify.max_user_watches=524288 max_user_instances=512（运行时生效，未持久化，夜班可写 /etc/sysctl.d/）；②packages/desktop/package.json 缺 version 字段——electron-updater 6.8.3 顶层实例化硬校验 semver、"0.0" 非法致主进程崩，补 1 行 "3.16.2"（与 root 身份一致）。
+- 起服证据：主进程日志 zero fatal；窗口开（截图 /tmp/zcode_window.png——GNOME Wayland 挡 gnome-screenshot/import/D-Bus，走 Electron 9229 inspector 的 CDP Page.captureScreenshot，此通道 GUI 验收可复用）；vite @ http://localhost:5174；进程树 mise→pnpm→concurrently→{tsup|vite|dev.mjs→ZCode Dev Electron 3994753→host 3995257} 保持运行。
+- 结构确认：dev 态 userData=~/.config/ZCode Dev（与生产隔离，单实例锁不冲突）；业务数据仍读 ~/.zcode/v2；composer 模型条已显示 bonsai 全路径模型——H-1 defaultModelSelection 生效可见。
+- commit：1d9520c9（ZCode 仓，补 version 字段，message 带 H-0 锚点）；仓内 git identity 已设 repo-local anjian。
+- 遗留：task-index-repo 旧 session meta_json zod 校验 warning（schema 漂移，不影响运行）。
+
+【H-1 GUI 层验收 06:42-06:48 完成——chat 发一句收 bonsai 流式回答】
+- 驱动通道：GNOME Wayland 挡 xdotool 截屏类，但 Electron 9229 inspector CDP 全通（Runtime.evaluate 驱 DOM + Input.insertText 打字 + Page.captureScreenshot 截图）——/tmp/cdp_eval.mjs、/tmp/cdp_send.mjs 两个驱动器夜班可复用。
+- 模型条实锤：data-testid=chat-model-select-trigger，aria="Local Bonsai//…/Ternary-Bonsai-2-27B-PTQ1_0.gguf"——H-1 provider 注册+defaultModelSelection 双生效，零点击即默认选中。
+- 两轮排障（有价值的坑）：
+  ① 首发轮 1 秒败：llama-server 把 agent 全量 MCP 工具 schema 编译成 GBNF 工具文法时爆 "failed to parse grammar"→HTTP 500（元凶型：documents 插件 cursor 字段 0..9007199254740991 生成巨型数字范围文法）。引擎侧缺陷，引擎进程不可动。
+  ② 试 supportsToolCall:false 压工具 → agent 直接拒跑（"Model does not support tool calls"，官方 agent 无工具不成活）→ 回滚 true。
+  ③ 终解（纯配置）：reasoningLevel optionSpecs.map 从 "{}" 换 "{'tools': null}"——受限 CEL→JSON-Merge-Patch 的常量补丁把请求体 tools 键删除（merge-patch null=删键），agent 层照常带工具跑、引擎收到无工具请求→流式文本回包。shortcut: 绕 GBNF 工具文法缺陷，llama-server 工具文法可扛大型 schema 或换 --jinja 工具解析后移除此 map。
+- 验收证据：composer 发"请只回复两个字：明白"→"已工作 23 秒"→助手回"明白"（真流式，思考 token 烧 20s 属正常，快答可后续从 engine 侧 kwargs 收）。截图 /tmp/zcode_h1_accept.png（三轮全景+模型条）。
+- H-1 全段（配置+GUI）双落。known-limitation：走官方 agent 的工具卡能力被引擎文法缺陷压住，工具卡验收由 H-2 bonsai 自带工具循环承担。
+
+【段三续 H-2 GUI 端到端 env 档 06:48-08:00 完成——四级阶梯全通，协议层到渲染装配层对齐】
+- 端到端链路（全部实证）：GUI composer 发消息 → Host 按 env 档 spawn `python3 bonsai_agent.py app-server --stdio --surface desktop`（pid 实拍）→ 真引擎跑完 4 轮 turn（task 890/1031/1253/1453，llm_bonsai.log 实拍）→ v4 帧被渲染器装配零拒绝 → 会话视图正常渲染（红条消除）→ 任务入侧栏带标题。
+- GUI 级排障五连（每记一 commit，锚点齐全）：
+  ① 启动门禁 unsupported_runtime：env 档命令缺 supportsStorageStartup+storagePreparationEntry 两字段（只有 bundled lane 注入）→ ZCode 侧 env lane 补"混合档"（chat 走 bonsai、SQLite 迁移 Worker 仍走官方 bundle，storagePreparationProcesses.ts:98 实锚）+ bonsai 侧 run() 起手发 startup/storageState ready 帧（zcodeStorageStartupGate strict 六字段 schema）。commit：ZCode 6aa7dbe4 + ai db3d822。
+  ② 草稿会话创建失败：v4-composer 发送链必调 provider/updateAccountConfig → stub（unchanged 回执，account-provider-config.ts 锚）。commit acfd143。
+  ③ session-lineage-invalid 三层剥葱：GUI draft 会话住合成工作区 ~/.zcode/workspace/draft-*；resolveWorkspaceKey 只读 workspaceIdentity 永不读 workspaceKey 字段（task-realtime-core.ts:84）→ workspace 整对象逐字回显（9fffafa/40e33a9）+ _ensure_session 只认 conversation/ topic（sessions-index 订阅曾被建成 id=路径的幽灵会话，0c127ca）+ 根因二 ZCODE_AGENT_SERVER_CWD 钉死 cwd 破坏每-workspace 语义（重启时已去掉该 env，spawn cwd 默认=workspacePath 才是官方语义）。
+  ④ 渲染器主线程噎死事故：非会话 topic 的畸形空快照触发 Host syncer frameAssemblyInvalidPayload 无限重试——日志 1265 万行、每分钟 +19 万行实证；止血杀进程截断日志，改为非会话 topic 只 ACK 不发帧（d788731）。教训：宁可让消费方超时降级，绝不喂无法解析的载荷。
+  ⑤ stopTargetKind="turn" 不在枚举（snapshot.ts:40）→ 官方语义 running=assistant/idle=unknown（product-projection.ts:2215/projection-state.ts:38）。commit ae840e9 + workspace 偏好族四方法 stub（9fbb80d，session 视图挂载即调 updateInteractionPreferences，-32601 红条拦会话渲染）。
+- 验收方法学沉淀：**本地 zod 彩排闭环**——tsx 直载 @zcode/shared TS 源里的 conversationTopicFrameSchema，把 appserver 管道实测帧逐帧 safeParse（7/7 PASS 含真引擎 turn 全 delta），盲改变精准修。/tmp/h2_rehearsal_frames.jsonl 可复跑。
+- 未竟（夜班续）：a) 工具卡像素级证据未拿到——4 轮 turn 全在引擎侧跑通且帧装配零拒绝，但 workbench 窗格虚拟化列表+queue 态 composer 不吃合成输入（Input.insertText 进得去、发送键不激活），人工点一下即可目验；b) 会话持久化：bonsai rows 内存态，agent respawn 即丢（官方走 SQLite session 库）——重开任务历史空白；c) L3 终端面板+文件树未试；d) task-index-syncer workspace-config 帧装配 warning（proto.frameAssemblyInvalidPayload 单次，降级容忍）；e) zcode_appserver.py 里 session/list 的 [diag] 临时日志未撤（stderr 落 Host 日志，夜班定位完可删）。
+- 引擎纪律全程遵守：18087/18088/18091 未停未重启；rag_src/digest 只读未动。

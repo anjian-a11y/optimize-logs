@@ -1,0 +1,132 @@
+# 逆向子 agent 接入 + guide 弱信号闸二期（1030 深夜双案）
+
+基线 f6917a2（记忆宫殿滚雪球根修）之上，两案分 commit：b6fc584 + 8142bc5。
+
+## 案 1：逆向子 agent 接入（b6fc584）
+
+### 背景
+- 用户问"现在的 agent 够完备了吗"→ 评估四缺口：说了不做闸 / 逆向线 / 子 agent 编排 / 模型上限
+- 用户纠偏："我记得有子agent的"——delegate 六步协议 + swarm 八件套已有，真断链在
+  child 档 SYS 不带工具索引（_sys_build("child") 精简档无 ENV_TOOLS 段），子会话不知
+  rea/r2 存在，逆向任务接不上
+
+### 改动（4 处）
+1. TOOL_DETAIL 扩原生三件教学：
+   - radare2（新）：快扫首选，aaa;afl 列函数 / pdf @ sym.main 反编译 / izz 搜串 /
+     axt 交叉引用，; 串多命令单发，输出重定向落盘
+   - binwalk（新）：固件解包第一步，-Me 递归全解包，squashfs/rootfs 后 strings/rg 搜凭据
+   - ghidra（详解化）：headless analyzeHeadless 批处理，r2 定位目标函数后再深挖省时间
+2. SYS_ENV_TOOLS 索引行同步（radare2 快扫+binwalk 固件解包+Ghidra headless 深挖三件）
+3. r2 短名真 bug 修复：TOOL_DETAIL 键 "radare2" 子串匹配，模型实际敲 `r2` 不命中 →
+   补 _R2_MARK 词边界正则（`(?:^|[\s;=&|/])(?:r2|radare2)(?=[\s]|$)`，同 _REA_MARK
+   形态，r2d2/bir2 不误触），_tool_detail 加分支
+4. delegate 子会话升档：发车 env BONSAI_CHILD="full" + main 档位分支 `_bc == "full"`
+   → _sys_build("goal")（全工具面：rea/r2/binwalk/ghidra/rag_vec 索引全带）；
+   staged 块发车 "1" 保留不动（断言 count==1 验证未误改）
+
+### 单测
+全绿：r2 短名/全名触发、r2d2/bir2 不误触、首用一次闸、三件教学、索引在位、
+full env 单发、staged "1" 未动。（途中修正一次测试口径：_tool_detail 返回 join
+后 str 非 list，代码本来就对）
+
+### E2E 冒烟（复刻 delegate 真实 env/argv 发车）
+- 任务：r2 快扫 /bin/true，afl 列函数报总数+前 5，原始输出落 /tmp/dgtest_wd/r2_out.txt
+- 战果：
+  - 子会话真用 r2 干活：r2_out.txt 3176B 落盘（aaa;afl 全输出）
+  - full 档硬证据：/tmp/dgtest.events.jsonl seq1 full_state 的 system 含
+    "radare2 快扫+binwalk 固件解包+Ghidra headless" 索引行（radare2 全文 7 次）
+  - goal 模式 LLM 判官闸正常工作：judge 抓到模型统计命令错
+    （`grep -cE '^0x[0-9a-f]+'` 返 0——r2 afl 行首非 0x 前缀，函数名提取与实际
+    不符）→ ok:false 回灌重答，模型第 2 轮修正口径（总数 49、非 imp 前 5：
+    entry0/sym.error_at_line/sym.error/main/entry.init0）
+- 观察记录：judge reason 引用 actions_tail 证据链，模型 think 多轮 re-reading
+  gate 消息打转（判官回灌的执行纠结形态，与 1011 实证同族——非本次改动引入）
+
+## 案 2：guide 弱信号闸二期（8142bc5）——AI-Infra-Guard 泄漏案根修
+
+### 案情（用户报：首句没说任何任务，模型自封"当前项目是 Tencent AI-Infra-Guard"）
+取证 ~/.bonsai_agent/sessions/slots/223fd5893b/s1030-231100.events.jsonl：
+- seq2 首问 `"""`（无实义），guide 仍装配 6 条 env 惯例条目（362/1200 字符）：
+  项目锁 / 验收闸按 exit 码 / 新鲜度闸按 mtime 等关键词
+- seq4 模型开局 cat env_facts.md + ls -la ~（SYS 教学行生效，正常）
+- seq21 AI-Infra-Guard 首现于 ls 输出（家目录里有该目录）——guide 注入无 Tencent 字样
+- 定性：名字是模型 ls 看到的，素材是 guide 喂的惯例关键词，模型脑补拼接成"当前任务
+  是改该项目过验收"
+- 关键实证：f6917a2（22:56 上线注入剥净）后 23:11 会话仍泄 = guide 通道漏网
+  （质数案已闸 mem_warm，guide 未闸）
+
+### 修复
+guide_block 入口弱信号闸：首问无英文词（`[A-Za-z_][\w./+-]{3,}` 零命中）且无词素
+（_qterms 空）→ 返 ""，与 mem_warm 同判同口径。env 惯例兜底由 SYS 教学行
+"任务第一步 cat env_facts.md" 承担（本案 seq4 实证模型开局即读，兜底在位）。
+
+### 单测
+全绿：'"""'/？/空白/。。。/!!!/？？？？ 全拦；实义首问（"用 radare2 快扫…"）装配
+照发 418 字符。边界：'你好呀'/'在吗' 二字词素命中词表 → 放行（mem_warm 先例同口径：
+单字拦/二字词放，不扩）；'radare2.py' 带后缀不触发详解（词边界要求词后空白/行尾，
+与 _REA_MARK 同形态，不为边角放宽）
+
+## commit
+- b6fc584 逆向子 agent 接入（26 insertions / 5 deletions）
+- 8142bc5 guide 弱信号闸二期（5 insertions）
+
+## 残留与挂账
+- E2E 子会话陪跑到 judge 第 2 轮即收（验证点已齐），未等自然终答；正式 delegate
+  跑批时留意 judge 回灌 think 打转的执行纠结形态（SYS 教学行候选：判官 reason 是
+  证据链引用不是新任务）
+- 继承挂账不变：llama-server RAM 泄漏重启 / Beatrixa LoRA 下载 / "说了不做"闸立项
+  （等拍板）/ palace mine 摄取面 SYS 入库问题
+
+## 追加：TTY 多行输入二定界（85f7428，23:40）
+
+- 用户报：llm agent 里 `"""` 进多行后，贴的代码含 `"""`（docstring 顶格/缩进闭合行）
+  提前中断
+- 修：二定界并存——`{"(` 进 / `)"}` 收（该组合独立成行在 Python/JS/JSON 零出现，
+  三引号各形态免疫）；`"""` 旧入口保留（肌肉记忆不破），进入符分派对应结束符
+- 验证：py_compile 过 + 等价性抽验 PASS（分派 / docstring 七形态不碰新结束符 /
+  尾空格容忍）；GUI 通道不经 `"""`（agent_gui.py 全文无该定界消费），改动面仅 TTY
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+【附段】二定界"未生效"结案（9570247，1031 00:04）
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+■ 用户反馈：85f7428 落地后重开对话，{"( 仍不进多行
+■ 排除链（全 ✗）：全角字符(hex 纯净) / 旧进程旧字节码(/proc/mem 扫码常量 0 命中) / GUI 网关通道 / 分支截胡 / staged 输入截胡 / 前缀拼接点(全文件唯一)
+■ 复现：pty.fork 伪终端完整序列 你好→{→think 流开跑→Ctrl+C→[打断]→{"( —— run2 原版正复现（events seq10 与用户会话逐字节同构）
+■ 定位（插桩定界法）：dbg 副本 L5718 打 [DBG5717] q='{"(' eqb=True，紧邻 if 却不进分支——
+  根因 = 字面量引号错：'{"("' 实为 4 字符 {' " ( '}（末尾多一个 "），用户输入 {"( 是 3 字符，永不相等。
+  插桩用 chr(123)+chr(34)+chr(40) 拼正确 3 字符串判等 True，与源码 4 字符字面量 False 的矛盾当场暴露。
+  旧路径 '"""' 3 字符正确，故 """ 一直好使——解释了"新增不生效、旧的没事"的全部现象。
+■ 修复（最短 diff -2 字节）：'{"("' → '{"(' 两处（if 判定 + endmk 三元），patch 脚本 os.replace 过 444 锁，py_compile 过，锁已回 444
+■ 回归（replay5 伪终端全链，修复版原文件）：
+  场景1 KI pending 后 {"( → [多行] 出现 → print("hello") + )"} 收束 → events 轮3 = [思考进度断点...]\n\nprint("hello")，定界符零残留，无独立轮 ✓
+  场景2 """ 旧路径 → [多行] 出现 → x = 1 收集正常 ✓
+■ commit 9570247；/tmp 调试产物（replay*.py/log、dbg_agent.py、fix_delim.py、replay_wd*）已清
+■ 方法论沉淀：引号密集字面量肉眼审不出来——判等逻辑与字面量之间放 chr() 拼串对照（或 repr 长度断言），矛盾即根因；同日 replay5.py docstring 里写 """ 又踩同坑（提前闭合），此类定界符字面量建议 len() 断言入冒烟
+
+━━━━━━━━ 附案 3：TTY 中文 backspace 卡字复发根修（commit 13ae302，1031） ━━━━━━━━
+■ 症状：agent TTY 打中文后按 backspace 有时删不动/删出乱码——7b90aae（import readline 修中文卡字）同款病复发
+■ 根因链（git 考古 + pty 字节级实证）：
+  - 7b90aae 一行修复 `import readline`——让 input() 默认挂 readline，多字节字符整字删除
+  - 80569ce（首字错位修）考古发现：原结构就是 select([sys.stdin]) 前置等可读 → 才调 input()
+  - Linux canonical 模式下 select 只在整行完成（回车）后才返回 → input("") 被调时行已就绪 → readline 沦为"收尸器"，从不接管编辑
+  - 用户打字全程在 canonical 模式由内核逐字节 ERASE：中文 3 字节按 1 次 BS 只删 1 字节 = 卡字 + 断字节炸 UTF-8 解码（unexpected end of data 实证）
+  - "有时"机理：ASCII 单字节擦除视觉正常，仅中文/emoji 多字节显现
+  - 80569ce 把 prompt 挪到 select 之前 print，打字窗口暴露概率大增 → 复发体感
+■ 诊断法（回显签名一测即判）：
+  - pty 发 UTF-8 中文 + \x7f，看回显字节
+  - readline 接管 = \x08\x08\x1b[K 或 \r\x1b[K（整字符删除重绘）
+  - 内核 canonical ERASE = \x08 \x08（退格+空格+退格，字节级擦除）
+  - agent 下实测 \x08 \x08 = canonical 定案；修复后 \r\x1b[K = readline 接管
+■ 修法（_tty_readline 重写，+25/-7，四设计约束全保持）：
+  1. 去 select 前置，prompt 先行打（80569ce 修复保持，_prompted 语义不变）后立即 input("") —— readline 全程接管编辑（整字删/↑历史）
+  2. ctl 注入通道改 SIGALRM 心跳：setitimer(ITIMER_REAL, 0.2) 周期触发 handler 查 _TASKQ，有货抛 _CtlWake 打断 input
+  3. readline 8.3（_READLINE_VERSION=2051）rl_getc 对 EINTR 自动重试 = 心跳无误伤
+  4. finally 出口关 itimer（KI/EOF 后无残响）；SIGALRM 全文件空闲（仅 SIGTERM 被 goal 用）；非 tty stdin（GUI 拉起）保持纯队列轮询
+■ 回归（pty 全链 + 独立最小实证）：
+  - T1 外层 agent> 中文 1xBS → \r\x1b[K 整字删 ✓（修复前 \x08 \x08）
+  - T2 ↑ 历史回上句"你好" ✓
+  - T3 think 开跑 → KI → 回 prompt ✓
+  - 多行专项（[exit_reason] 作轮末锚，agent> 锚会吃残留旧 prompt 假失败）：{"( → [多行] → 内层打中文 1xBS → \x08\x1b[K（内层 input 同被 readline 接管）→ )"} 收束轮完 ✓
+  - SIGALRM 独立实证：input 打断点 p1> WAKE → 第二轮 p2> AB（已打字符保留）→ 中文 BS 整字删 → GOT2 'ABX' ✓
+■ commit 13ae302；/tmp 调试产物（bs_probe*.py/log、fix_tty_readline.py、bs_wd*）已清
+■ 方法论沉淀：输入编辑类 bug 用 pty 回显签名一测即判（canonical vs readline 两签名）；驱动时序对齐用业务锚（[exit_reason]）不用 prompt 锚（残留 buf 吃旧 prompt = T4 式假失败）

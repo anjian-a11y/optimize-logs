@@ -1,0 +1,29 @@
+H-2 agent 换芯：bonsai ZCode Protocol app-server 模式（2026-10-26 06:20-07:25）
+== 产物 ==
+- ~/lrn/ai/zcode_appserver.py（新，~360 行）：LF 分帧 JSON stdio 协议子进程，
+  方法分发表 + bonsai events→v4 row 投影（digest_zcode_src §9.2 表 A）+ run_goal 会话驱动
+- ~/lrn/ai/bonsai_agent.py patch（444 纪律：str.replace 唯一锚点
+  "global _T0, SYS" 后 6 行分流，os.replace 原子换名，chmod 444，py_compile 过）
+- commit：97658b7（主体）→ d90815d（L1 修复：v4/command 路由 + sess.rows 漏存）
+  → 65b6c25（turnHeader 终态收口）
+== 验收 ==
+- L1 /tmp/h2_l1_test.py：20/20 PASS（caps/create/subscribe+initial snapshot 帧/
+  v4 command create+sendText/delta 投影/rowsRange/commandsQuery/未知方法 -32601/
+  unsubscribe/stdin EOF exit 0/stderr 无 traceback）
+- L2 /tmp/h2_l2_test.py：PASS——真引擎 18087 在线，prompt"执行 echo h2-l2-ok"
+  全链帧流出：turnHeader(running→completedSuccess)/userInput(realUser)/
+  toolCall(原生 bash 卡)/toolCall(Bash 卡带 outputPreview h2-l2-ok)/assistantText(终答)
+== 接入 desktop 用法 ==
+env ZCODE_AGENT_SERVER_COMMAND=python3
+    ZCODE_AGENT_SERVER_ARGS_JSON='["~/lrn/ai/bonsai_agent.py","app-server","--stdio"]'
+    ZCODE_AGENT_SERVER_CWD=<workspace>
+（resolver 第一优先级 zcodeAgentProcessManager.ts:446-456；--surface desktop 已容忍）
+== 未实现（回 -32601 或 rejected）==
+session/messages|events|subscribe|fork|compact|goal、workspace/readPresentation、
+provider/mcp/plugins/skills/workflows 全族、v4 attachment*、fileChanges/plans/
+backgroundBashOutput/usage/workflowRun*、stop 命令（无跨线程中断钩子）
+== 断点位（夜班可续）==
+- 多 ZCode 会话共享进程内单 events.jsonl（bonsai emit 无 session 标签），事件路由按
+  active 会话——并行会话事件会串流；正规解=emit 加 session 维度或每会话 BONSAI_LAST 子进程
+- pendingInteractions/审批、行级流式 append（row.delta）未做（bonsai 无流式 emit）
+- 真实 desktop 端到端（E2E wdio 或手起 desktop 设上述 env）未跑——L2 只是协议管道级

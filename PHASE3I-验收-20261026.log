@@ -1,0 +1,34 @@
+# PHASE3I 验收日志（swarm 层平级协作基建八件）
+时间：2026-10-26（commit b2401c1 落地当日收口）
+对象：~/lrn/ai/bonsai_agent.py 4681→5008 行（净 +327）
+源：attack.py 补丁 78-80（:5768-5823/:1053/:1460/:731/:1605，0926-0927 打靶实战背书）
+
+## 一、单发八件清单（I-1/I-2 合并打包，用户令）
+1. 骨架：BONSAI_AGENT=身份槽兼总开关（:397），swarm 目录 ~/.bonsai_agent/swarm_<ctx>/，未设全静默零 SYS/工具面变化
+2. 共享读写器：_share_mut(:413)/_share_read(:442)——flock 排他+读改写+tmp+replace 原子落盘，单点基建
+3. 黑板：blackboard.jsonl append-only 恰四键 {ts,from,kind:text}，增量偏移存 state 档（:544，attack :5781 同构）
+4. 存活图：graph.json 心跳随轮+atexit 离场清理（:534）+超时 300s 标 stale 一次性
+5. 信箱：mailbox/<name>.jsonl 点对点+增量收，纯函数可桩测
+6. claim-verify：tasks.json flock 原子抢——graph 读移锁内（超越源改良，闭死 attack :6065 锁外夺占竞态），soft 可重领转正
+7. 写-写互斥：_swarm_wlock 自旋 32x0.25s 超时放行挂 file_write；blocker 单次旗 _SWARM_BLK(:406)
+8. bb/mail 工具：九步链自动生成 schema，仅编入注册+SYS 一行教学，agent_loop 三处接线（:4798）
+
+## 二、验收结果（验收方复跑全绿）
+- 特征码链全中：:397/:406/:413/:442/:454-461/:479-500/:534/:544-545/:571-630/:654/:4798
+- run/test_3i_swarm_base.py：19/19 PASS RC0（并发 _share_mut 各 100 次零丢失/偏移跨重启/graph 三态）
+- run/test_3i_swarm_collab.py：18/18 PASS RC0（两程抢一恰一得/soft 转正/写锁无撕裂/超时放行/双态 schema RC0）
+- keep_abilities.py 旧新对照：0/0 保全 RC0
+- --schema-check：漂移 0 RC0（兜底候选 1 条 ajobs 既有存量）
+- 回归抽查 run/test_smol3_gate.py：31/31 零回归
+- 留痕 ~/.bonsai_agent/swarm_t3idemo/：blackboard.jsonl alpha finding 恰四键、graph.json {} 双程离场清空、mailbox 空（本次无点对点）、locks/ 锁档留存
+- 施工方自报补充（未复跑项）：5A 26/0 + 4E 33/0 + ruff 119→120（SIM115 同族）+ 真会话双程 fuse_log 互见（alpha bb 广播 finding→beta drain 收注入→file 写 patch_notes.md）
+
+## 三、里程碑意义
+- attack.py swarm 层遗产移植闭环：文件即总线（黑板+信箱+存活图+任务池）全同构入仓
+- 编排两层齐备：树状（delegate/receipt/journal）+网状（bb/mail/claim/wlock）
+- GUI H-2 多窗=多 BONSAI_AGENT 身份，直接吃本卷地基
+
+## 四、账目
+- bonsai_agent.py：2033（基线 2670c03）→5008 行
+- F 批五连+3D-4+3I 全清；PK_TABLE 已补 §二十六
+- 剩余：收口三连（垃圾档清理→合体 S 回归→PHASE3G 基线对照）+ GUI 战役（digest_zcode_gui.md 已到账，H-1 纯配置零代码/H-2 协议 adapter/H-3 面板 4改1增）

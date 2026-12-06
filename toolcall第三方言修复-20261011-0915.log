@@ -1,0 +1,30 @@
+# tool_call 第三方言卡死修复
+时间：2026-10-11 09:1x
+commit：a582996
+
+## 现场还原（用户报 agent 走 tool_call 卡住）
+- pid 555921 think 日志实录：09:03:18→27 每 3-4s 一轮，模型反复
+  "我要发 bash 块→再试→没被执行→忘记又回到起点"
+- last.json hist 尾：模型正文持续吐一字不差的同一段 XML，纠正回灌后原样重发
+
+## 根因
+模型漂移到第三方言：
+  <tool_call><function=command>head -100 ...</parameter></function></tool_call>
+现有两层防线双漏：
+1. TOOLCALL_RE 只认 <tool_call>{json}</tool_call>（JSON 式）
+2. FUNCALL_RE 要求函数名白名单 + <parameter=command> 开标签——本次函数名 command
+   不在白名单、开标签残缺，双不匹配
+翻译失败 → drift 纠正回灌 → 模型 think 明白但正文格式惯性吐同 XML（PTQ 结构病）
+→ 掉 dup_confirm 循环刷 "[此论断已给出...]"
+
+## 修复（翻译一切方言，不教育模型）
+parse_toolcall 三层化：
+1. JSON 式优先（块以 { 开头：解析成功取命令，失败不猜直接 continue）
+2. 标签剥壳法：删行内 <...> 标签取剩余非空行合成命令，剩 '<' 视为半截 XML 弃用
+   ——对规范函数式/残缺混血/未知漂移通杀
+3. 裸 <function=...> 无 tool_call 包裹方言也收（剥壳）
+9/9 单测 PASS 含现场 XML 原样回放。
+
+## 生效路径
+旧进程 555921 内存还是旧代码——重启 agent 生效（resume 会带垃圾 hist，
+compact 机械截断会清；嫌脏可开新任务）。

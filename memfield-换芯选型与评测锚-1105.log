@@ -1,0 +1,82 @@
+# memfield 换芯选型与评测锚战报（1105）
+
+接 1104 战报（四算子收卷 26 测全绿）。本日主线：换芯选型大转向 → 语料池扩充 →
+LongMemEval 基线落锚 → 磁盘清理。commits: e6026bd / b90961a（当日）/ 7b5c0d7（前夜批量版）。
+
+## ① 换芯选型三连转向（用户质询驱动）
+
+- **dense 否决**：8G 卡 1B dense 全参微调放不下（权重 2G+梯度 2G+AdamW 8G>8G）；
+  万级蒸馏数据下 LoRA≈dense 增益不显著
+- **LoRA 也弃**：用户定向"这 4 个模型都是要做成类似 jev 的决策模型吧？"——对，
+  四算子是高频小判断（切分/类比/合并/重排），不是生成任务，不需要 1B 底座
+- **终型（1105 拍板）**：bge-m3 冻结当编码器（18088 常驻）+ **jev 式判别头从零训**
+  （10-100M 参数，CPU 推理毫秒级，零显存增量不碰 bonsai 主力）；
+  out 的 gist 重构是唯一生成任务 → 留给 bonsai 级联兜底
+- **从零造 LLM 底座数学否决**：1B Chinchilla 最优 ~20B token ≈1.2e20 FLOPs，
+  5060 8G 有效 ~40 TFLOPS → 单卡 70+ 年，死路
+- **校准铁律**：判别头训练必带 ECE 监控/temperature scaling，否则级联阈值不可设
+- jev 参照（TypeSafe AI System One, 2026-09-15）：不生成文本的决策模型，
+  state+类型化问题（Choice/Noul/Score）→ 校准概率分布，RLCD 训练。
+  四算子映射：put 切分/valence=Score，link 类比=Noul(P(类比))，
+  mind 合并=Noul+重放优先级=Score，out 重构=bonsai
+
+## ② 训练数据：三源 + 语料池实测
+
+三源：①agent 自产真实语料 ②bonsai 27B 蒸馏补标（只吃分歧样本 ~1-5%，
+  56 tok/s 全量过不现实）③规则版自举弱标注（CPU 全量免费）
+- 高信号字节 ~13M（≈4-5M token）：zcode thinking/goal/决策 ~4M(80% 成色) +
+  trae UI 导出 9.4M(85%) + db 解密 51 份(~40%)
+- 题型缺口才是瓶颈：put 切分对数万（过剩）；link 类比对数千（**偏紧需蒸馏挖**）；
+  mind 合并簇数千-万（紧够）；observation 纠错对数百-千（zcode 4571 tool 调用
+  里失败-纠错链最值钱）
+
+## ③ zcode 明文库收编（意外大矿）
+
+- Win 侧 Trae 全在加密库第三方绕不开（SQLCipher/DPAPI 深坑不值）；
+  用户点破"zcode 在 linux"——`~/.zcode/cli/db/db.sqlite` **87M 明文**！
+- agent-dump 社区工具（npx 网络卡死）不需要：export_zcode.py 84 行直读
+  （session→message→part 三级 sequence 组装，跳 model-only 注入）
+- **78 会话 25M**（61 interactive + 17 subagent 委派）= bonsai_agent 开发全史
+  （1024-1027：codex/goose/OpenHands 深读、condenser、缓存审计、3C-R 系列）
+- goal→thinking→tool(input/output) 全链保真——决策头训练对现成素材；
+  turn_usage 表带每轮 token/工具数统计可当元数据。commit e6026bd
+- 坑：f-string 多段拼接 ruff 会标错行；patch 时丢 f 前缀变字面量（已修重导）
+- 用户 Win 导出"新建文件夹(6)"3 份 md5 与 corpus 已有完全一致（双保险确认）
+
+## ④ LongMemEval-S 基线落锚（spec 第 5 步收卷）
+
+- 数据：xiaowu0162/longmemeval-cleaned `longmemeval_s_cleaned.json` 277M
+  SHA 校验通过。坑：hf 匿名走 0dcloud 401 → hf-mirror 直连；仓库名记岔一次；
+  curl 掉速 1MB/min → aria2c -x16 续传 4.5MiB/s
+- eval_lme.py 批量+缓存版：CachedEmbedder 批 32 条/req + 磁盘缓存
+  data/embed_cache_lme.json（重跑免嵌入）。CPU 逐条嵌入 10min+/题 →
+  bge GPU 档（显存仅 463M 无冲突）7-20s/题（首嵌），缓存后 0.4s
+- **基线（50 题 single-session-user）：R@5/10/20 = 0.44/0.58/0.68**
+  对照 bge 纯向量天花板 R@10≈0.95
+- **miss 根因定位（评测锚抓到的第一个结构信号）**：rank=None 15/50；
+  ranked 列表仅 0-32 条（均值 ~10，**占 atoms 的 2%**）——
+  SEED_COS=0.70 种子门限太狠（问题短/原文长，cos 大概率低于 0.70，
+  gold 原子进不了种子）+ spread beam 截断；
+  gold session 不在激活扩散邻域就整段丢失。结构性截断非嵌入差
+  ——**正是换芯 put/out 头要吃的靶点**
+- spec.md 第 5 步标记收卷 + 第 6 步改判别头路线。commit b90961a
+
+## ⑤ 磁盘清理（bigdata 94%→52%）
+
+- Qwen3.8-Flash 55G 删（dl_gyro.py 留原处可重下）+ 回收站旧 Bonsai 模型 3.7G
+  → bigdata 129G→71G
+- 坑：DeleteFile 工具对回收站文件只重命名腾位（文件名叠 .2 不真删），
+  shutil.rmtree 直删 .Trash-1000 才落地
+- /home 仍 97%（4.1G 余）待清：~/.local/share/Trash 1.4G（用户桌面手动删的）没动
+
+## 下一步
+
+1. 换芯第 6 步开工：put 切分头先行（语料最富）——zcode 消息边界天然标注，
+   bge 冻结 + 判别头，规则版自举弱标注起步
+2. LME 扩全题型（当前 50 题全是 single-session-user，500 题六型全跑出完整基线表）
+3. /home 盘清理（97% 水位）
+
+## 挂起继承（非本项目）
+
+bonsai_agent llm() 读超时修复、bonsai 264105 崩因深挖、anjiancode 图标全家福；
+引擎注意：bge 当前 GPU 档 @18088（显存 463M），bonsai 未起，18087 只有 socat 壳。

@@ -1,0 +1,232 @@
+# agent 生态补仓：harness 研读 + 入库收尾（1021 晚 红宝书续）
+
+承接 1021T2135 战报（三增项落地 + 17 仓拉取 + skill_vec 9424）。本段：重启回来收尾三件套 + harness 五仓研读 + Jev 品类调研。
+
+## 一、入库收尾三件套
+
+1. **build-emb 补完**：1223/1224（唯一缺 jcode——tar 下载中）
+   - 两次 500 崩溃根因链：qemb GPU 查询态 `-c 4096` KV 池太小 → build-emb batch 128 × 1800字符 ≈ 60k token 必爆
+   - 治本：`~/lrn/ai/llamasrv_qwen3emb.sh batch`（-c 16384 batch 档，注释早写明"批量重嵌专用"）；batch 档起不来因 rr4b 占 5436MiB → kill rr4b 腾位
+   - rag_code.py 一行修：CLI `build_emb(a.limit)` 漏接 batch 参数 → `build_emb(a.limit, a.batch)`（emb2/emb3 都接了，build-emb 漏了）
+   - batch 档 18.8 chunks/s 稳定跑完
+2. **skill_vec 17891 条**：四源全收（含 sickn33 2737 playbook、TGSEC、anything-analyzer 等），检索环验证绿：
+   - "harness engineering token efficiency" → ruflo cost-optimize / token-metrics-automation
+   - "reverse engineering binary protocol" → TGSEC protocol-reverse / anything-analyzer protocol-reverse
+3. **bonsai 拉回**：18087 health ok，7484MiB 满载（qemb 自动降 CPU）
+
+## 二、harness 五仓研读（subagent 简报复盘）
+
+**openhuman**（Rust，$10 VPS 500 agents）：工具输出压缩阶梯（结构化投影→截断→上限→字节预算，超大落盘换句柄）+ 豁免表（工具目录/发现列表永不截断——截断目录=静默删能力）；Jev 微模型工具排序 1215 工具 top 86.8%
+**grok-build**（xAI）：两遍压缩（后台投机摘要+到界合并）+ 300s 墙钟预算 + TodoGate（机械检查纪律行是否在提示里）+ Dream 夜班整理（三道门控，七条提示词纪律：消矛盾/丢噪音/泛化为机制）
+**OpenHarness**（ohmo）：microcompact（零成本清旧工具结果保近 5 条）→ full compact 漏斗；12+ 渠道网关跑在用户 Claude/Codex 订阅上
+**教程仓**：五子系统框架（指令/工具/环境/状态/反馈）+ Claude Code 四层记忆/五级压缩拆解最全
+**opensquilla**：孤儿 tool_use/result 配对修复（严格模板本地模型零容忍悬空调用——bonsai 同款风险）；压缩打断 prompt cache 有监控；子代理终结以可信运行时状态注入防等死
+**jcode**：多 agent 并行低内存（每会话 +6.4MB vs Claude Code 169MB）；Swarm 文件变更通知自动消冲突；self-dev 模式自改源码热重载
+
+**bonsai_agent 可抄四件（性价比序）**：① microcompact（45k 窗寿命翻倍）② 孤儿配对修复 ③ 工具输出阶梯+豁免表（免本地 LLM 摘要轮）④ Dream 夜班整理+TodoGate（与停滞闸/hindsight 同族）
+
+## 三、Jev / System One 决策模型品类（用户问"jev 需要高吗"）
+
+- 结论：**不需要高**。决策模型只从候选集出概率（不生成），任务窄小模型够——openhuman 实测检索 recall 是天花板（86.8%），决策模型只做挑选
+- 生态：TypeSafe Jev 闭源托管 / NanoJev 0.6B（游戏特调不通用，ViZDoom 128/128 但仅限训练任务）/ **Laya 322M 编码器 CPU 可跑 Apache 2.0 Jev API 兼容**（8G 本地首选，skill_find 重排器候选）/ Clef-Flash 9B / Open-Jev 2B-27B
+- 2026.9 起品类爆发：Liquid d1-3B 开放权重 8ms@4090、OpenAI Decisions API、Microsoft-Decision-1
+
+## 四、坑账
+
+- **curl -C - 假成功**：gh-proxy 对 codeload 不支持 Range，断点续传秒回 RC=0 但文件仍坏（tar 解到 end-of-stream 报错）——镜像链路断点续传不可信，坏即全量重拉
+- **codeload 限速现况**：gh-proxy.com 249KB/s（三镜像最快，ghfast/ghproxy 基本死）；aria2c -x16 对 codeload 无效（动态打包无 Range）；jcode 175MB 全量重拉 ~12 分钟磨
+- **jcode 目录重启丢失**：bigdata2 分区疑似 NTFS，Windows 往返后解包数据丢失（其他仓完好，仅 jcode 空目录）——大数据解包后建议即时吃进 code.db 再删源，或确认分区属性
+- **runkids/skillshare** 空仓弃档（tar HEAD 无内容）
+
+## 五、遗留
+
+- jcode tar 下载完成后：解包 → build-fts/build-emb --batch 128 补 → skill_vec 增量收
+- rag_code.py 的 build-emb batch 修复未 commit（repo ~/lrn/ai_rag_tool，检查是否 git 仓）
+- Jev 类决策模型给 skill_find 当重排器（Laya 322M CPU 档）挂账，等真有精度痛点再上
+- bonsai_agent 四件可抄（microcompact/孤儿修复/输出阶梯/Dream 整理）待排期
+
+====== 1022 凌晨补记（P15-P18 + plugin loader + GPU 嵌库战役）======
+
+## 六、harness 四件落地（commit 8e4d8ac，1021 深夜）
+- P15 microcompact 渐进轻截（openhuman/ohmo）：尾部 12 条外旧"执行结果"超 1.5k 截成 rc 行+尾 2 行，压缩摊到每步推迟大压线；冒烟 100 行 8600→221 字符幂等
+- P16 孤儿命令配对修复（opensquilla）：会话恢复见末条 assistant 悬空命令 → 机械补"未执行"说明闭合协议，防本地模型重发死循环
+- P17 env_facts 学习保护区（SkillOpt）：<!-- LEARNED:START/END --> 块，机器失败记忆只写块内，手写规则永不被覆盖；recap_failure 自动建块、distill 只收块内碎条
+- P18 goal 预算硬顶（SkillOpt Budget）：GOAL_TOK_CAP 2M + GOAL_WALL_CAP 5400s，循环顶 break + run_goal 尾部短路交代
+- ruff 95=95 零新增告警，冒烟 5 项全绿
+
+## 七、plugin loader 落地（commit b960b4d，agentplugins spec 消费）
+- mcp_cli.py load_cfg()：合并 ~/lrn/ai/plugins/*/mcp.json（目录含 plugin.json 才算插件；同名 server 主配置赢 setdefault）
+- skill_vec_build.py SOURCES + plugins 目录：插件 skills/SKILL.md 进向量库 → mem_warm 预检自动推送
+- 冒烟三绿：负例拒收 / collect 收 demo-skill / 主配置 6→合并 7 只补缺
+- demo-mcp 示例插件入库（plugin.json + mcp.json + skills/SKILL.md 三件套布局样例）
+- gitignore 白名单开口 !/plugins/ !/plugins/**
+
+## 八、GPU 嵌库战役（1022 00:20-00:40，"上gpu啊"用户令）
+- 病灶①：jcode build-emb 与 rag_vec 双任务同打嵌入栈 → CPU 档慢算 + socket 无超时挂死（64/554 卡死两连）
+- 病灶②：qemb 查询档 -c 4096 遇 batch 128 必炸（老坑复发）；bge CPU 档 554 片卡 15min 不动
+- 处置：llm stop bonsai（腾 7.4G）→ 停 rr4b → bge GPU 大 batch（-b 32768 -ub 16384）→ qemb batch 档（-c 16384 -b 16384 -ub 4096，llamasrv_qwen3emb.sh batch 夜班档）
+- 战果：rag_vec 554 新片 31s 建库完成（vs CPU 卡死）；jcode build-emb batch 16 通过；链尾 llm start bonsai 自动回位 + bge/qemb 自动降 CPU
+- 验收：code.db 1224/1224 done_emb 满编；skill_vec 17901 条（+10：plugins demo + 新仓）；rag_vec 133147 片 1552MB；bonsai RUNNING 18087
+
+## 九、挂账销账
+- aa-rev 逆向语料 71 md 554 片入 rag_vec ✓（TGSEC 姊妹检索线补齐）
+- code.db 0 字节空文件（ai_rag_tool/ 下误生成）已删 ✓（真库 bigdata2/rag_code/code.db 17GB）
+- archify 疑漏拉 → 实在库（tt-a1i_archify）✓
+- rag_code.py batch 修复"未 commit" → ai_rag_tool 无 git 仓，无需 commit ✓
+- llamasrv_*.sh "全丢"虚惊：find/head 暂态假象，git ls-files 8 脚本全在 ✓
+- 存量挂账（未排期）：SkillOpt 验证门 / file-mount 读去重 / xerj 双轨进度协议 / Laya 322M 重排器
+
+## 十、二波 harness 研读转化：P19 连击闸指纹化+失败熔断（1022 01:00，commit 3a1a73a）
+- 触发："harness里不是一大堆能借鉴的吗"——subagent 二波研读 6 仓（SkillOpt/xerj/pydantic-ai/opensquilla/statewright/arize）出机制清单
+- 筛选结论（已同构即弃）：
+  - pin 契约 ≈ compact 保 hist[0]（同构弃）｜TodoGate ≈ 同构（弃）｜Evidence Reducer ≈ 机械截断无失真（弃）｜Online Compact ≈ microcompact（弃，P15 已落地）
+  - SoL-Pi Action Fusion（edit+verify 单 tool call）——file_write L427 已有完备版（.py 即时 py_compile+ruff F821/E9+错误行±4 上下文，P13 前置落地的）（弃）
+  - 真增量收敛为一件：opensquilla action_fingerprint 变体归并 + DenialLedger 熔断
+- P19 落地三锚（bonsai_agent.py，444 锁 patch 纪律）：
+  - A1 cmd_fp()：空白折叠/双引号↔单引号归一/去尾斜杠 → sha1[:16]——堵死"改个空格绕闸"（原精确匹配 L628 注释自认漏洞）
+  - A2 调用点熔断分支：同指纹连败 ≥3 硬拦逼换路（fuse_log fail_circuit），hist 回灌"此路不通实证"
+  - A3 记账块：rc==0 成功清零（瞬时故障重试不受限）/ rc≠0 累计——DenialLedger 原语义
+- 闸值语义：连击 ≥5 硬拦（指纹计数）；3-4 软警告放行（提示 bg 后台+ajobs 轮询/换路）；_recent_cmds 滚窗 12
+- 验证：py_compile 过 / ruff 基线 1121=1121 零新增 / 冒烟 13/13 PASS（指纹归并 4 例+熔断 3 例+连击 4 例+记账语义 2 例）
+- 二波余件（评估后暂缓，用户知悉）：SkillOpt evaluate_gate 三态门（需 benchmark 支撑）/ rejected-edit buffer / xerj 四态 reconcile（断点重续已有同构）/ statewright 状态机白名单（TTY 自由任务流过僵）/ ObservationPack 句柄化（microcompact 部分覆盖）/ Laya 322M 重排器（等精度痛点）
+- 未克隆 4 仓（statewright/SoL-Pi/Governance-Decay/arize）：如需源码级细节经 GitHub token 通道补拉——未排期
+
+## 十一、llm go 夜班视频循环指令（1022 01:09 发车，"让他循环改视频一个晚上"）
+- 需求：go 指令挂在 llm 后（llm go [N|all]）；验收后自动下一轮增强；夜班允许阻塞但不卡死
+- 落地（~/bin/llm go 分支，37 行 bash）：
+  - 战场 ~/lrn/out/ai_pipeline_video（remotion 4.0.536，r43 起步）；起始号=out/ 最新渲成产物号+1（src 残骸不算成功，同号覆盖重写）
+  - 每轮 = bonsai_agent -a 任务（六方向轮换：三场景叙事/动效密度/色彩换血/数据可视化/kinetic-typo/三幕叙事，防同质化）+ -A 验收（npx tsc --noEmit && npx remotion render → rc=0 才算过，内部回灌最多 3 程）
+  - 看门狗三层：单轮 timeout 3600s 硬顶 / 08:00 或 N 轮收工 / bonsai 掉线自动重拉（curl 18087/health）
+  - Root.tsx 只保留最近 3 个注册防膨胀；大 tsx 分块写（r43 烧穿 ctx 教训进任务模板）
+- 今天的东西全在链上：-A 验收回灌 / P19 连击闸+熔断（改码连败逼换路）/ file_write 自检 / microcompact / 停滞闸——单 agent 内闭环，不搞多 agent 并发（渲染抢 GPU 串行才稳）
+- 首战战况：轮 1 r44 三场景叙事版 17.5min rc=0 渲成 13.2MB ✓；轮 2 r45 动效密度版 60min 顶被看门狗杀（rc=124 FAIL）→ 轮 3 自愈接续同号 r45 色彩换血版——失败轮不断循环+同号重写+换方向三个设计点全验证
+- 小坑：agent 被 SIGTERM 杀时尾行无换行，go 收官行粘在 agent 输出后（grep ^===== 匹配不到，用 grep -a "轮.*rc="）——不影响产物判定（-s 判文件），不改
+- 战报：~/lrn/out/ai_pipeline_video/go_1022.log（发车 setsid nohup llm go all，值守独立终端低频轮询）
+
+## 十二、go 夜班循环收官战报（1022 06:05，用户回来自行收工）
+- 终局：7 轮收官 4 版渲成，out/ r44-r47 四个新版本（13.2/13.7/29.4/2.9MB），r48 中途杀（该方向首轮即超时）
+- 成轮：r44 三场景叙事 17.5min｜r45 色彩换血 23.6min｜r46 kinetic-typo 29min｜r47 三场景二进宫 31min
+- 败轮 3 个全被自愈消化：轮 2/轮 6 = 60min 看门狗顶杀（rc=124，重内容方向：动效密度/三幕叙事）；轮 4 = goal 预算耗尽短路（验收 rc=1 后第 3 程无预算）——预算闸+验收回灌+外层同号重写三层协同实证
+- 单轮节奏：成功轮 17.5-31min；失败轮顶满 60min 被杀
+- 复盘改进点（下轮 go 前）：① 重内容方向 60min 顶偏紧（两次顶杀实证），timeout 3600→4500 待定 ② 08:00 前最后一轮派发应估剩余时间，不足 60min 别起整轮（当前会硬杀浪费）③ 用户 llm stop 只停引擎不停 go 循环——go 保活会重拉 bonsai 与收工意图冲突，考虑 go 分支加 --no-revive 或 stop 联动
+- 用户接管：06:03 停引擎收工，agent 清残留（kill go 循环+轮 8），战报 go_1022.log 完整保留
+
+## 十三、go 白天整日班战报（1022 06:29-20:20，用户 pkill 收工）
+- 终局：21 轮派发 17 版渲成（r48-r64，成功率 81%），两晚累计 22 版 in out/
+- 节奏：首圈五连成 18-36min/轮；中盘八连成；r61 三进宫（14:22-17:40 泥潭 3.3h）；尾盘 r62 二进宫+r63/r64 连成
+- 体量：r50 47MB / r55 43MB 创新高（夜班最大 29MB）
+- 白天三改进全部实证生效：① 看门狗 4500 后零顶杀（r53 拖 73min 渲完，夜班 3600 必死）② 末轮估时闸待命（r64 完时剩 107min 本可再起一轮，用户提前收工）③ 截止参数化正常运转
+- 失败自愈：4 败轮（r51/r61×2/r62）全部同号重写+换方向救回，两晚累计 7 败 7 救零沉没
+- 清场备注：用户 pkill 未透 setsid 独立进程组（bash+timeout+agent 三层），agent 补刀 pkill -9 清净；pgrep 自匹配假象注意（pgrep -f 匹配含自身串的命令行，误报"残留"）
+- 战果文件：out/video_r43-r64.mp4 22 版 | 战报 go_1022.log 全程
+
+## 十四、组件保全闸落地（1022 晚，commit 0656be1）
+- 起因：用户看 r64"像 PPT 出字动画"——对比发现 ai_pipeline_video 正是 vs_bonsai（人机交互打磨线，20+ think_draft）r43 克隆起步，无人值守 20 轮后 1146→689 行、机器人传送带全家被砍
+- 冒烟实证触目：r43→r64 组件覆盖 **27/27→0**（BIOS 打字机/NeonPixelRobot/Conveyor 卡片/ProbDist 概率流全灭）——agent 砍料换交付的 token 经济学，验收只查"渲出来"查不出回归
+- 落地：~/lrn/ai/keep_abilities.py（抽旧文件大写组件名，新版覆盖<80% 拒收+缺失清单回灌；-A 验收链首环）+ llm go -a 提示词加"旧组件不得删"（事前提示+事后闸双保险）
+- 用户设计纠正：光打回不给清单=盲重写死循环——闸必须输出缺失组件名单走 -A 回灌（agent 缺啥抄啥，旧文件就在手边一轮修复）；通用性：打分是领域件（视频专属），回归闸是通用件（任何"基于 X 增强"可复用，换抽取正则即可）
+- 待验：今晚夜班实战看闸逼 agent 抄回 27 组件后的成品成色
+
+## 十五、AI 史线新项目发车（1022 20:51，用户新需求）
+- 用户拍板：全新动画介绍 AI 发展历史，60fps；go 循环通用化三件套落地：
+  ① GO_DIR/GO_FPS/GO_THEME 环境变量（go 分支脱离写死目录/fps/主题）
+  ② 冷启动支持：无渲成基线+有 GO_THEME → 从零造 r1（-a 带主题串+"具象场景实体禁 PPT 感"；保全闸无旧基线自动跳过，c831358）
+  ③ 估时闸跨午夜修复（20:50 发 0800 收工差 -770min 秒退 bug，负差 +1440）
+- 新项目 ~/lrn/out/ai_history_video：骨架复制 ai_pipeline_video（package.json/remotion.config/tsconfig/index.ts + cp -al node_modules 硬链接秒拷），Root.tsx 占位注册 r1@60fps，tsc PASS
+- 主题串：1950 图灵测试→1956 达特茅斯→1957 感知机→1966 ELIZA→80s 专家系统→1997 深蓝→2012 AlexNet→2016 AlphaGo→2017 Transformer→2020 GPT-3→2022 ChatGPT→2026 Agent 时代
+- 发车 20:51:38 轮 1/99 冷启动 r1，0800 收工；保全闸从轮 2 起接管（增强轮基于 r1 查组件覆盖）
+- commit：0656be1 保全闸主体 → c831358 冷启动容错
+
+## 十六、冷启动切 staged 三程并行（1022 晚，用户"4 并发不是更快吗"线）
+
+- 溯源纠偏：用户记忆"agent 内有 slot 并发"——查实正确（1021 staged 模式）：
+  bonsai_agent.py -S/--staged → run_goal_staged 三程（程1 plan 规格池 → 程2
+  _pool_take(plan,4) 每波 4 块并行子程（BONSAI_CHILD 隔离/flock 账本收口/
+  块墙钟 90min/机械勾选未过不勾下波重试/断点重续跳设计程）→ 程3 锚点拼接
+  终验）。4 slot×45k 独立 KV 引擎基准 1021 实证（并发聚合 55-65 tok/s vs 40）。
+  此前误判"只有观测面没派发面"——go 循环没用上≠agent 没有。
+- 落地：~/bin/llm go 冷启动分支 +STG="-S"+TMO=9000（staged 波次 90min×多波
+  >75min 外杀必断波）；TASK 提示词教拆块结构（契约层先定稿/每场景独立 tsx/
+  末块组装，块间零依赖）；轮尾回位 STG/TMO。调用块 $STG $TMO 参数化。
+  patch 两轮：第一版回位行插轮头把冷启动值当场清空（自查抓出），挪轮尾修。
+- 风险认知：os.replace 换新 inode，运行中 bash 循环持旧 fd 不受影响——运行中
+  可安全 patch（444 锁纪律同原理）。
+- 冒烟挂账：静态验证过（bash -n+分支展开核对）；真冒烟=下条新线冷启动看
+  [staged]/[staged2] 事件流。ai_history_video 已过冷启动期吃不到，受益者=未来新线。
+
+## 十七、staged2 块连败闸 + 断点停机（1022 2138）
+
+- 缺口：程2 while True 波次循环无块级重试上限——烂块（验收连挂）无限重试烧到外杀（9000s 墙钟）
+- 修复（commit 016f65d，+7-1）：
+  - A1 波次取块：_pool_take(plan,99) 全量取→过滤连败>=3 死块→截前 4（死块堵门时后续活块照进波）
+  - A2 验收记账：不过即 _blk_fail[item]+=1，>=3 打印标死；死块=未勾块，程3 提示已有"只补未完成块"语义，父程自然接管
+- 验证：patch 脚本 os.replace+chmod 444；ruff HEAD 77=77 净零新增；ast parse + 三锚点在位
+- 坑：tempfile dir=/tmp 跨设备 EXDEV，改 dir=目标目录
+- 断点停机（2138）：ai_history_video go 循环+r1 agent 树全停。r1 为早期干净断点（src/ 仅脚手架、out/ 空、/tmp 无 part 残骸、无 task_plan.md——旧发车早于 -S patch，bash 持旧 fd 跑的是单程模式）
+- 重发即续：GO_DIR=~/lrn/out/ai_history_video GO_FPS=60 GO_THEME='AI 发展历史时间线：...' setsid nohup ~/bin/llm go all 0800 & ——新版 llm 已带 -S 三程并行 + 块连败闸
+- 挂账：-S 切换与块连败闸均静态验证过，真冒烟（看 [staged]/[staged2] 事件流）待下次发车首验
+
+## 十八、跨项目记忆污染战役 + watch 两版修复（1022 深夜-1023 凌晨）
+
+### 发车即死（零观测教训）
+- >/dev/null 2>&1 发车零观测，启动即死无从查；复现发车（输出重定向
+  /tmp/go_launch_test.log+绝对路径）秒活——发车一律带输出文件
+- staged 三程首跑确认：程1 单会话产 plan → 程2 4-slot 并行块子程 → 程3 拼接；
+  每 slot 独立 45k ctx；断点重续检出 task[:60] in old and "- [" in old
+
+### 跑偏两次实证 → 机械闸三连（commit 7ca7a12）
+- 程1 跑偏（轮1）：mem_warm 多源检索无 cwd 过滤，老项目记忆（任务名
+  "Composition_r1.tsx" 撞车）注入 → agent 顺绝对路径摸进 ai_pipeline_video，
+  读无关 1921 行 + task_plan.md 写老项目，35min 白烧。抢救：sed 换项目名拷回
+- 块子程同病（轮2）：12 块产出全写老项目 src/（watch 尾窗抓到 contract.ts
+  老项目路径命令实锤）——mv 整组搬回新项目（相对 import 不变），kill 整轮
+  重派轮3
+- 排查坑：find -newermt "23:50" 纯时刻解析歧义误判无污染，完整日期
+  "2026-10-22 23:00" 才列全 12 文件
+- 机械闸三连（SYS 压不住两次实证即落闸）：
+  - _cwd_ok 谓词：cwd 为 out/ 项目时，提及**其他** out/ 项目的记忆片段弃
+  - mem_warm(q, cwd) 收口：hits 尾部 6 条统一过滤，4 调用点传 cwd
+  - plan 位置闸：程1 返回后 cwd 无 plan → glob ~/lrn/out/*/task_plan.md
+    最新同名机械拷回
+- 轮3 验证：块子程 cwd=~/lrn/out/ai_history_video ✓ 老项目零新污染 ✓
+  已有 12 产出被正确识别不重写 ✓
+
+### watch 两版修复（commit e3b3034，用户两轮反馈）
+- 反馈①"看不到在跑的那几个，一堆 pid 挂着历史经验的头衔"：
+  - 块子程 ask 以 [历史经验] 预热前缀开头，[:56] 截断全是预热文案——
+    [本块任务] 行后提取真任务；主会话剥预热前缀取任务句
+  - timeout 壳与 python 本体 pgrep 双捕——cmd[0].endswith("timeout") 跳过
+- 反馈②"几个子 agent 看的不对"：
+  - 块子程 stdout=PIPE（父程 _relay 转发）fd1 非文件 → watch 摸不到
+    （"TTY 交互无遥测"空条目）——扫 /tmp/staged2_blk*.log 活文件合成条目：
+    mtime 静默<300s=活块（120s 实测太紧，块 think 段 256s 静默误杀）；
+    task 从跳过进程的 ask 提取后经 blk_tasks{块号:任务行} 传递；
+    cwd 从块日志横幅 cwd= 提取（铁证，比父进程 cwd 准）
+  - go 多轮共用日志：stream_tail/parse 只取最后一道 "===== 轮" 标记后内容，
+    昨晚 FAIL 残影不再污染尾窗/阶段
+  - 池只挂进程条目（4 合成块条目不重复刷 14 行池各一遍）
+- 工具坑：同文件两处并行 Edit 竞态——后写覆盖先写丢改动，同文件多 Edit 必须串行
+- 遗留（挂账不动）：[staged] 事件 print 块缓冲不落盘（GREY 色码 grep 不到，
+  块日志/进程观察替代）；程1 无会话墙钟（外层 timeout 9000 兜底）
+
+## 第十八节 ai_history_video 冷启动战役闭环（1023 00:00-01:15）
+
+### 跑偏战役（轮1-2）与机械闸三连
+- 根因：mem_warm 多源检索无 cwd 过滤→ai_pipeline 老项目记忆注入（任务名 Composition_r1 撞车）→程1 plan 写老项目（35min 白烧）+轮2 12 块产出全写老项目 src/
+- 抢救：12 产出 mv 搬回新项目（相对 import 关系不变）；sed 全局路径名拷回 plan
+- 机械闸三连（commit 7ca7a12）：_cwd_ok 谓词（cwd 为 out/ 项目时提及其他 out/ 项目的记忆片段弃）+ mem_warm 收口过滤 + plan 位置兜底（程1 返回后 cwd 无 plan 机械拷回最新）
+- 轮3 验证：块子程命令 cwd 全归位新项目 ✓ 老项目零新污染 ✓
+
+### watch 两版修复（commit e3b3034）
+- 块标题：ask 含 [本块任务] 时提取真任务行（预热前缀污染 [:56] 截断）
+- timeout 双捕去重：cmd[0].endswith("timeout") 跳壳
+- 块子程 fd1=pipe 观测盲区：扫 /tmp/staged2_blk*.log 活文件合成条目
+
+### 验收投影闸（commit 10035fb，夜班自研自上）
+- 死锁根因：plan 每块验收=全量 npx tsc --noEmit，块间真依赖（场景 import 契约）→契约层没定稿全波 rc≠0→不勾→空转 20min（轮3 实证：4 块 think 烧干连环+截断反复零勾选）
+- 修法：波前拍 src 快照→块退出 diff 本波新增文件→全量 tsc 验收机械包装 `| grep -E 新增文件 > /dev/null; test $? -eq 1`（错不在本波产出=过；本块真烂=错在自己文件内照样败）
+- 冒烟 2/2：错在外 rc=0 过 / 错在己 rc=1 败；ruff 基线 10=10 净零
+
+### r1 成片（01:04）
+- 手工解死锁：23 个 tsc 错一把清（数字索引改点访问/7 文件补 AbsoluteFill import/契约补 subtext/gpt3 变量遮蔽）→机械勾 13 块→kill 轮3→轮4 断点重续直奔块14 组装
+- video_r1.mp4 12M/84.5s，勾选 14/14

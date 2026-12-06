@@ -1,0 +1,25 @@
+# bonsai_agent 2B-5：delegate 六步协议 + GoalStatus 播报 + staged worktree 搭车（2026-10-25）
+
+## 成果
+- commit b7e72ce（~/lrn/ai 仓），bonsai_agent.py 净 +319（2826→3145 行），444 patch 三脚本（/tmp/patch_delegate.py 26 项锚点全中 + patch_dlg2 + patch_dlg3）
+- 施工记录：~/lrn/out/harness_upgrade/PK_TABLE.md §九
+
+## 落地件
+1. delegate 双入口（<delegate> 文本标签 + TOOLS_SCHEMA 原生工具项）汇入 do_delegate 六步协议：
+   ①指代词自含回灌 ②flock 幂等台账 ~/.bonsai/delegate_ledger.json（key=md5(parent+task+发车秒)，撞账静默丢弃留 fuse_log）③isolation 枚举+unborn HEAD 探测降 shared 附 note ④Popen 复用 staged 子程模式发车（-A true 轻量验收绕 8.4 挂账）⑤立即回执父不阻塞 ⑥delegate_reap 每步扫子会话 jsonl 终态摘尾以 [delegate sid] 注入
+2. GoalStatus：state/goal 事件全生命周期（running→每程 verdict{score,complete,missing}→complete/capped/interrupted），missing 直接作下一轮任务令
+3. staged 程2 写文件块 worktree 档：_wt_add 发车隔离 + _wt_collect mtime 锚回传 + _wt_drop/prune，验收勾选零改动留主仓
+
+## 验收矩阵（全过）
+- 三连验：py_compile / keep_abilities 0/0 / --help
+- T1-T6 专项 15 项：发车<3s 不阻塞 / worktree 隔离+自动清 / 台账撞账静默丢弃+日志 / 非 git 降 shared / 指代词+枚举矫正回灌 / 终态 [delegate] 前缀注入含子报告原文
+- 真引擎 goal 全生命周期：running→verdict.missing"缺失产物：/tmp/dlg_missing_probe.txt"→下轮任务令含 missing→模型照令补齐→complete RC=0
+- SIGTERM interrupted 终态落 WAL 实证；wt_collect/drop 单元验
+
+## 施工中翻车与修正（2 起）
+1. patch P14d new 串漏 f-string 闭合 } → py_compile 当场拦 → git 恢复重打
+2. _dg_alive 用 os.kill(pid,0)：start_new_session 子进程退出未收尸成僵尸照样判活（S3/_my_bg_alive 同坑）→ 首跑 reap 失败 → 改 waitpid(WNOHANG) 判活兼收尸，恢复场景降 os.kill 二判
+
+## 挂账（PK_TABLE §9.5）
+- staged worktree 搭车未整程实测（组件全验，挂下一 go 轮次顺带观察）
+- delegate 台账无清理（量级无害）；paused/waiting_confirm 七态两员未落（无场景）

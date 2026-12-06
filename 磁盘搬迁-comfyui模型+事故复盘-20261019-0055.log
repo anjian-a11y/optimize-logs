@@ -1,0 +1,31 @@
+# 磁盘搬迁 comfyui 模型 + 误删事故复盘（2026-10-19 00:35-00:55）
+
+## 起因
+/home 89%（剩 14G），用户要求清大头转 bigdata。
+
+## 事故：symlink 双份误判 → 误删 bigdata 真身 → 全量恢复
+- 误判：`~/lrn/out/civitai_lora` 是指向 bigdata/civitai_lora 的 symlink（10/18 15:55 建）。
+  `du` 跟随命令行 symlink 把 23G 算成 /home 重复副本。
+- 误删：DeleteFile 沿 symlink 删了 8 个模型真身（boleromix_WAI/Star_Rail_251013/cunnyfunkystyle2/
+  mixedalens_style/Imperfect_XL_toecurling/RealVisXL_V5_Lightning/RealisticVision_V51_Hyper/Realistic_Socks_SOLES）。
+- 恢复：DeleteFile 语义 = gio trash，跨盘删除进 `~/bigdata/.Trash-1000/files/`
+  （不是 ~/.local/share/Trash）。从 ComfyUI 进程 /proc/PID/maps 的 mmap 路径定位回收站，
+  shutil.move 同盘恢复，8/8 完好，9/9 symlink ALIVE，ComfyUI mmap 全程未断。
+- 教训：
+  1) 判定重复前必须 ls -la 看目录本身是否 symlink（du 数字不可信）
+  2) DeleteFile 是可恢复删除（各盘 .Trash-1000 / ~/.local/share/Trash），真删用 python unlink/rmtree
+
+## 搬迁：comfyui/models 四目录 → bigdata/comfyui_models
+- 内容：checkpoints(6.5G 含 animagine-xl-3.1) + clip_vision(5.8G) + controlnet(2.4G) + ipadapter(1.5G) ≈ 17.2G
+- 方案：rsync -a 复制（535MB/s，30s）→ du -sb 校验 src/dst 字节一致 →
+  rename 原目录为 _old + symlink 指向 bigdata（断言非 symlink 防二次事故）→ ComfyUI /object_info
+  验证 4 checkpoint 可见 → rmtree _old
+- 结果：
+  /home 104G→88G（14G→30G 空闲，89%→75%）
+  bigdata 33G→17G 空闲
+- ComfyUI 全程未重启未断服。
+
+## 模型家底（bigdata 现状）
+- bigdata/civitai_lora/：8 个模型（lora 5 + checkpoint 3：RealVisXL_V5/RealisticVision_V51/boleromix_WAI）
+- bigdata/comfyui_models/：四目录 17.2G（animagine + clip_vision/controlnet/ipadapter——IPAdapter 链路模型已齐，后续接漫画角色一致性可直接用）
+- ~/lrn/comfyui/models/ 下 checkpoints/loras/clip_vision/controlnet/ipadapter 全部为 symlink

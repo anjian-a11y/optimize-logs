@@ -1,0 +1,74 @@
+# SWE-bench 全量死题复盘（2026-11-02 01:50，batch4 pass1 后）
+
+死亡名单 18 具（官方判败 12 + 白卷 6），死法四族，证据链全部闭合。
+11095/16801 曾白卷但 batch3c 重跑翻身，不列。
+
+## A 族：F2P 盲发/假绿（闸没拿考卷 + 管道假绿）——8 具，最大死族
+
+| 题号 | 判败轮 | 铁证 | 细节 |
+|---|---|---|---|
+| django-13449 | pass1 | gate.txt `[norun-after] rc=0 :: pytest tests/basic` | F2P test_lag_decimalfield 全程 0 人跑，4140B 盲发 |
+| sphinx-9281 | b4p1 | cmd.log grep test_util_inspect = 0 次 | F2P test_object_description_enum 无人见，最后跑的是 test_ext_autodoc.py（\| tail -20 假绿嫌疑） |
+| astropy-13236 | b4p1 | cmd.log 点名 F2P = 0 次 | F2P = test_mixin.py::test_ndarray_mixin + test_table.py::test_structured_masked_column；只跑 test_table.py 整文件（\| tail -40），test_mixin 文件没碰 |
+| astropy-14182 | b4p1 | F2P 跑过 1 次后改码不复跑 | F2P test_rst_with_header_rows 倒数第二条跑过，落最后一刀后 replay 的是 test_fixedwidth+test_write（\| tail -5）——改后 F2P 状态无人验证 |
+| matplotlib-24026 | pass1 | gate.txt `[replay] rc=0` + pred 含 to_rgba 无 import | NameError 自伤卷被假绿放行（\| tail -5 吃 rc） |
+| psf-requests-1724 | pass1 | 87/88 差一题 | test_mixed_case_scheme_acceptable 红；agent 末次 pytest 走 \| tail -30 假绿 |
+| pylint-7080 | batch2 | patch 落盘没修中 | 1031 定性"修不中"——本质也是 F2P 状态无闸验证 |
+| xarray-6938 | pass1 | gate.txt norun→回灌跑存量绿测试 rc=0→PASS 收卷 | **全程 0 落刀**：回灌只逼"跑测试"不逼"改代码"，闸绿≠有卷，pred 空白卷记败 |
+
+**族共性**：闸的视野 = agent 跑过的命令（重演）+ 文件名镜像，从不含 F2P 考卷；agent 命令自带 | tail 时 rc 全假绿。
+**新闸覆盖**：目标闸（F2P 机械代跑）+ pipefail 全灭本族——盲发/假绿/没修中/6938 型白卷（没改代码 F2P 必红）当场现形，带错回灌一轮。
+
+## B 族：P2P 存量回归——2 具
+
+| 题号 | 判败轮 | 铁证 |
+|---|---|---|
+| django-11490 | batch2 | F2P 全过，败在 test_combining_multiple ERROR（守卫删宽 vs gold 加 clone）→ 回归闸诞生题 |
+| psf-requests-1921 | batch3c | F2P 6/6 全过，P2P 105/107，红2 = test_mixed_case_scheme_acceptable + test_pyopenssl_redirect |
+
+**族共性**：目标测试修好了，存量测试被 patch 碰坏；agent 从没跑过那两个 P2P，重演/镜像闸视野外。
+**新闸覆盖**：部分——pipefail 后重演闸能抓 agent 跑过的真红；**P2P 全量代跑仍是缺口**（挂账：目标闸 v2 = F2P + P2P 全量机械代跑，requests 107 项/astropy 732 项皆分钟级，跑得起）。
+**系统性弱点实证**：1921 与 1724 共享 test_mixed_case_scheme_acceptable 红——requests scheme 处理是 bonsai 弱点区，temp 1.0 A/B 用 1921 当靶正确。
+
+## C 族：修不中/ambiguous（模型能力）——3 具
+
+| 题号 | 判败轮 | 铁证 |
+|---|---|---|
+| xarray-3677 | batch2 | 修了没全过（ambiguous） |
+| pylint-4661 | batch3c | F2P 0/1 全红 |
+| pytest-10356 | batch3c | F2P 0/1 全红，P2P 79/79 全绿 |
+
+**挂账**：4661/10356 补验（换干净环境重评），翻绿可 +2 缓冲。
+**新闸增益**：目标闸让此类死前多一轮带错回灌（F2P 红点名回灌），能救回边缘案例，救不回真不会。
+
+## D 族：白卷探索烧尽（真不会）——5 具
+
+| 题号 | 判败轮 | 死法 |
+|---|---|---|
+| matplotlib-13989 | batch2 | 43 步上限烧尽在顺序翻读 _axes.py（完成闸 24 次否决）→ SYS 纪律行诞生 |
+| django-14792 | batch3 | 判官 12 否决三振停机；绕圈找评测时才注入的 Etc/GMT 用例 |
+| django-14725 | batch3b | 三度白卷：零产出闸点名 + 判官否决双闸均无效 |
+| matplotlib-26208 | batch4 | 90min 烧尽（serial+叙述轮放行也救不回的探索型） |
+| mwaskom__seaborn-3187 | batch3/batch4 | 白×2 |
+
+**族定性**：机械闸（三振/零产出点名）已试全，无效 = 真不会。诚实白卷优于乱改污染回归，记 fail 不再重跑（14725 结论沿用）。
+
+## 死法分布与账目
+
+- A 族 8 + B 族 2 + C 族 3 + D 族 5 = 18 死
+- 累计判定 24 + 12（pass1）= 36 题 21 过 = 58.3%（rolling）
+- **A 族占官方判败的 8/12 = 67%**——两个 harness 结构洞（无考卷/管道假绿）是最大失分源，全部已在 e3fd023 落闸（1102 起生效，剩 12 题首吃）
+
+## 遗留挂账（按性价比排序）
+
+1. **目标闸 v2：P2P 全量代跑**——B 族 1921/11490 唯一解，成本分钟级
+2. ambiguous 2 题补验（pylint-4661/pytest-10356）——翻绿 +2
+3. temp 1.0 A/B（1921 真败题 + 2 已过题）——scheme 弱点区靶向
+4. requests scheme 弱点专项：1921/1724 同测试两死，可喂 few-shot 考例
+
+## 现场保全
+
+- /tmp/autopsy/swe_bonsai/：b4p1 三败现场（gate/cmd/pred）
+- /tmp/b4r24026/swe_bonsai/：24026/13449 现场
+- 判分档案：~/lrn/ai/run/batch4_salvage_1101/ex/swe_bonsai/logs/run_evaluation/bonsai-batch3c/
+- 新批 1266089（新闸代码，12 题）01:36 发车，首题 pylint-6386

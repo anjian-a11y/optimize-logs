@@ -1,0 +1,59 @@
+# Trail UI v2 统一时间轴折叠条 改造战报
+时间：2026-10-28 20:40 - 21:05
+commit：261c482（trail: UI v2 统一时间轴折叠条——三页签废，判官/思考/正文/终端混排单栏）
+
+## 需求（用户原话）
+"应该是判官，思考，正文，终端在结束后会缩短成'终端>'这样的，然后点击箭头展开看具体内容这样的把？你来改？"
+
+## 改造内容（trail.py 4 patch 阶段 + README/smoke 同步）
+
+### phase1 布局改造
+- 删 ttk.Notebook 三页签（思考/终端/判官页），建统一 self.t_log 单 Text
+- t_think/t_term/t_judge 兼容指向 t_log（旧引用零死）
+- 删旧 _toggle_fold/_flip 死代码
+- 头条/箭头 tag 绑定：fold_h/tl_head/th_head/jd_head 双击翻折 + foldbtn 单击
+
+### phase2 事件路由
+- _route 增 reply 分支；新增 _on_reply（正文流式+turn_end 折叠）
+- _on_think：seq=0 或无 cur_turn 开新头条「▸ 思考 turn N · HH:MM:SS · 流式中…」，
+  delta 流式插 body_th{N}；turn_end 打 elide=True 折叠 + 计入 think_chars_done
+- _tl_block 头改「▸ 终端 [时间] $ cmd (rc=N)」，体 tag body_tl{n}
+- _jd_entry 折叠条落地即收（有 reason 折 body_jd{n}，无 reason 纯头条）
+- Session 增字段 think_folded={} / reply_open_turn=None
+
+### phase3 修复
+- _mk_text/_wrap 父容器 self.nb→self（nb 已删残留三处）
+- _toggle_fold2 正式版：翻 body_* elide + 头条 ▸/▾ 字符同步
+- smoke 断言适配（nb.select 移除，截图名 03_timeline_tools/04_final_collapsed）
+- _remount_tail 重写（assistant 事件渲染「▸ 正文」头条）
+
+### phase4 收尾
+- _tl_block 头文本终版；确认无 foldsrc/nb/旧 fold 残留
+
+### 配套
+- README.md：界面描述（三页签→统一时间轴）、截图引用 3 处、回归表 smoke 行
+- docs/ 截图换血：新 5 张（01_startup/02_streaming_think/03_timeline_tools/04_final_collapsed/06_smoke_end），删旧 03_terminal/04_judge/05_final_think
+- smoke_trail.sh 注释/echo「三页」→「时间轴」
+
+## 验证
+
+| 项 | 结果 |
+|---|---|
+| py_compile | 每 patch 阶段过 |
+| smoke（全链 Xvfb+真任务） | rc=0：{"ok": true, "think_turns": 3, "chars": 3730, "tools": 2, "judge": 1, "ctx_n": 3, "consistency": true} |
+| ctx 状态行 | "[ctx] 7.0k/37k(19%) · cache 99%（会话 92%） · SYS 5134(72%) 工具 188(2%) 压缩 0(0%) think 0(0%) 正文 1728(24%) · 轮 3" |
+| pytest | 34 用例全绿 3.13s |
+| bash -n smoke_trail.sh | 过 |
+
+注：smoke 中 judge 条目为一次 veto（a.txt mtime 早于 goal_started_ts 判旧物）——
+判官严格但 smoke 断言只查条目存在，符合预期。
+
+## 交互说明（用户使用）
+- 流式期间：思考/正文原样滚动上屏（不折叠，实时可见）
+- 块结束：自动折叠成「▸ 思考 turn N · 时间」/「▸ 正文 turn N · 时间」/「▸ 终端 [时间] $ cmd (rc=N)」/「▸ 判官 [时间] ✔放行|✘否决|⚠不可完成」
+- 展开：点头条箭头字符或双击头条整行，▸↔▾ 同步翻转
+- 判官折叠条默认折叠 reason；正文折叠头条（回答终稿收起，点开看全文）
+
+## 挂账（无新增；旧账不变）
+- 时间轴无搜索/无跳转（turn 多时靠滚动）——后续如需再加
+- 折叠头条不含字数统计（「流式中…」结束后未替换为「N 字」）——小瑕疵可用，暂不动

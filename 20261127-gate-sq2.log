@@ -1,0 +1,3 @@
+run0 cache=False p=37421 pp=490 tg=27.1 acc=0.08898 len=2.31 wall=80s | 经过多轮深入排查与优化，Strata 引擎在 gfx1100
+run1 cache=False p=37421 pp=486 tg=25.9 acc=0.11111 len=3.50 wall=80s | 经过多轮深入排查与优化，Strata 引擎在 gfx1100
+run2 cache=True p=37421 pp=19 tg=29.5 acc=0.15455 len=3.12 wall=3s | 经过多轮深入排查与优化，Strata 引擎在 gfx1100

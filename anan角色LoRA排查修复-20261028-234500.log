@@ -1,0 +1,36 @@
+# 战报：anan 角色 LoRA 出图角色不对——排查与修复（2026-10-28，commit 801ec1a）
+
+## 现象
+
+GUI 勾 anan（natsume_anan.safetensors）生图，角色不对。用户怀疑"anan 和底层不支持"。
+
+## 排查（safetensors 头元数据实证）
+
+| | Star_Rail LoRA（角色对） | natsume_anan（角色不对） |
+|---|---|---|
+| 训练基模 | sdxl_base_v1-0 | sdxl_base_v1-0（相同→架构兼容，排除"底层不支持"） |
+| 训练图 | 18793 张 | 210 张（角色本体仅 15 张） |
+| tag 规模 | 8012 tag / 28.7 万重复 | 34 tag / 160 重复 |
+| 触发词 | 泛词集 | `natsume anan`（15 次） |
+
+结论两条根因：
+1. **触发词缺失（主因）**：GUI 勾选只挂权重不插触发词，prompt 正文无 `natsume anan` → LoRA 挂了不激活
+2. **体量差 90 倍（次因）**：15 图小集弱 delta 挂 anime 系底模（boleromix_WAI）被底模语义稀释；星铁大集扛得住，anan 拽不动
+
+## 对照实验（同 seed 42 / 同 prompt / 只挂 anan 0.9）
+
+- A boleromix_WAI：~/draws/1028-234002_natsume_anan/gen_00520_.png（24s）
+- B animagine-xl-3.1：~/draws/1028-234026_natsume_anan/gen_00521_.png（30s）
+- 判定留给用户看图（口径：双像=触发词问题已解；只 B 像=底模稀释换 ckpt；双不像=两底模都立不住）
+
+## 修复（commit 801ec1a）
+
+pxv_gui.py 加 `LORA_TRIGGER = {"anan": "natsume anan"}` + `on_lora_toggle`：勾选自动往 prompt 首插触发词、取消自动移除（只动自己插的词条，不碰用户手写）。风格卡（star/mixedalens/cunny）无考证触发词不进表（YAGNI）。
+
+验证：Xvfb 三断言全过（勾→首插 / 取消→还原 / 重复勾不双插）。
+
+## 增量认知
+
+- **LoRA 挂载 ≠ 激活**：权重挂上只是把 delta 带进网络，激活语义靠触发词；小集角色 LoRA 尤甚
+- safetensors 头 `ss_*` 训练元数据（ss_base_model_version/ss_tag_frequency/ss_num_train_images）是排查 LoRA 有效性的一手证据，不用猜
+- 元数据读取法：前 8 字节小端长度 + JSON header → `__metadata__`

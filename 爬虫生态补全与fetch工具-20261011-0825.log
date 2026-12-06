@@ -1,0 +1,31 @@
+# 爬虫生态补全 + agent fetch 工具
+时间：2026-10-11 08:2x
+commit：409ff58（~/lrn/ai）
+
+## 背景盘点（修正认知）
+code_src 爬虫基础盘本已齐全（675 仓中已有：scrapy/playwright/selenium/crawl4ai/
+mitmproxy/httpx/aiohttp/curl_cffi/undetected-chromedriver），真缺口是反反爬三件套。
+
+## 落地清单
+1. **拉库**（--depth 1 走 0dcloud）：
+   - VeNoMouS/cloudscraper（149KB）—— Cloudflare/Turnstile challenge 解算
+   - jhao104/proxy_pool（80KB）—— 代理池（抓取/校验/存储/调度 API）
+   - curl_cffi 仓已在（此前 grep 词漏匹配）
+2. **pip 装真可用**（--user --break-system-packages 走代理）：
+   curl_cffi 0.16.3 / cloudscraper / html2text
+3. **rag_code 入库**：build-fts 增量自动拾取（repos done 集合机制），
+   cloudscraper 121 chunks/218 syms、proxy_pool 67 chunks/323 syms，总 677 仓
+   检索验证："cloudflare challenge 绕过" → cloudscraper/__init__.py Turnstile 处理 top1
+   （emb 语义层未补：18091 qwen3-emb 服务未开，FTS+ctags 层已可用，后补不阻塞）
+4. **fetch.py 工具**（~/lrn/ai/fetch.py，~70 行）：
+   URL → curl_cffi chrome TLS 指纹（过 JA3 封锁）→ 0dcloud 代理 → html2text 转 md →
+   截 8000 字；--cf 换 cloudscraper、--raw 原文、非 HTML content-type 自动 raw、
+   --noproxy 直连。httpbin.org 双路实测 200（Moby-Dick 页 md 干净、JSON raw 正常）
+5. **SYS 教学行**（bonsai_agent.py L43-45，555 锁 patch 纪律 + py_compile + commit）：
+   "抓网页正文/查在线文档（轻量首选，起浏览器之前先试它）"
+6. **code_index.txt 重建**：SYS 提到的全仓地图文件此前已丢失，重新生成（678 行，
+   含自身一行，无伤）
+
+## 遗留
+- emb 语义层补嵌两新仓 md（等 18091 服务开时跑 build-emb，断点续跑机制现成）
+- FTS optimize 全库 300s（每次增量都会跑一次全库 optimize，可接受）

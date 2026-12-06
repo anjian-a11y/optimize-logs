@@ -1,0 +1,80 @@
+# 夜间压力实测集复盘报告
+时间：2026-10-11（链完工于 01:33，复盘检查至 01:4x）
+代码基线：bonsai_agent.py HEAD 5e5d294（前序 ebc6e5d compact机械化 / 4530740 三刀）
+战报原始：~/Desktop/logs/夜间压力实测-20261011-0133.log
+
+## 一、链总览（四任务全 rc=0，总耗时 57min）
+
+| 任务 | 场景 | 耗时 | 结果 |
+|---|---|---|---|
+| T1 ts binder 子系统分析 | 压机械 compact | 17.6min | 产出 406 行 / 29881B |
+| T2 并发滑动窗口限速器 | 压 think 烧干→草稿回贴 | 19.6min | 6 测试 OK（含 10 线程压测） |
+| T3 修预埋 3 bug | 压 -A 验收回灌 | 1.5min | 6 测试 OK，三 bug 根因修 |
+| T4 csvkit_mini 多文件 | 压架构一致性 | 18.6min | 21 测试 OK |
+
+复跑验证（复盘时独立重跑）：ratelimit 6 OK / bughunt 6 OK / csvkit_mini 21 OK，全绿。
+
+## 二、五个强化项首秀验证（fuse_log 39 → 46，新增 7 条）
+
+1. **compact_mech ×2**（T1，如预期在长输出场景触发）
+   - 00:37:58 hist=37 cut_out=10；00:46:10 hist=63 cut_out=13 cut_as=1
+   - 大头确在 user 回显（单条可 12k），截断后 T1 未撞 45k ctx 顶
+   - 零 LLM 调用、确定性、无 run7 式空烧——ebc6e5d 的立项目标全兑现
+2. **empty_turn 草稿回贴 ×1**（T2 01:05:38 首秀）
+   - think_tail 实录：模型卡在 MDEOF heredoc 闭合问题的循环推演（bash EOF 警告复读）
+   - 保险丝抓住后回灌"直接输出"，后续轮恢复，T2 最终完工——5e5d294 的回贴链闭合
+3. **danger_gate 覆盖拦截 ×1**（T2 01:11:52）
+   - `cat > DESIGN.md` 覆盖已有文件被拦 allowed=false
+   - 恢复路径（nt_t2.log L3818-3839）：模型自行分析"现有 26 行含 §1/§2，缺 §3/§4/§5"→
+     改 `>>` 追加 + 先读文件确认边界防重复——教科书级恢复，闸拦破坏性操作+不挡目标的理想形态
+   - 值注意：它此前 python3 写文件也因内容含代码围栏被截断过，自主换 cat heredoc 又被闸拦，
+     连续两次工具策略迭代后第三路走通——工具策略自主迭代能力实证
+4. **goal_accept 审计 ×3**（T2/T3/T4 各一条，prog=1 rc=0）
+   - -A 验收闭环落地：命令、rc、进度全落 fuse_log 可审计
+5. **占位符闸 / rag_hint：零触发**
+   - 四任务无一处 /path/to/ 字面泄漏、rag 命中正常——正常路径零触发符合闸的设计预期
+
+## 三、产出物质量抽查
+
+### T3 bughunt：10/10（三 bug 全根因修）
+- window off-by-one：`rows[start:end + 1]` 双端含，直改根因
+- filter_rows 可变默认参数：`out=None` + 惰性初始化，跨调用污染根除
+- sum_column 吞异常：删 try/except 裸 `float()`，非数字自然抛 ValueError
+- 无一处绕测试的 patch 式修法
+
+### T2 ratelimit：9.5/10
+- sliding.py 131 行：单 threading.Lock 全覆盖共享态、time.monotonic 抗时钟跳变、
+  check-then-act 原子性、docstring 明确"不依赖 GIL 原子性"的并发模型陈述——旗舰级
+- test_sliding.py 132 行 6 测：10 线程×200 压测（不变量密集采样）+ 10 线程×500 快照一致性
+- DESIGN.md 4104B：算法选型（sliding window log）+ 锁纪律文档，被闸拦后经 >> 追加补全，内容完整
+- 扣 0.5：无（硬要挑：窗口语义 (now-W, now] 的边界在测试中未显式构造对拍）
+
+### T4 csvkit_mini：9/10
+- core.py 184 + cli.py 96 + test_core.py 172（21 测）+ README
+- 标准库 csv 模块（引号/嵌入逗号/换行全尊重）、类型注解、__all__、
+  短行越界防护（len(row) > idx）、非数字排序键 (1, 0.0) 降级不污染序、stats 空值语义明确
+- 多文件架构一致（core 无 IO 依赖 / cli 纯编排），扣 1：cli 与 core 的职责切分中 cli 仍偏薄
+
+### T1 ts_binder_analysis.md：8.5/10
+- 亮点一：任务给的路径 `src/compiler/binder` 不存在，agent 自纠为
+  `tsc/internal/binder/` 并在文首声明坐标口径——路径真实性自检
+- 亮点二：函数级行号抽查 4/4 精确（declareSymbol binder.go:147、declareSymbolEx :151、
+  checkContextualIdentifier :1308、addDiagnostic :2743；文件行数 binder.go 2801 亦精确）
+- 瑕疵：文件行数列 4 中仅 1 对——nameresolver 511 vs 实 508、referenceresolver 243 vs 实 262、
+  **binder_test 203 vs 实 46**（差 4 倍，纯记忆漂移/估算，非实测）
+- 结构完整（规模摸底/职责/依赖方向/CFG 数据结构），406 行信息密度高
+
+## 四、新缺陷裁决（r4）：本轮不落刀
+
+1. T1 文件行数漂移：单次出现、主体引用（函数行号/路径/结构描述）全实、
+   行列数字非关键决策依据。SYS 加"行数须 wc 实测"提示 = SYS 压不住老路（L243 教训），
+   收益不实证 → 不修。若后续复现成模式，再考虑产物侧后验审计（非提示词路线）
+2. danger_gate 拦自产文件覆盖：恢复成本一轮、防误删收益大，保守正确 → 不动
+3. 其余零新缺陷。harness 侧本轮零改动，HEAD 停留 5e5d294
+
+## 五、结论
+
+- 五个强化项（4530740 三刀 / ebc6e5d compact / 5e5d294 草稿回贴）实战首秀全部按设计生效，
+  无一误伤（误拦正常操作/误贴垃圾草稿/误截关键内容均未出现）
+- 27B PTQ 在"单文件脚本+多文件小库+验收兜底"段位继续坐实：T2/T4 质量对标旗舰下沿无压力
+- 唯一系统性短板仍是 T1 类长文档的**统计数字记忆漂移**（非结构非引用），已记录待观察

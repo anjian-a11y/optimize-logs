@@ -1,0 +1,52 @@
+# 手机接 agent 干活（agent_server 18090）— 2026-10-11 23:45
+
+## 需求
+用户：能不能让手机 Chatbox 这个 AI 直接接上 agent（干活能力）。
+
+## 方案：不重写，import bonsai_agent 当库包 OpenAI 壳
+agent_server.py（~110 行）：FastAPI 收 OpenAI chat 协议 → 内部跑 ba.agent_loop 全套
+（SYS 工具教学/bash 块执行回灌/file 直写通道/danger 无人值守机械闸/复读保险丝/跨轮重复确认闸）
+→ 终答以 OpenAI 格式回 Chatbox。
+
+关键复用点（全是 bonsai_agent.py 1075 行里的现成资产）：
+- ba.SYS：全套工具教学（file 直写/rag_code/hindsight recall/wakaru...）
+- ba.agent_loop(hist, cwd, tmo)：吃标准 messages，终答入史 return（L770）
+- danger_check：server 进程 stdin 非 tty → 自动走无人值守机械决策分支（rm 只放草稿区、覆盖只放自建文件）——零改动获得安全闸
+- llm()：18087 硬指 + 传输断自愈引擎
+
+## server 壳的设计
+- 会话续接：key = sha1(messages[:-1])——Chatbox 每轮带全量历史，前缀稳定即同会话；
+  sessions[key] 内存存 ba hist（含执行结果回灌细节，Chatbox 只见终答）
+- stream=true：干活期间每 20s 发 ": ping" SSE 注释心跳（防手机首字节超时断连），终答 48 字/chunk 假流
+- 非流式：fut.result(3600) 直回
+- 进度可观测：journalctl --user -u agent-server -f 看 agent_loop 全程回显
+- 单 agent 并发池 2（bonsai 单 slot 本来串行）
+
+## systemd（enable --now，Restart=always）
+- agent-server.service：uvicorn 127.0.0.1:18090 --app-dir ~/lrn/ai（hindsight_venv）
+- agent-lan.service：socat 192.168.x.x:18090
+- agent-tail.service：socat 100.x.x.x:18090
+- 18090 原临时 apk 下载口退役让位
+
+## 验证（全 PASS）
+1. 第一轮（stream）："查本机 AI 服务"→ 真执行 cat env_facts.md / ss -tlnp / ps aux 两步 →
+   终答 7 项服务端口全对（18087/18088/18091/8888/18089/18090/12393/12395），SSE 心跳 6 发正常
+2. 第二轮（非流式，带 [u1,a1,u2] 前续）："你刚说的第5项干嘛的"→ 正确定位 agent 服务（18090）
+   并给出准确描述——会话续接路径验证通过
+
+## 手机端最终三档配置（Chatbox）
+| 档 | Host | 用途 |
+|---|---|---|
+| 聊天+记忆+性格 | http://192.168.x.x:18089/v1 | mem_proxy：persona+recall 注入 |
+| 干活 agent | http://192.168.x.x:18090/v1 | 真执行 bash，跨轮续会话 |
+| 裸聊备胎 | http://192.168.x.x:18087/v1 | 直连 bonsai |
+（外网全换 100.x.x.x 前缀；路径 /chat/completions；key 随便填）
+
+## 注意
+- agent 档无人值守：danger 机械闸生效（rm -r 只放草稿区 /tmp、~/lrn/out；覆盖只放本会话自建文件）；
+  高危命令会被拒并换路，跟 TTY 无人值守模式同款闸
+- agent_server 会话在内存，服务重启丢执行上下文（Chatbox 历史还在，会自动开新 ba 会话续聊）
+- bonsai 单 slot：手机 agent 干活时电脑侧 agent/聊天会排队（正常）
+
+## git
+~/lrn/ai 8c9f2a6 agent_server 新增（本次）

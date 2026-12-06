@@ -1,0 +1,30 @@
+# 1012 晚扩容+侦察+GPU 模式战报
+
+## 一、bonsai GitHub 侦察（agent 自主联网任务）
+- 任务：找有利于现有 agent 栈（bonsai_agent/hindsight/rag_code/rag_vec/手机网关）的新项目，ghapi 实测 star+最近提交，只读不 clone
+- 交付：~/lrn/out/agent_scout_1012/findings.md（13 候选，ghapi 真实数据）
+- 用时 ~38min/40 轮工具循环；慢点剖析：生成占 90%+（32 轮 × 长ctx prefill，56→38 tok/s 递减）；findings 落盘走弯路（python 生成器灌表格，file 直写通道没吃透——方法论纠结类，SYS 压不住，攒机械闸实证）
+- 亮点发现：HKUDS/nanobot ★48968、engram ★7147（Go 记忆二进制）、0xSteph/pentest-ai-agents（Claude Code 攻击子 agent 编队）、semble_rs（Rust 混合代码检索，正对 rag_code 槽）
+
+## 二、code_src/rag_src 扩容 24 仓（自选 ∪ 侦察合并）
+- code_src +23：codex/goose/OpenHands/graphiti/mem0/R2R/python-sdk/mcp-chrome/mobile-mcp/MCP-Universe/LightRAG/graphrag/semble_rs/magnitude/Memori/ClawMem/Pentest-Swarm-AI/pentestagent/shimmy/nanobot/pentest-ai-agents/redamon/engram（全 OK 零 FAIL，depth1 走 0dcloud）
+- rag_src +1：wgpsec/AboutSecurity（渗透知识库 1350 md）
+- code.db：repos 709→713？实际 690+23=713（AboutSecurity 在 rag_src 不进 code.db）；chunks 1,838,822；emb2 满编 363960（+9299 文件头，GPU 档 ~24 heads/s）
+- rag_vec：npz 1407MB / 120718 片（+7668 新算，aboutsec 6374 片在库）
+- 入库 patch（444 纪律，os.replace）：rag_vec.py _collect 补 aboutsec 段（跳 .git/assets）
+
+## 三、GPU 模式立规并实战（2026-10-12 用户定，已写进 project_rules.md）
+- 链路：llm stop bonsai → qemb 自动上 GPU（emb2 用）/ llm bge gpu（rag_vec 用，bge 独立命令）→ build → llm start bonsai 拉回
+- 战果：emb2 7.7k 头几分钟满编；rag_vec 7668 新片 191s 烧完（CPU 档 19 分钟 0 片对比）
+- 坑①实证：llm start bonsai 联动 bge 保活重启 → 挂死正在跑的无超时 rag_vec 连接（CPU 5s/19min 纯等）；对策：嵌入收尾再拉 bonsai / 重跑带 timeout 1800
+- 坑②：llm stop bonsai 只自动提 qemb 不提 bge，bge 要显式 `llm bge gpu`
+
+## 四、规则更新（project_rules.md）
+- 新增「主攻方向」节：通用 agent + 逆向为当前目标，打靶转维护态
+- 新增「向量入库 GPU 模式」条目（含两坑）
+- 战场锁/资产节标注打靶遗产；修 rag_vec.py 过期坐标（ai_rag_tool/）
+- commit：fc76345（ecosystem_health 收编 + env_facts 漂移标注，本战报前段工作）
+
+## 五、终验
+- rag_vec：120718 片，aboutsec 6374；探针「内网横向渗透」→tgsec 0.785、「反序列化」→TCTF java 动态 0.713，全命中
+- bonsai 已回 18087 健康；emb2/npz 双库满编落袋

@@ -1,0 +1,21 @@
+# 3C-R7 主流仓五连快扫 —— 完成日志（2026-10-25，flash 档）
+
+产物：~/lrn/out/harness_upgrade/digest_topics.md「3C-R7」节（L763-824，shell append 追加）
+
+## 扫描仓与判定（5 仓全走完，证据 file:line 全在 digest 节内）
+- aider 77M → **Y（中高）**：search_replace.py:565 柔性策略链 / base_coder.py:1599 lint 反射环 / repomap.py:525 PageRank
+- pydantic-ai 291M → N（观察）：function_schema 依赖 pydantic 内部 API（_function_schema.py:1-3 自认 brittle），与单文件 stdlib 纪律冲突
+- litellm 216M → N（观察）：router.py 14888 行巨物不可移植；对比段单列（网关形态 vs env 直读，只抄 :7455-7530 异常分流）
+- strands 60M → N（观察）：async 全链事件流与单文件同步循环不兼容；_recover 件 74 行小
+- Raven 246M → **Y（中）**：dag_runner.py ready-set 调度+adjudication 裁决 / CONTEXT-MAP.md:5-9 纯 RPC 协议 UI 聚合
+
+## 候选池 R7 增量（4 条，高优 2）
+1. edit 通道柔性匹配策略链（aider search_replace.py:565-617）+60 行——触发：edit 失配回灌 ≥2 次
+2. 写盘后即时 lint 反射（aider base_coder.py:1599-1605）+25 行——触发：块过拼装后 tsc 炸 ≥1 次
+3. DAG ready-set 委派+裁决改道（Raven dag_runner.py+dag_adjudication）+120 行——触发：波次写死/单块死全波重发 ≥2 次
+4. 按异常类型分流降级（litellm router.py:7455-7530）+40 行——触发：#13 谓词表落地后 ctx 溢出与 5xx 分处置 ≥2 次
+
+## 过程注记
+- bonsai 引用行号修正：goal 所记 :52-53/:478 实为 :53-54/:480（digest 内已注明按实测引用）
+- R2/R3 教训沿用：digest_topics.md 用 cat >> heredoc 追加，未撞 RMW 竞态
+- 五仓均在 ~/bigdata2/code_src/ 验证存在，行数表与函数清单经 wc/grep 实测

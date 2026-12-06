@@ -1,0 +1,115 @@
+# bonsai harness 夜班增强（llm watch + 四批吸收落地）+ r43b 断点实录
+
+时间：2026-10-21 00:50 ~ 01:35（夜班模式，用户令：阻塞允许、对比 harness 能加都加不问）
+仓库：~/lrn/ai（git），主件 bonsai_agent.py 444 锁全程 patch 脚本 os.replace 纪律
+
+## 一、llm watch 运行面板（用户新功能请求，cabfb46）
+
+零侵入设计：不改 agent 一行，discover()（pgrep + /proc/PID/{cmdline,cwd,fd/1}）→
+parse()（尾部 300k 日志解析：[ctx Xk/37k 压缩线] 实时水位 / [staged2] 取块切割块区段
+归属 ctx 峰值 / 块验收 rc / think 烧干 / compact / 400 / goal 事件）→ pool_status()
+（task_plan.md 池勾选）→ ANSI 面板。挂载 ~/bin/llm watch（-n 秒调频 --once 单帧）。
+颜色分级：>85% 红 / >60% 黄 / 其余绿。阶段识别精确化：程1 设计→程N 完成→staged2 块实现。
+r43b 实战首秀即立功：33.6k 红区预警 → compact 14.1k 全程可见。
+
+## 二、r43b 断点实录（PID 408215，vs_bonsai）
+
+- 程1 险情链：think 烧干 4 组（8 轮，harness 闸自动处置）→ ctx 33.6k(91%) → 压缩线触发
+  33.6k→14.1k 脱险 → plan 落盘（4135B，7 块设计：骨架/三场景/主组件/组装/注册）
+- plan 落盘三坑：
+  1. agent 绕 bash heredoc 写 plan，内容含 PYEOF 自爆引号地狱（前面自己都想到 file 通道）
+  2. 字段名写 `新文件：` 而验收闸 grep 死串 `新文件绝对路径` → rc=1 → agent 自查烧轮
+     （怀疑到规格池命令上，方向错）。修：闸放宽 grep '新文件'（f9a7a5a）+ 现场 sed 救援
+     plan 6 处字段名 → 下次验收即过
+  3. 拆块质量：粒度行（≤500 行）生效，块1 不再独吞 90%
+- staged2 进行中：池 1/6（块1 骨架+场景1 已勾），块2 场景2 ctx 21k 健康
+- 挂账观察：agent 程1 违规先写 /tmp/r43_part00.ts（阶段1 只许写 plan）——自判"小失误"继续
+
+## 三、harness 对比研究（subagent 深读 4 仓：codex/goose/gemini-cli/aider）
+
+已对齐不重建：cap() 中段截断≈codex middle truncation；fuse_log≈hook 审计；
+harvest_skill≈headroom learn；rag_on_error 四仓无等价物（自有创新）；staged+_plan_slice
+比 goose todo 全量注入更精细。
+
+### 落地四批（全部 py_compile + 冒烟 + commit）
+
+1. **ddd7c7a compact 原文归档 + pre-flight 预检**
+   - .full sidecar：compact 入口全量原文落盘（坐实 save_sess 落压缩态丢原文——重续仍读
+     压缩态防撞顶，.full=回取逃生舱）
+   - llm 入口粗估 sum(len)//2 > COMPACT_AT 先压（吸收 codex input_budget：400 从事后
+     救场变事前预防，r43 三连 400 实证场景堵上）
+2. **e764954 file 通道 py 自检升级**（吸收 aider linter）
+   - ruff F821/E9（未定义名/语法）运行时雷前置到写盘瞬间——ruff 0.17.1 本次新装
+     （--user --break-system-packages；subagent 伪证"本机已装"，which 实证无）
+   - 错误行±4 上下文 █ 标记贴回灌（tree_context 同款：省模型一轮读文件定位）
+   - 坑录：ruff 不在 PATH 时 FileNotFoundError 被外层 OSError 误捕成"写失败"（写盘明明
+     成功）→ shutil.which 探测缺省跳过；F831 已被 ruff 0.17 移除（Unknown rule selector）
+3. **a9d2100 edit 局部替换通道**（吸收 gemini-cli edit + aider editblock）
+   - `<edit path>旧文\n===\n新文</edit>`：补 fedit（单发长 NEW 撞截断）与 mv+file 全量
+     重写（烧 token）之间的中段洞（31-200 行改动）
+   - 三级匹配：exact → strip("\n") → 行 strip 缩进对齐（窗口命中套用原缩进）
+   - 未命中贴 difflib 最相近行（aider "Did you mean" 同款）；歧义报 N 次令扩上下文
+   - 落盘复用 file_write：_T0 闸/py 自检/回执零重复代码（edit=读+替换+file_write）
+   - 四用例冒烟全过：exact 命中/未命中相近行/缩进漂移二级/外文件闸拒
+   - unclosed 截断闸（file_unclosed 同族）+ SYS 教学行
+4. **f9a7a5a 程1 验收闸放宽**（见上 r43b 坑2）
+
+### 考察后判定不取（存证）
+
+- #1 compact 保原始任务句：核实 compact 不删条目只截内容、任务句 user 不截——已有等价
+  保障，不落
+- hook 事件框架：单文件下属抽象层（写码六梯禁），fuse_log/mem_flush 已内联等价
+- todo 注入：staged+task_plan 已覆盖，YAGNI
+- 子代理（goose subagent）：8G 显存跑不了并行双实例；递归 run_goal 形态挂账，等第三次
+  "主线被探索性输出撑爆"实证再落（机械闸哲学）
+
+### 挂账未落
+
+- tool-pair 小批渐进摘要（goose TOOLCALL_SUMMARIZATION 批量摘要）：1011 有翻车史
+  （97条换0字/think 吃光 max_tokens），方案=enable_thinking:false 快答档单对摘要+
+  失败回落机械截断+fuse_log 记两路占比——须跑批实证护航，夜班不盲落
+- subagent 报告全文在会话内（含 10 项考察+Top5 排序+证据绝对路径）
+
+## 四、发车终端纪律遵守
+
+r43b 发车在 TraeAI-7（nohup 已脱离），patch/commit 走 TraeAI-7 新会话 + 终端 6 watch
+轮询——发车终端禁地未犯（轮询全部独立终端）。
+
+## 五、结局段（02:40 ~ 03:30 补记）
+
+### r43b 二次崩溃定因（mem_warm 污染 → cd 错目录 → 400 三连）
+
+- 块5 新会话：[mem_warm] 推送 6 条内含旧项目 ai_pipeline_video 内容 → agent 主动
+  `cd ~/lrn/out/ai_pipeline_video` → r42/part 文件"找不到"30+ 轮瞎摸 →
+  ctx 顶爆 400 三连（旧进程无 pre-flight 防线）→ raise 退出。池停 4/6。
+- 对策（commit 6828e3f）：块会话 h2i 在 pre 之后注入 cwd 硬锚行——"[环境锚定] 本会话
+  工作目录已定死 {cwd}……严禁 cd 过去"。核实后只 patch 块会话一处：staged 程1 走
+  task0 纯句快照不吃 pre，无误导面；pool/TTY/goal 直发等下轮实证再议。
+- mem_warm 根治（推送过滤）挂账，cwd 锚为第一道对策。
+
+### r43c 重发车收官（PID 828221，断点重续）
+
+- 断点重续识别过 → 直取块5；mem_warm 同款 6 条再推（含旧项目）→ **cwd 锚生效**：
+  agent 首跳找 src/ 扑空，三轮 find /tmp 自纠找到 part00-03，全程未 cd 出走
+- 块5：python 组装（自修 part00 testStart 自引用 bug）→ tsc 过 → 勾
+- 块6：Root.tsx fedit 注册（id=r43，2400 帧）→ tsc 过 → 勾。池 6/6
+- render 2400/2400 帧全编码 → **out/video_r43.mp4 5.2MB 时长 80.0s**（60-90s 达标），
+  tsc 人工复验 PASS，agent 终答"无遗留未完成块"。任务收官，零产物损失。
+
+### 400 尾巴（新病灶，挂账）
+
+- 死点：终答之后的收尾回合。ctx 全程 10-11.5k（远低 37k），compact 三连无效 →
+  **非 ctx 顶爆，疑似尾部消息内容病灶**（compact 保原样尾 10 条切不掉病灶消息）。
+  与 r43b 根因不同（那次是真顶爆）。两次 400 三连已实证，第三种修法挂账：
+  compact 无效应换策略（如尾条也截/换 no_think 重发/丢 think 尾注），待下次实证取证。
+- 排查（03:30 补）：三假设排除——①enable_thinking:false 组合（curl 复测 200 正常）；
+  ②ctx 顶爆（11.5k<<45k）；③KV cache 满（slots 全空闲不可考，死亡时刻状态已丢）。
+  引擎 stdout 在 pts/0 终端未落盘，server 端详情不可回取。
+- 取证埋点（commit e4a269d）：llm() 400 兜底读 HTTPError body 贴 fuse_log+stdout
+  ——下次撞上 body 直接定性真因，不再瞎猜。
+
+## 待办（清账后）
+
+- ~~r43b 收官验收~~ ✅ r43c 达标（80.0s / tsc PASS / 池 6/6）
+- 400 尾部病灶：两次实证已集，下次撞上取证 response body 再修
+- BA 测试图挂起（r43 收工后卸 bonsai 出图，等用户拍板 LoCon 拉取）

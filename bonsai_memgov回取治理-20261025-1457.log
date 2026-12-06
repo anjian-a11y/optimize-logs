@@ -1,0 +1,21 @@
+[项目] bonsai_agent mem_warm 回取治理三件（digest_zcode_src TOP1/增1 移植）
+[时间] 2026-10-25
+[commit] c0ee296（~/lrn/ai 仓）
+[净 diff] +24/-10 净 +14（3074→3088 行），patch /tmp/patch_bonsai_memgov.py 8/8 锚点一次过（444 流程）
+
+三件落点（全注入侧，三线检索逻辑零触碰）：
+1. 会话级回取预算：MEM_RECALL_CHAR_LIMIT=20000（45k 窗按 zcode 61440/1M 折算）+ _mem_chars 回取账
+   整块入账 + 函数入口超线早退 + print 水位显示
+2. 同路径去重：_recalled_paths 三标识（蒸馏 md basename/palace source_file/实体名），memory 局部
+   seen 升格全局集（替代性删旧）；进程级持续=二轮同词同路径零重注
+3. 条数封顶：hits[-6:]→[-5:]（zcode selector 同值）
+生命周期裁决：pool 每项重置点 _mem_chars 随 _mem_done 清零（新任务新预算），
+_recalled_paths 不清（session 去重语义持续）——两者故意不同步，理由见 PK_TABLE §11.2
+
+验收：
+- 三连验：py_compile ✓ / keep_abilities 0/0 ✓ / --help RC=0 ✓（引擎离线，按 PHASE2 纪律 6 不跑在线轮）
+- 专项 /tmp/test_memgov.py 4/4：S1 23 源宽命中→注入 5 条/1036 字符≤20000/账入账；
+  S2 二轮同词 palm_*/ent_*/distill_* 零重注；S3 超线早退空串；S4 pool 语义代码断言
+- 施工记录：PK_TABLE.md §十一（追加制）
+
+挂账：预算线 20000 待 staged 实战水位数据回灌定调；rag_code/skill 线无路径标识不去重（封顶约束内）

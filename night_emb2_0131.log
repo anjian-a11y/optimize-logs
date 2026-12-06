@@ -1,0 +1,61 @@
++ cd ~/lrn
+++ ss -tlnp
+++ awk '/:18090/ {print $NF}'
+++ grep -oP 'pid=\K[0-9]+'
+++ head -1
++ RPID=2281678
++ '[' -n 2281678 ']'
++ kill 2281678
++ sleep 4
++ grep -q ':18090 '
++ ss -tlnp
++ echo '=== rr4b stopped ==='
+=== rr4b stopped ===
++ ok=
++ GGML_BACKEND_PATH=/usr/lib/ollama/cuda_v13/libggml-cuda.so
++ LD_LIBRARY_PATH=/usr/lib/ollama:/usr/lib/ollama/cuda_v13
++ nohup /usr/lib/ollama/llama-server -m ~/bigdata2/models/Qwen3-Embedding-0.6B-Q8_0.gguf --host 127.0.0.1 --port 18088 --pooling last -c 8192 -ngl 99 -fa on --no-webui
+++ seq 1 45
++ for i in $(seq 1 45)
++ grep -q ok
++ curl -s http://127.0.0.1:18088/health
++ sleep 2
++ for i in $(seq 1 45)
++ curl -s http://127.0.0.1:18088/health
++ grep -q ok
++ sleep 2
++ for i in $(seq 1 45)
++ grep -q ok
++ curl -s http://127.0.0.1:18088/health
++ sleep 2
++ for i in $(seq 1 45)
++ grep -q ok
++ curl -s http://127.0.0.1:18088/health
++ ok=1
++ break
++ '[' -z 1 ']'
++ echo '=== emb srv 18088 up ==='
+=== emb srv 18088 up ===
++ python3 -
+Traceback (most recent call last):
+  File "<stdin>", line 5, in <module>
+  File "/usr/lib/python3.14/urllib/request.py", line 187, in urlopen
+    return opener.open(url, data, timeout)
+           ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.14/urllib/request.py", line 493, in open
+    response = meth(req, response)
+  File "/usr/lib/python3.14/urllib/request.py", line 602, in http_response
+    response = self.parent.error(
+        'http', request, response, code, msg, hdrs)
+  File "/usr/lib/python3.14/urllib/request.py", line 531, in error
+    return self._call_chain(*args)
+           ~~~~~~~~~~~~~~~~^^^^^^^
+  File "/usr/lib/python3.14/urllib/request.py", line 464, in _call_chain
+    result = func(*args)
+  File "/usr/lib/python3.14/urllib/request.py", line 611, in http_error_default
+    raise HTTPError(req.full_url, code, msg, hdrs, fp)
+urllib.error.HTTPError: HTTP Error 501: Not Implemented
++ '[' 1 -ne 0 ']'
++ echo 'FATAL: dim smoke fail'
+FATAL: dim smoke fail
++ exit 1

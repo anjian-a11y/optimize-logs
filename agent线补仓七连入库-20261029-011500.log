@@ -1,0 +1,37 @@
+# agent 线补仓七连入库战报（2026-10-29）
+
+## 任务
+用户"回到 agent 线"→ 按 1017 补仓纪律先扫 star 榜（ghapi + token + 0dcloud）→ 对照 code.db 存量去重 → 用户拍板全收 7 个。
+
+## 扫榜结论（对照 1224 仓存量）
+- agent 线头部全部已收编：ECC 291K / nanobot 49K / codebase-memory-mcp 47K / OpenViking 41K / context-mode 32K / TencentDB-Agent-Memory 30K / agentmemory 30K / llm-as-a-verifier——1017 纪律执行后的库存覆盖已到头部全量
+- 逆向线头部亦已收编：morluto/rea 401K / Zfinix/eleven / open-reverselab / ctf-skills / morluto-awesome-re
+
+## 本轮新收 7 仓（~950MB 源码，token 通道拉取均抹凭据）
+| 仓 | 星 | 定位 | chunks |
+|---|---|---|---|
+| MG1937/ASC | 2.6K | 超快轻量 Android 反编译器，为 Agent 设计 | 661 |
+| Noelo-Lab/kuna | 722 | agent-first 反编译器（agent 精炼范式，Rust） | 4903 |
+| IndAlok/rzweb | 771 | 浏览器版 Rizin 完整逆向平台 | 337 |
+| lkimuk/ReArk | 832 | AI 辅助逆向分析（C++ Qt，HarmonyOS 向） | 729 |
+| nanocoai/nanoclaw | 31K | 容器化安全隔离的轻量 OpenClaw 替代 | 5048 |
+| omnigent-ai/omnigent | 11K | meta-harness agent 编排框架 | 5127 |
+| wanshuiyin/Auto-claude-code-research-in-sleep | 18K | ARIS Markdown-only skills 自动研究 | 987 |
+
+## 一条龙入库实况
+- build-fts：17792 chunks / 30MB 文本，8s 完成
+- build-emb2：+2598 文件头，19/s 满编（GPU 档），总 455611
+- build-emb：7084 chunks，17/s，422s
+- 终态：repos 1231（1224+7），done_fts=done_emb=1 全双绿
+
+## 坑（新实证）
+1. **build-fts 尾部 FTS5 全库 optimize 握锁不放**：7/7 总结行打印后进程继续烧 CPU（R+，89s CPU）跑 fts optimize（1224 仓 5.8GB 索引合并，机械盘 20min+）；emb2 排队撞 database is locked。处置：optimize 幂等纯性能优化，kill 释放锁直跑嵌入链，数据零损失（kill 后 sqlite3 验 7 仓 nchunks 完好）。后续纪律：build-fts 发车后必须确认进程真退出（tail 到 ALL_DONE 类终结行）再发 emb 链，勿信总结行
+2. qemb GPU 档 19/s 与既往 ~24 heads/s 同档，本量级（2598+7084）无需久等
+
+## 冒烟验证
+- search "android decompiler agent"：rea/jadx/androguard 正常召回
+- search "kuna agent-first decompiler"：Noelo-Lab_kuna FTS 第一名命中、ReArk AgentController.cpp 进召回——新仓召回链路确认
+- bonsai 已拉回 18087（rr4b 已停）
+
+## 库存现状
+code.db 1231 仓 / 455611 文件头向量 / fts+emb2+emb 三层全量

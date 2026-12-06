@@ -1,0 +1,59 @@
+# 循环边界健壮三件（3G）——bonsai_agent.py 主循环加固落地日志
+
+- 时间：2026-10-25 21:00-21:30
+- commit：75e5e74（~/lrn/ai 仓，bonsai_agent.py 3929→4069 行，净 +168/-28）
+- 文件锁：施工前 664（上轮遗留未锁态）→ 施工后 chmod 444 恢复常驻锁
+
+## 三件内容（源仓机制移植）
+
+### 件1 退出闸三件套（haystack agent.py:1233-1245）
+1. exit_reason 四态账本：done/turns_cap/error/user_stop，全退出路径经 _exit_why 落账
+   （fuse_log exit_reason + 事件流 state 键 + TTY/goal 两消费端 print）
+   - done：纯文字终答/验收过/三振 blocked/NO_NEXT_ACTION
+   - turns_cap：步耗尽/预算硬顶（cap 族）
+   - error：件3 降级
+   - user_stop：Ctrl+C/SIGTERM（KeyboardInterrupt/SystemExit 先落账再透传）
+2. 退出否决钩子：主循环 for→while 改造（cap 动态），轮次耗尽且尾部未消化输入
+   （执行结果/回灌令）=「还差最后一步」被截断 → continue_run 否决一次奖 3 步收束
+   （cap=step+2 恰 3 步；否决权一次性防永动）
+3. delegate partial：子会话事件流尾部非 assistant=截断在执行中 → 注入带
+   ⚠不完整勿当完成采信（fuse_log delegate_reap partial 字段）
+
+### 件2 持久 shell 三件套（composio utils.py:426/451/269）
+1. _bash_syntax_gate：bash -n 单行安全预检——多行/heredoc/管道链跳过防误拦（纪律），
+   语法错不烧执行直接 [syntax] 回灌（rc≠0 进失败账，与既有熔断/无效重试闸天然联动）
+2. bg 退出码探针：cmd 包 subshell + echo "[bg_rc=$?]" 附尾（exit/exec 等 shell
+   终止内建只出子壳不吞探针——首版裸附尾被 exit 3 实证吞探针，桩测 B3 抓出已修）
+3. _bg_probe：本会话子进程 waitpid 探活兼收尸（kill -0 僵尸误判 S3 实证）+
+   日志尾标记/waitpid 双源退出码；jobs_status 状态行带 rc；
+   ajobs <秒> 阻塞等待 PID 轮询判完成（≤90s 纪律，替代模型侧盲 sleep 烧轮）；
+   SYS 教学行同步更新
+
+### 件3 异常驱动轨迹截断+有限重试（dspy react.py:151-165/183-199）
+- _fault_step：llm 抛错（端点死/语义错穿底——原裸穿崩会话=goal_crash 记账盲区）
+  不再裸穿：连续故障丢最旧轮保最新（_eids 平行表同步裁防 forgotten 串位，
+  state fault_trunc 留痕）；同因满 3 次降级 [降级报错] 退出 error 不无限空转
+- 工具 dispatch 整块 try 兜底同账；weak 档 think 烧干×3 接入同 fault 账（空响应族）
+
+## 验收（全绿）
+- test_3g_loop_boundary.py 桩测 41/41：
+  - U1-7 语法闸单测（未闭合拦/管道跳过/heredoc 跳过/多行跳过/好命令放行）
+  - S1-4 echo "unclosed → [syntax] 回灌零执行（run_cmd 未被调）
+  - E1-7 异常×3：截断丢最旧 3 条保最新+系统条保住+降级报错入史
+  - T1-4 _eids 同步裁+换因清零重计
+  - W1-2 空响应×5 降级（weak 档烧干连击）
+  - V1-4 turns_cap+否决钩子恰奖 3 步（3+3=6 轮 llm 止步）
+  - K1-2 user_stop 透传落账
+  - P1-3 partial 两场景（截断标/终答不标/children 清空）
+  - B1-5 探针 rc=0/rc=3 双源+日志尾标记+状态行带码
+  - A1-3 ajobs 阻塞等待≥3s 不永挂
+- keep_abilities 双参闸 0/0 过 + def 级 117/117 保全（gate 对 py 文件空转，def 级补实质）
+- S1 零 LLM 回归 RC=0（pass 闸=过 fail 闸=拦）
+- py_compile OK + --help RC=0
+- ruff 新增 4 条全同既有风格（BLE001×2/PLW1510/SIM115，29eaaa7 同口径）
+
+## 挂账
+- S2/S3 真端点回归已发车（引擎 18087 在线，串行跑防并发撞 500），
+  日志 /tmp/s23_regress_3g.log，基线 S2 RC0(63步)/S3 RC0(128步 13256tok 首错2)
+- ajobs <秒> 等待上限 90s：超长 bg（渲染 10-20min）仍需多轮 ajobs <秒> 分段等，
+  是否加"等待到验收产物落盘"专用谓词待实证

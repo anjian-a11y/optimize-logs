@@ -1,0 +1,57 @@
+# 战报：dsh 安装 + memfield 主线收官（2026-11-06 晚）
+
+## 一、dsh（DeepSeek Harness）安装 ✅
+
+### 成果
+- dsh 0.2.2-rc.1 Web UI 常驻 :3080（npx 显式版本跑，token 见 /tmp/dsh_web.log）
+- our-free-model 插件（v2.5.1）装入 profile web 并激活成功
+- 主仓 clone：~/lrn/deepseek-harness（--depth 1，44MB，插件开发 API 参考）
+
+### 三坑连环破案
+1. **npx @deepseek-ai/dsh ETARGET**：npm semver `*` 不匹配 prerelease（0.2.2-rc.1）。
+   修：显式 `npx -y @deepseek-ai/dsh@0.2.2-rc.1`
+2. **pnpm 全灭（真凶）**：`/usr/bin/pnpm`（Debian corepack shim）报
+   `Cannot find module '~/.cache/node/corepack/pnpm/12.16.1/bin/pnpm.cjs'`。
+   表面看是 corepack 分发格式变了（12.x 是 native-binary 新架构只有 pnpm.mjs），
+   但 corepack prepare pnpm@10.18.3 --activate 后仍解析 12.16.1——
+   **真凶：根目录 `/package.json`（10-23 某会话误建的 remotion 项目 "ai-pipeline-video"，
+   连 /node_modules 都装了）带 `packageManager: pnpm@12.16.1`，
+   corepack 从任意 cwd 向上探测全部命中它**。
+   修：删掉该 packageManager 行（其余垃圾文件暂留待用户裁决）→ pnpm 10.18.3 立即恢复
+3. **插件激活 `1 entry did not activate`**：紧随 hmr 插件 ENOSPC inotify 报错——
+   系统默认 65536 watches 不够 dsh 盯 profile 目录。
+   修：`fs.inotify.max_user_watches=1048576`（sysctl -w + /etc/sysctl.d/90-inotify.conf 持久化）
+   → 重启 dsh 后警告消失，our-free-model 激活
+
+### 安装命令备忘
+```bash
+npx -y @deepseek-ai/dsh@0.2.2-rc.1 web --no-open                    # 起 Web UI
+npx -y @deepseek-ai/dsh@0.2.2-rc.1 plugin --profile web add ~/lrn/dsh-our-free-model  # 装插件
+npx -y @deepseek-ai/dsh@0.2.2-rc.1 plugin --profile web list         # 验证
+```
+（均带 0dcloud 代理 env；profile 目录 ~/.dsh/profiles/web）
+
+## 二、memfield 主线收官 ✅
+
+### 端到端冒烟验收（spec 第 6 节补录，commit ad14ab4）
+- bonsai_agent 发"mem_put+mem_recall 两步"指令：
+  写入原子 [549] rc=0；recall 返回 verbatim [2]+[549] rc=0；判官 ok=true EXIT=0
+- fieldd health 549→550 atoms（+1 正是冒烟原子）——工具循环→fieldd→召回全链路通
+
+### 本日已收官项（前段战果，一并记档）
+- LME 三档收官：head_500 **.576/.714/.816** vs rule_500 .528/.626/.700 vs 旧基线 .44/.58/.68
+  （唯一退步挂账：single-session-preference .133——偏好类需 who/what 槽直查）
+- 真数据回放：21 会话 → 549 atoms / 22106 edges
+- 3D GUI 六轮迭代收官：三壳层斐波那契布局/边骨架化全蓝/星尘砍量 700/拾取 48px+hover 预亮/
+  旋转开关/R=300 空间翻倍——视觉对齐 viz_memory.html 蓝本
+
+## 三、下一步（用户钦点方向）
+- **memfield-dsh 插件开发**：薄 JS 壳（mem_put/mem_recall 工具注入 + 会话钩子自动 put +
+  看板路由）打 fieldd :18095；参照 our-free-model 的 cordis.patch.yml/dsh.bundle manifest
+  + 主仓 docs/user/develop/basic/publish.md
+- 延后：-np 4 实验、serve 清理决策
+
+## 环境变更记录
+- /package.json 删 packageManager 行（pnpm 12.16.1 pin 解除，pnpm 现为 10.18.3）
+- /etc/sysctl.d/90-inotify.conf 新增（max_user_watches 1M）
+- dsh web 进程：终端 TraeAI-4 后台（token 轮换，以 /tmp/dsh_web.log 最新行为准）

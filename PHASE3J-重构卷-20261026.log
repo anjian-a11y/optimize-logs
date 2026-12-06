@@ -1,0 +1,38 @@
+# PHASE3J 顶点重构卷 夜班战报（2026-10-26 00:30~01:45）
+
+## 战役定位
+3F 收口后存量债清偿：5008 行 25+ 批次累积，原子写/jsonl 追加散装+ruff 120 条积压。
+行为零变化铁律（fuse_log 事件 kind/工具 schema/SYS 面全冻结），质量增益唯一标准。
+
+## 施工四 commit 链（zcode 施工方，我方只读验收）
+| commit | 件 | 内容 | 净行 |
+|---|---|---|---|
+| a541d7f | 件1 | _atomic_json 原子写单点（4 处收敛） | -1 |
+| b31374c | 件2 | _jappend jsonl 追加单点（3 收敛+5 豁免）fuse_log 字节级 diff 一致 | -1 |
+| b796b9b | 件3 | ruff 120→4 按型分治（SIM115 Popen with 化修父侧 fd 泄漏真 bug） | +6 |
+| a974808 | 件4+5 | 死码零删裁决（全证活）+内联 2 处（parse_edittag/norm_out） | -8 |
+
+总账 5008→5005，ruff 120→4。
+
+## 验收
+- 施工方自报：全桩测绿（3G 41+5A 26+4E 33+3I 19+18）+keep 0/0+S1 RC0+ruff 4
+- 我方独立：schema-check 漂移 0+S1 RC0+keep 0/0+smol3 31/31+diff 抽查零逻辑变动
+- 原代码安全（用户焦虑点）：b2401c1..b31374c 46 行全 helper 迁移模式，四层闸（goal 铁律冻结→桩测→独立 diff→S 系终审）全过
+
+## S 系真会话终审（四层闸末层）
+| 项 | 版本 | 判定 | 明细 |
+|---|---|---|---|
+| S1 存续 | a974808 落地版 | ✓ | RC0 双闸（pass 过/fail 拦） |
+| S2 goal | 底片 a541d7f / 复跑 a974808 | 非回归定论 | 同败同档：RC=1\|步数18\|1500s\|running+blocked+blocked 五项全同；失败=模型能力面（env_facts 已登记），harness 零回归 |
+| S3 改码 | a974808 首档 | 能力完好 | T2/T3 谓词全过；T1 无历史档可对照（挂账非回归） |
+| S4 记忆 | a974808 | ✓ | 哨兵 rosewood-7719 召回 2 命中，cache 78%/kv_reuse 5313 |
+
+S2 复跑细节（01:17:35→01:42:36）：fuse_log 全程跟随——empty_turn streak≤2 路径锁困惑（与底片失败同向）→loop_gate cat think_draft 侦察→microcompact 1 次→1500s 跑满超时。中途 fuse_log 有 zcode 侧 tsc 会话混流，已按 S2 谓词过滤甄别。
+
+## 收尾
+- PK_TABLE.md §二十七已落节
+- 本战报落盘
+
+## 交接（次日复盘）
+1. GUI 战役 H-0 开打：fork ZCode 施工位→H-1 纯配置接 18087（~/.zcode/v2/provider_config.json 四段）→H-2 协议 adapter→H-3 面板 4改1增→H-4 打包；digest_zcode_gui.md 四问已消化
+2. 挂账：垃圾档清理（用户令暂缓）/PHASE3G 基线对照（暂缓）/smoke 存量红裁决/T1 首档基线（下轮 S3 复跑即有对照档）

@@ -1,0 +1,88 @@
+prompt 40 条 × 200 token | 4 档 × 2 轮 | 模型 qwen3.8-flash-next-gyro-gyro-coder
+  r1 min_p=0.7    83.8 tok/s | 接受 67.54% | 8001 tok | 168s
+  r1 min_p=0.5    83.0 tok/s | 接受 66.38% | 8000 tok | 168s
+  r1 min_p=0.3    85.2 tok/s | 接受 66.27% | 8000 tok | 158s
+  r1 min_p=0.2    86.8 tok/s | 接受 66.91% | 14000 tok | 280s
+  r2 min_p=0.7    86.8 tok/s | 接受 67.23% | 16000 tok | 319s
+  r2 min_p=0.5    84.0 tok/s | 接受 67.98% | 16000 tok | 319s
+  请求失败 RemoteDisconnected
+  请求失败 HTTPError
+  请求失败 HTTPError
+  请求失败 HTTPError
+  请求失败 HTTPError
+  请求失败 HTTPError
+  请求失败 HTTPError
+  请求失败 HTTPError
+  请求失败 HTTPError
+  请求失败 HTTPError
+  请求失败 HTTPError
+  请求失败 HTTPError
+  请求失败 HTTPError
+  请求失败 HTTPError
+  请求失败 HTTPError
+  请求失败 HTTPError
+  请求失败 HTTPError
+  请求失败 HTTPError
+  请求失败 HTTPError
+  请求失败 HTTPError
+  请求失败 HTTPError
+  请求失败 HTTPError
+  请求失败 HTTPError
+  请求失败 HTTPError
+  请求失败 HTTPError
+  请求失败 HTTPError
+  r2 min_p=0.3    85.2 tok/s | 接受 65.29% | 4800 tok | 99s
+  请求失败 HTTPError
+  请求失败 HTTPError
+  请求失败 HTTPError
+  请求失败 HTTPError
+  请求失败 HTTPError
+  请求失败 HTTPError
+  请求失败 HTTPError
+  请求失败 HTTPError
+  请求失败 HTTPError
+  请求失败 HTTPError
+  请求失败 HTTPError
+  请求失败 HTTPError
+  请求失败 HTTPError
+  请求失败 HTTPError
+  请求失败 HTTPError
+  请求失败 HTTPError
+  请求失败 HTTPError
+  请求失败 HTTPError
+  请求失败 HTTPError
+  请求失败 HTTPError
+  请求失败 HTTPError
+  请求失败 HTTPError
+  请求失败 HTTPError
+  请求失败 HTTPError
+  请求失败 HTTPError
+  请求失败 HTTPError
+  请求失败 HTTPError
+  请求失败 HTTPError
+  请求失败 HTTPError
+  请求失败 HTTPError
+  请求失败 HTTPError
+  请求失败 HTTPError
+  请求失败 HTTPError
+  请求失败 HTTPError
+  请求失败 HTTPError
+  请求失败 HTTPError
+  请求失败 HTTPError
+  请求失败 HTTPError
+  请求失败 HTTPError
+  请求失败 HTTPError
+  r2 min_p=0.2     0.0 tok/s | 接受  0.00% | 0 tok | 0s
+
+===== 汇总 =====
+ min_p     tok/s 均值      标准差       接受率    n
+   0.7         85.3      1.5    67.39%    2
+   0.5         83.5      0.5    67.18%    2
+   0.3         85.2      0.0    65.78%    2
+   0.2         43.4     43.4    33.46%    2
+
+相对 min_p=0.5（83.5 tok/s）:
+  0.7   +2.18%
+  0.5   +0.00%
+  0.3   +2.04%
+  0.2  -48.00%

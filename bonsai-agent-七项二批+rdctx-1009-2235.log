@@ -1,0 +1,62 @@
+bonsai agent 七项二批 + llm rdctx 战报（2026-10-09 22:35）
+
+# 任务
+用户拍板"全做，同时写个llm rdctx看ctx"：七项二批全量落地 + llm rdctx 新子命令。
+
+# 交付（bonsai_agent.py，commit 60dda08，+89/-25 行，30205→33474 字符）
+
+1. 目标对照取尾（bug 修）
+   旧实现取第一条用户输入，中途改需求会被旧目标误导重做。改 reversed(hist)
+   跳过闸回灌（[ 开头）和"执行结果："回显，取最新真实用户输入。
+   单测：5 条 hist 模拟（旧任务→闸回灌→回显→改需求），取到"改需求：改爬 B 站"。
+
+2. 存档分支文件级回档（slot_snap/slot_restore 双函数）
+   原 save/load 只回 hist 不回磁盘，半成品文件留残。现：
+   - git 仓：add -A（新文件入快照）→ stash create（dangling commit 不污染分支）
+     → stash store（防 GC 可见）；净工作区回退 HEAD sha
+   - load：checkout sha -- .（只回文件内容不动分支历史）+ clean -fd 交互确认
+     （会删快照后新增未提交文件，故 y/N）
+   - 非 git 仓：tar czf SESS_DIR/slot_<name>.tar.gz，解包覆盖同名（新增残留不删）
+   实测：临时 git 仓 改 f+新增 new → snap → restore → f 回旧值/new 残留（EOF 未
+   clean，符合设计）；净区 snap=HEAD；tar 仓覆盖还原。
+
+3. ctx 水位
+   llm() 记 _last_ptok；agent 轮尾显示 [ctx X.Xk/37k 压缩线]；save_sess 的
+   last.json 存 ptok + tok 账本副本（rdctx 数据源）。
+
+4. 闸提示去元认知化 8 处（W10-W17）
+   别想白熊效应：入 hist 的闸文案删"你陷入循环/已被掐断/你上轮把命令写成 XML"
+   等状态标签，只留纯指令（"以下内容已充分论证…换一条没试过的路"式）。
+   终端打印（给人看）保留描述。
+
+5. 危险闸 session 白名单
+   _allowed_cmd set：y 放行过的精确命令串同 session 不再问。
+
+6. goal 验收后复盘回写 env_facts.md
+   3 程内 rc==0 时 llm(temp=0.2) 从 hist[-12:] 提炼一两行环境事实/坑，非"无"
+   则追加 ~/lrn/ai/env_facts.md（带日期）。模型自觉写回→验收关机械保证。
+
+# llm rdctx（~/bin/llm，555 锁，8753→9709 字节）
+   agent) 分支后插 rdctx)：heredoc python 读 ~/.bonsai_agent/sessions/last.json，
+   显示 会话 ts/cwd、hist 条数/字符（~1.7 字符/tok 估算）、水位（最近 prompt tok
+   / 37000 压缩线百分比 / 距 45k 顶余量）、token 账本、尾 3 条消息摘要。
+   bash -n 过，实跑：旧 last.json（无 ptok 字段）正确显示 hist 部分，新 agent 跑
+   一轮后水位/账本行自动出现。
+
+# 过程事故
+- patch 首跑 py_compile 挂：W18 里 \"无\" 在三引号 patch 源中变裸双引号嵌套
+  （SyntaxError line 584）。改单引号 '无' 后 19 刀全过（W7 拆 a/b）。
+  os.replace 未执行所以原文件无损，rm .patched 重跑即可。
+- llm 文件竟也是 555 锁（此前以为无锁）：chmod u+w → SearchReplace → chmod 555。
+
+# 纪律执行
+- patch 脚本 os.replace + 内嵌 py_compile + anchor 唯一性 assert，19 刀原子落地
+- 555 锁全程恢复（bonsai_agent.py + llm 均 -r-xr-xr-x）
+- 单测：slot git/tar 快照回档 4 断言、目标取尾 1 断言，全 PASS（exit 0 + && 链）
+- 立即 commit 60dda08
+
+# 待用户动作
+- 重启 agent 生效（跑中的旧进程还是六功能版）
+
+# 遗留（低优）
+- 655 仓入库（build-fts+emb 增量未跑）；web_scraper daemon 重启用新代码

@@ -1,0 +1,29 @@
+# 1.5B GUI 图纸与协议对读 —— 战报（2026-10-25）
+
+## 产物
+digest_zcode_src.md 追加 §九 GUI_1.0 施工参照清单（518→683 行，GUI 节 3238 汉字）
+
+## 四大产出
+1. 数据映射表：bonsai 10 kind 全归宿（表 A）+ zcode 独有 8 条（表 B：
+   reasoning 拆不出/subagent 随 2B-5 补/turnHeader 2.0/hookInvocation 不抄等）
+2. 通信链 7 跳 file:line（CLI publisher→stdio/http 双入口→client ws→
+   transport 接缝→SessionDataLayer→projectionStore→渲染）
+3. 组件抄法清单 13 条（toolDisplay 归一层/toolCallRowAdapter/row 自包含
+   三规则/折叠记忆/bottom-lock/static-streaming 双模等）
+4. GUI_1.0 范围：SSE 单向不抄 ws 双向（四条论据）；单文件 index.html 起步
+   （无构建链，与 python 单文件生态同构）；虚拟滚动/队列 UI/PTY/多 tab 全留 2.0
+
+## 关键结论
+- 2B-2 事件流与官方 02-projection 链五段完全对位（§9.6 对读表），
+  每处简化（无 normalizer/无 delta 分化/无 logEpoch）都有场景依据
+- GUI 不需要新协议：load_events(after_seq) 即 subscribe(topic,baseSeq) 文件版
+- bonsai 白捡项：subagent 下钻=读另一 slot 的 jsonl，协议零新增（等 2B-5）
+
+## 验收对账
+① 3238 汉字≥2500 ✓ ② 表 A 10 kind+表 B 8 条 ✓ ③ 7 跳≥5 ✓
+④ 13 条≥8 ✓ ⑤ 范围含逐条理由+目录草案+shortcut 注记 ✓
+终验抽查 6/6 file:line 真实（rows.ts:205/http.ts:89/sessionDataLayer.ts:52/
+delta.ts:106/bonsai emit:573/projectionStore:629）；源仓零写入
+
+## 读源注记
+streaming-markdown-reveal.md 不存在，以 markdown-preview-renderers 等 3 篇替代（已在导读注明）

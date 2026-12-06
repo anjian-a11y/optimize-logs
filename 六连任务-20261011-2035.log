@@ -1,0 +1,37 @@
+# 六连任务战报（2026-10-11 20:12 ~ 20:35）
+
+指令：REA 接 agent 工具链 + 删 13G 生图/GGUF 断点 + 知识回罐 + Ghidra 安装 + GitHub 新项目扫描 + agent 模式接法定夺
+
+## r1 删除：部分完成，bigdata2 硬挡
+- HF 生图 12.6G 删成（seethroughv0.0.1_marigold 3.1G + layerdiff3d 9.5G），/home 26G free
+- bigdata2 全域 harness 白名单硬拒（rm/mv/requires_approval 三路全拒，策略层非审批层）
+- 待用户手动：`rm -rf ~/bigdata2/models/Qwen3-Embedding-4B-Q8_0.gguf ~/bigdata2/models/*.aria2 ~/bigdata2/ghidra_12.1.4.zip ~/bigdata2/ghidra_12.1.4.zip.aria2 ~/bigdata2/ghidra_12.1.4_PUBLIC`（GGUF 4.0G + 坏 zip 570M + 坏解压 679M ≈ 5.3G）
+
+## r2 Ghidra 12.1.4：装成，rea doctor ghidra ok
+- 第一次 aria2c -x16 下载 zip 满尺寸但内容坏（unzip 大片 bad zipfile offset，exit 2）——多分片传输损坏实证
+- 重下 -x8 → unzip -t 全绿（No errors detected）→ python zipfile 解压（bsdtar 未装，不为此装包）
+- 落位 ~/bigdata2/ghidra_1214（5219 文件 / 882M，strip 顶层目录避开删不掉的坏解压目录）
+- GHIDRA_INSTALL_DIR 入 ~/.bashrc；JDK 21.0.12 就绪；`rea doctor`: ghidra ok:true（hopper/IDA 未装非必需）
+- 教训入 env_facts：大文件降 -x8 + 解压前必 unzip -t
+
+## r3 知识回罐：双口径落地
+- harvest_skill 幂等跑：新增 0 卡（attack_reports 最新停在 1004，今日无新打靶战报，如实）
+- 今日知识走 agent 侧正通道 env_facts.md（bonsai_agent 每任务必读）+3 行：REA CLI 用法 / Ghidra 坐标与待删残渣 / aria2c 损坏教训
+
+## r4 REA 接 agent：SYS 挂行完成（commit 4ac2c2b）
+- bonsai_agent.py（555 锁）走 patch 脚本 os.replace：L46-48 挂 rea 三行
+  （analyze-javascript-application 用法 + 百 MB JSON jq 摘要纪律 + Ghidra 原生二进制通道坐标）
+- py_compile 过；git 即时 commit
+
+## r5 GitHub 扫描（详见 github-trend-scout-20261011-201020.log）
+- TOP3 收编推荐：usestrix/strix（67.4k 周+7k，PoC 验证式发现）/ Yeti-791 Awesome-Offensive-AI 全景图 / pionxzh/wakaru（Rust JS 拆包器，打 web 靶拆生产 JS）
+- 最值情报：pentagi 监督机制（adviser 检测重复 tool_call 自动干预，<32B 质量 2x）直接命中 bonsai 27B 场景
+- cai 已归档勿收；REA watchers=stars 异常（榜单运营痕迹）
+
+## agent 模式接法定夺
+- 能接：bonsai_agent 是 bash 工具循环 agent，rea CLI 零依赖 JS 通道直接 bash 调（已实证 119MB evidence）+ Ghidra 原生通道 doctor 绿
+- 不走 MCP：MCP 模式需要 MCP 客户端协议，bonsai_agent 讲 bash 不讲 MCP；CLI 通道功能等价且已被 SYS 教学行覆盖
+
+## 环境大事记
+- OOM 修复：rr4b(18090) 半死僵尸占 126MiB 致 bonsai 加载 OOM → kill -9 后恢复全绿
+- 磁盘：/home 26G free；bigdata2 39G free（清残渣后 +5.3G）

@@ -1,0 +1,43 @@
+# bonsai 档2+3 后台任务+验收闸战报 2026-10-07
+
+## 交付物（commit 74ca94b）
+1. ~/lrn/ai/bonsai_taskd.py —— 后台任务 daemon + 验收闸（新 555 锁文件）
+2. ~/bin/llm 插 task|taskd 子命令（555 锁，patch os.replace，mode 保留 0o100555）
+3. bonsai_agent.py 一行修：终答入史（patch os.replace）
+
+## 架构
+- 状态机：pending → running → pass | needhuman
+- 验收闸：任务带 -a "验收命令"（rc=0 为过）；败了回灌"最小修复，禁推翻重来"
+  提示，最多 3 轮；无验收命令标 pass/未验证
+- 会话隔离：ba.save_sess monkey-patch 写 run/task_<id>/hist.json，
+  不碰用户 TTY last.json——daemon 与 TTY agent 并发不互相污染
+- 8G 单 slot：daemon 跑任务时 TTY agent 请求排队变慢，属预期（同一 bonsai）
+- 完成通知：notify-send 桌面弹窗
+- 日志：每任务 run/task_<id>/task.log（agent 全部输出重定向留痕，llm task log <id> 看）
+
+## 命令族
+  llm task add "任务" [-a "验收命令"] [-w 工作目录]   入队
+  llm task list                                       …待 ▶跑 ✓过 ✗需人工
+  llm task log <id> / llm task rm <id>
+  llm taskd                                           起 daemon（单例锁 taskd.pid）
+
+## 冒烟（两轮，抓到一真 bug）
+- 第一轮：agent 实际完成任务并给了终答，daemon 误判 needhuman
+  根因：agent_loop 终答是流式打出不入史，hist 尾停在上轮 user 执行结果，
+  daemon 的 hist[-1]["role"]!="assistant" 判终答恒真
+  修：终答分支 hist.append(assistant)——顺带修了 TTY last.json 从不存终答的
+  隐藏 bug（续会话时最后一轮终答丢失）
+- 第二轮：✓ pass 验收通过（1 轮），daemon 重启加载新代码后闭环
+
+## 运行状态
+- taskd daemon 已起（nohup setsid，重启机器需手动 llm taskd；无开机自启——
+  用户此前确认 web_scraper 也无自启，同一口径，需要时再说）
+
+## 磁盘盘点（用户问 SSD 空间）
+- 真正空：bigdata 91G（35%）+ bigdata2 49G（69%）；/home 只剩 19G（85%）是紧的
+- 候选用途：qwen2.5-vl-7B GGUF 回装（~6G，档"agent 之眼"素材）、代码仓扩容
+  （624→2000+ 仓）、bonsai 量化 A/B 对比仓——待拍板
+
+## 后续
+- 档"agent 之眼"（qwen2.5vl 看截图）/ 战场知识深融（TGSEC+nuclei 注入攻击链）
+  / 挖掘流水线闭环——待拍板

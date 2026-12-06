@@ -1,0 +1,63 @@
+# compact 熔断诊断修复 + bonsai ctx 262k 拉满（2026-12-02 01:0x-01:2x）
+
+## 一、事故现场（s1202-004327，bonsai@18099 档，PID 433172 已死）
+
+- events 26 条 condenser_fuse：fail 3→26，9.4 分钟涨 23（seq 109→377）
+- think log 1 turn/秒（01:02:42/43/45）= 400→hard 往返空转循环
+- 压缩账目（condense 事件 20 条）：池 14→141 条膨胀，tok1 卡 9.2k-11k 地板，
+  saved 0~2476 多数 <1500；首熔断 saved=697
+
+## 二、根因（三层）
+
+1. **16k ctx 结构性天花板**：COMPACT_AT=13926 距免死段地板（头4保+尾10保+3轮
+   保护窗+固定骨架）仅 ~4k 余量，池压到极限 saved 仍 <1500 三连击熔断
+2. **口径失真**：saved 账本 chars//3 vs pre-flight/摘要层 chars//2——中文/代码
+   内容 1tok≈2chars 下 //3 低估 1/3，复位线虚高 1.5 倍，fail 只涨不消
+3. **熔断后空烧**：软压 return 后唯一通道=llm() 400→hard 往返（服务端拒绝+1s
+   sleep+重试栈），每秒烧 1 turn 无产出
+
+## 三、修复（commit 15c2e6f / 04873b5 / 7e32f97）
+
+1. **llm pre-flight 熔断直通 hard**（bonsai_agent.py:1343）：超线且 fail≥fuse
+   直接 compact(hard=True)，等价 400 救场但免无效往返（1128u 自愈前置）
+2. **saved 口径 //3→//2 统一**（:3720/:3781/:3583）：与 pre-flight/摘要层同
+   口径，熔断器对真实账本判案
+3. **ctx 拉满 262144 + KV q4_0**（llamasrv_bonsai25.sh）：GGUF 实测 qwen35 arch
+   原生 context_length=262144、rope base 1e7、无 SWA 纯 full attn、head_dim=256
+   （KV f16≈260KiB/tok，262k 全 f16 需 65G 不可行）→ q4_0 KV 16.6G 全量预分配
+4. **ensure_engine 按端点分档**（:18-19）：18099→bonsai25.sh，伴生缺口（原硬
+   编码 qwen38 脚本，bonsai 档掉线拉错档 HEALTH 永不通 5min 白占显存）
+
+## 四、实测验证
+
+- n_ctx=262144 ✓ VRAM 16.6G/24G ✓ 冒烟 chat 正常 ✓
+- needle 31k 中位 PASS + 116k 80% 位 PASS（KV q4_0 注意力质量无损）
+- 速度真相（timings 翻案，0130 修正）：**decode 134.65 t/s（3.1k 驻留）比史册
+  102 快 32%**——q4_0 KV 数据量 ÷4 读带宽红利直接吃进 verify 批量。初报"51.4
+  t/s q4 dequant 代价"是端到端口径误算（3.1k prompt prefill 4.66s + HTTP 尾
+  摊进 512 tok）。长驻留衰减独立存在：decode @31k=99.75、@116k=45.8 t/s
+  （attention O(n) 扫驻留 KV 物理必然，f16 KV 下更糟，史册 102 无长驻留场景）
+- 2330 追记（gfx1100 融合开闸 A/B）：晚上另一会话放行 5 处图级融合门限
+  （llama-bench 裸 decode 62.5→70.1 +12.2%）；同 prompt 完全复现 A/B 下
+  server+MTP 链式路径 134.65→142.9/145.9 t/s（**+7%**，投机 verify 摊薄）。
+  终态：262k q4 KV + MTP n3 + 融合开闸 = **~144 t/s**（史册 102 档 +41% 且
+  ctx 16 倍）。坑：短生成（<20 tok）和短裸 prompt 的测速点全被 launch 开销
+  和接受率混杂污染，速度 A/B 必须同 prompt 同 max_tokens 满 512 复现
+- 1203 追记（第二轮红利实测）：另一会话完成多列 matvec rpb 修复（投机 verify
+  4 列路径 GENERIC 走 2 行/块而 RDNA3 掉 1 行/块，+14%）+ 单列 nwarps 2 +
+  fp32 配对融合；libggml-hip.so 01:40 落盘（engine 旧进程已被其测试清理杀
+  掉，18099 DEAD 实测发现）。重启后同口径：163.8/166.7/166.1 ≈ **165 t/s**
+  （前二进制 144 → +14%）。三轮总账：旧 134.65 → 融合 144 → rpb 修复 165
+  （史册 102 档 **+62%** + ctx 16 倍 + q4_0 KV）。终态档：262144 ctx +
+  KV q4_0 + MTP 链式 n3，VRAM 15.3G/24G
+- 鸡兔同笼 no-think 直答错（21/14，正解 23/12）：PTQ 模型跳步算术，短 prompt
+  KV 量化几乎无损（几十 tok），非 KV 责任，记录勿误归因
+- COMPACT_AT 自动 222822（262144×85%，llm 脚本 /props 读取自动算，无需改）
+
+## 五、教训/坑
+
+- SearchReplace 同文件多处必须串行（上段踩踏已入纪律，本段执行无恙）
+- gguf-py 新 API：ReaderField.parts 取值（f.value 不存在、f.data 是索引）
+- 事件 grep pattern：condense 事件 kind 字段不带 "key"，state 事件才带——
+  上段 grep "condense" 0 条误判熔断不在当前会话
+- 116k needle 超时给足 600s（长 prefill + HIP 慢路径）

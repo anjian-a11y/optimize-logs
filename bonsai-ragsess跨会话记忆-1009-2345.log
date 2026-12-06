@@ -1,0 +1,36 @@
+# S1 ragsess 跨会话记忆落地（2026-10-09 23:45）
+
+用户拍板：做 S1，跳过 S2 SYS 纪律包（"彼国sys没用吧"——SYS 纯文案纪律对 27B 约束力弱，新能力一律走 env_facts 事实沉淀）。
+
+## 交付
+
+### 1. llm ragsess 子命令（~/bin/llm，555 锁）
+- fedit 打入 rdctx 分支后：python json.load 遍历 ~/.bonsai_agent/sessions/*.json
+  的 hist 全文匹配（json.load 自动还原 \uXXXX 转义，无需改 save_sess）
+- 用法：llm ragsess "关键词" [条数=5]，按 ts 倒序，命中处上下文各 40/110 字符
+- 实测：psd→7 处命中、fuse→1 处、乱词→0 处（16 会话）全符合预期
+
+### 2. env_facts.md 沉淀（L14）
+- 新条目：遇"之前做过/上次怎么修"类任务先 llm ragsess 搜再动手
+- agent 每任务第一步 cat env_facts.md → 自动获得此能力
+
+## 事故与修复（Edit 模糊匹配误伤）
+- 用 Edit 工具往 env_facts 插条目时，old_str 写的是记忆中的短版"派活纪律"，
+  文件里实际是详版；Edit 模糊匹配成功替换但 new_str 只落了半行，详版内容丢失
+- 修：fedit（精确子串匹配、OLD 必须唯一）把残行替换为完整 ragsess 条 +
+  恢复详版派活纪律；grep 确认 L14-15 完好，全文 69 行
+- 教训：相似行场景禁用 Edit，fedit 更安全（这也是 fedit 存在的意义，当天吃狗粮）
+
+## 附带发现
+用户已实战跑过 agent 做 PSB 解析（sessions 23:15 记录）：agent 读 env_facts 照做、
+遇 'PSDImage' object has no attribute 'mode' 自己修成 channels、错误钩子触发
+rag_code 检索——工具链闭环验证成功，env_facts 沉淀模式有效。
+
+## 模型下载状态（顺带查）
+- layerdiff3d：24/24 全拉完（9.5G，无 .incomplete）
+- marigold：之前中断剩 2 主件 .incomplete（715M）；已用 comfyui_venv/bin/hf
+  续拉（走 0dcloud 代理），完成后标志 MODELS_ALL_DONE
+- 待办：拉完后实测 see-through 拆层（单条闭合 llm stop; inference_psd.py; llm start）
+
+## git
+~/lrn/ai 仓 HEAD 96b15ef（本项只动 ~/bin/llm 与 env_facts.md，不在仓内）

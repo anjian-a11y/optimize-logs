@@ -1,0 +1,40 @@
+# memfield 换芯夜班战报（1105 01:44–04:30）
+
+授权：夜班模式全权（"全都做，有什么做什么不需要向我询问，自有语料为主"）
+前置：01:20 嵌入挂死事故（两客户端并发打 bge-18088 把流打挂，44% 全丢）→ 杀进程恢复
+
+## 四头判决（弱标注自举，numpy MLP 零依赖，全部带 temperature scaling + ECE10 + cos 基线对照）
+
+| 头 | 训练对 | held-out | cos 基线 | 判决 |
+|---|---|---|---|---|
+| put 边界 | 12.4万对（LME150+corpus，pos 58.7%） | AUC .999 / F1 .986（@0.5 阈即 .986） | F1 .734 / AUC .47 | ✅ 换芯成立 |
+| out 重排 | 50题 2.5万对（pos 2.3%） | AUC .851 / F1 .429 | AUC .707 / F1 .195 | ✅ 换芯成立 |
+| mind 合并 | 60题 1786对（pos 82.6%） | AUC .980 / F1 .991（标量：cos+who+dt） | AUC .728 / F1 .922（≈MERGE_COS规则） | ✅ 换芯成立，标量版定型 |
+| link 类比 | 60题 2829对 | 标量 .542 / 文本对 .503 / logreg .522 | .531 | ❌ 判死挂账 |
+
+link 判死归因：弱标注（同题跨session vs 跨题cos带内）本身不构成可分边界——标量与 bge 文本对双通道都≈随机，非模型容量问题。挂账：需 LLM 蒸馏标签（bonsai 批量标）再战。
+
+put 关键发现：同消息内句边界对的 cos 反而更高（基线 AUC 0.47 低于随机）——消息边界检测必须靠判别头，方向性证据。
+
+## 嵌入产能
+- put_vecs.npz：20.4万唯一段，5274s（前半 ~190 seg/s，后半降到 ~24/s，疑 GPU 功耗墙热降频）
+- link/mind 文本对：8.4k 段 110s（bge 空载时恢复 ~80/s）
+- 断点续传改造（每100批 ckpt）在 S1 距 5400s 护栏仅 126s 处收命，值回票价
+
+## 夜班事故与修复（四起）
+1. S2 train_put 被 900s 护栏掐死（3082d 特征 CPU 训练 170s/epoch 低估）→ 重跑给 7200s；教训：CPU MLP 大特征矩阵训练前先测单 epoch 耗时
+2. train_head.py 双梯度 bug：dW1 转置反 (H,D)≠(D,H)；gs 顺序与 params 错位配对 → 修正后 5 行有限差分 gradcheck PASS；同款错位又复制进 train_pair_mlp.py（第三次才除根）——教训：手写梯度必配 gradcheck，复制粘贴梯度代码是病灶扩散
+3. best_f1 fn 公式 bug（train_head 用 * 乘、train_put_head 用 & 位与，两个变体都错）：F1 一虚低一虚高 → 全部改 ((pred==0)&(y==1)).sum()；put/out 头 json 重算回写
+4. link/mind 负例 dt_days=-1 sentinel 泄漏：v1 双头 AUC 1.0 假满分（头学到 -1→负类，产线无此值）→ 去覆写用真实 dt 重跑，link 掉回 .542 露馅、mind .980 仍站得住
+
+## 产物与 commit
+- heads/：put_head / out_head / mind_head（定型）/ link_head + link_text_head + mind_text_head（对照存档），npz 含 T 校准温度
+- data/：put_pairs 12M / out_pairs 2.9M / link_pairs 4.9M / mind_pairs 4.1M / put_vecs 368M / link_vecs / mind_vecs（gitignore 不入库）
+- commits：1445dfe（断点续传+签名修复）→ 96871e0（梯度双修+F1公式+put/out头）→ 59e1abc（去sentinel）→ 83ac38f（link/mind v2+文本对通道）→ 本战报+spec 更新
+- spec.md 第 6 步已标 ✅ 并记四头判决
+
+## 挂账移交（晨班决策点）
+1. link 头 LLM 蒸馏标注方案（bonsai 批量判"同话题连续性"，预算 ~3k 对）
+2. 三头接入 ops.py 产线（put 头替换 PutOp 切分规则 / out 头替换 SEED_COS 撒种 / mind 头替换 MERGE_COS 阈值）→ 接完重跑 LME 50 题看 R@K 提升
+3. bge GPU 档嵌入速率衰减排查（190→24 seg/s，nvidia-smi 功耗/温度墙）
+4. put_vecs 20.4万段中 corpus 自有语料占比盘点（"自有为主"对齐度）

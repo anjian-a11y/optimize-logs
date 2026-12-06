@@ -1,0 +1,46 @@
+# 特莉波卡 anima 泳装批 + 角色全量 LoRA 摸底（2026-11-16 22:00~22:15）
+
+## 角色全量 LoRA 摸底（civitai 4 拼法交叉搜：tlipoca/teliboka/tebolika/tpolika）
+
+共 6 个模型包，本地 4 家已覆盖 XL 系全部主力：
+
+| 模型 id | 包名 | 底模 | 状态 |
+|---|---|---|---|
+| 988373 | Tlipoca for NoobAI | Illustrious(EPS 0.5) | 已有（teliboka-noob-e05） |
+| 1331600 | 犹格索托斯的庭院-特莉波卡 | Illustrious | 已有（teliboka-il，无触发词） |
+| 486817 | 四合一 | NoobAI / SD1.5 | 已有 noobai 版 |
+| 2800589 | 小死神 | Anima v1.0/v2.0 | 已有 v2.0 两件 |
+| 3050052 | Tlipoca | **Krea 2** | 未下（唯一有意义漏网，触发词 tlipoka_ori，需 ~20G 新架构底模） |
+| 180275 / 250763 | 老包 ×3 | SD 1.5 | 不值（画质代差） |
+
+本地归属 by-hash 验证：tlipokaV5-step1500 = 官方 v2.0 (3194197) 确认；
+tpolikaV2anima hash 69b2f98c… civitai 查无（作者中间 step 存档），血统同 v2.0，tpolika 触发词通用。
+
+## anima 家提示词全量（v2.0 官方 trainedWords）
+
+- 主：tpolika
+- 泳装：tpolika(swimsuit), official alternate hairstyle, very long hair, two side up
+- 发饰：thin black serrated hairband, hair flower with red gemstone
+- 死神眼：extra eye, the right eye is ringed eyes with one on the upper face and one on the lower face
+- 常服：black-white-pink gothic dress, black bowtie
+- 斗篷：hood up, black hooded cloak, red ribbon
+- 腿袜：asymmetrical legwear, white thighhighs, black socks, black footwear with bow
+- v1.0 旧版系：Tebolika / Tebolika-death god / Tebolika-swim suit
+
+## 泳装批（8 图）
+
+- 脚本：cursor_work/comfy_swim.py（anima 三件套装载复用 v3 参数：euler/simple/cfg4.0/25步/832x1216/w0.8）
+- 提示词：tpolika + tpolika(swimsuit) + two side up 换发型 + 发饰/脸部记号保留 + black and white swimsuit
+- 矩阵：V5-step1500 × tpolikaV2anima × seed{42,137,271,999}
+- 输出：lora_compare/1116_2208/（swim_grid.png + 8 单图）
+- 桌面：~/Desktop/特莉波卡anima泳装批.png（4x2 网格，已开图）
+
+## 坑
+
+- comfy_swim.py 命名段 `lf.split("-")[0]` 对无连字符文件名不截短 → 文件名 V5V5-s42 / V2V2anima.safetensors-s137（难看不损图）；网格段 jobs 取 name 漏 seed 后缀 → FileNotFound。图全在，内联 PIL 重拼网格收口
+- 教训：批生成脚本命名用白名单映射别用字符串 replace 花活
+
+## 收尾
+
+- ComfyUI 已停，显空闲
+- 挂账：Krea 2 那家（3050052）要下需先下 Krea 2 底模（~20G，8G 卡可能吃不下 fp16，得 fp8）；死神眼+斗篷全特征批未跑

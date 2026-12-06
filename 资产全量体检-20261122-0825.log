@@ -1,0 +1,38 @@
+# 资产全量体检：引用 vs 实体 + 11-19 基准对照
+2026-11-22 08:2x（"能不能检查一下别的"授权段，起因 HF base 失踪暴露体检方法盲区）
+
+## 方法
+「代码/配置引用的本地绝对路径」全量提取（memfield / ai_rag_tool / ai / .local/bin，
+py+sh+md）→ 逐个存在性检查；「11-19 磁盘清理第三轮战报基准活数据清单」逐项 du 对照。
+refs 总数 ~1500+，MISS ~250 条，逐条分类核实。
+
+## 一、基准活数据全部在（11-19 清单）
+| 项 | 现状 |
+|---|---|
+| rag_src 9.8G | ✓ ~/lrn/ai/rag_src |
+| code_src 87G→72G | ✓ bigdata2/code_src（11-18 home 外置迁移，A档剥离瘦身） |
+| rag_code 31G | ✓ code.db 17G + emb2_vec 8G + emb3_vec 7G（稀疏文件 du 读 0 属特性，ls -la 大小健康） |
+| wan22 17G / .workbuddy 2.0G / Reranker 4.0G / Q8 610M / ollama 1.1G / ghidra 882M / SecLists 2.5G | 全 ✓ |
+| rag_vec.npz 1.5G | ✓（11-19 19:00 仍在更新维护） |
+
+## 二、MISS 250 条逐类定性（全部非丢失）
+1. **清理明示删除**（战报有据）：Open-LLM-VTuber 9.8G、lrn/ai/rag 4.5G、emb_vec.npy 0.4G、
+   ZCode 旧路径、lora_train/out 旧产物、bigbang 系（退役令）
+2. **路径漂移**（数据在别处，代码引用未更新）：lrn/code_src→bigdata2/code_src、
+   lrn/bin/llm→~/anjian/bin/llm、rag_vec vec.db→NPZ 制（rag_vec.npz 在）、code.db 真身 bigdata2
+3. **战报/注释里的历史临时产物**：agent_mem 时间戳目录、attack_reports 旧报、think_*.md 草稿等
+4. **PeiQi 子目录**：目录与文件全在（引用是无扩展名目录名 vs 实际"XX 端口.md"，格式差异）
+
+## 三、唯一新增疑点（非损失）
+bigdata2/models/Qwen3-Embedding-4B-Q8_0.gguf：llamasrv_qwen3emb4b_big.sh 引用但文件不在。
+- 11-19"验证后保留"清单无它 → 当时就不在
+- llm 编排无 emb4b 档（grep 零命中）→ 非现役件
+- 无下载/删除任何战报记录
+结论：无法定"丢失"还是"从未落盘"；零现役依赖，风险为零，不动。
+
+## 四、结论
+除已恢复的 Qwen3-Embedding-0.6B-HF 外，**无其他资产丢失**。
+累计丢失台账仍只有一条（HF base，已重下恢复）。
+
+## 复跑
+python3 /tmp/asset_check.py（临时脚本已删；口径=引用提取+基准对照，可随时重建）

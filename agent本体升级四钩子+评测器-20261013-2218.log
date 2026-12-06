@@ -1,0 +1,48 @@
+# agent 本体升级四钩子 + 评测器落地战报（2026-10-13 夜）
+
+用户拍板："ctx不干，其他的都开始做"（agent 本体五项中四项：评测集/记忆钩子/自检泛化/技能沉淀/执行结构，上下文工程除外）
+
+## 一、四钩子 + 补口（bonsai_agent.py，444 锁，7 处 patch，commit 6226b0b）
+
+1. **py_compile 自检泛化**：file_write 落盘 .py 文件 → harness 即时 py_compile → 编译错自动回灌下一轮（不烧一轮 agent 交互）
+2. **会话记忆钩子**：goal 验收 rc=0 后 mem_distill 蒸馏入库（本地快答档抽事实）+ 下次开工 mem_warm 检索回灌（蒸馏层+技能层）
+3. **技能自动沉淀**：验收通过 harvest_skill 提炼 skill md（~/lrn/ai/agent_skills/），mem_warm 召回
+4. **执行结构**：单块多命令已覆盖批量需求，核销不另改
+5. **1013f 补口**：mem_warm 原只挂 TTY 路径，goal 模式（-a ask 无人值守）反而不过开工检索 → main() 里 -a ask 分支补挂，评测/批跑主路径生效
+
+patch 纪律全守：同目录 tmp + os.replace（踩过 /tmp tmpfs 跨设备 rename 炸的坑，已修）+ py_compile + chmod 444 回锁。
+
+## 二、评测器 agent_eval.py（新建 ~210 行，冒烟全过）
+
+- **六卡任务集**：code-rev（FizzBuzz 对拍）/ bug-fix（median 偶数 bug）/ rag-search（rag_code.py 参数考古）/ log-parse（IP 提取含 172.32.1.1 边界）/ sqlite-pipe（CSV→db 聚合）/ json-tool（嵌套 tags 并集）
+- **跑卡**：goal 模式 subprocess（`-a task -A accept -w workdir`），单卡超时 1800s
+- **记账**：last.json mtime 新于开跑才采信（超时被杀不吃上一卡旧账）；评测器独立终验（自己再跑 accept，双保险）；jsonl 落 ~/lrn/out/agent_eval.jsonl
+- **冒烟**：手动构造六卡正确产物 → accept 全 PASS（防验收命令错导致基线全假 FAIL）；修掉两处真 bug（冒烟桩 strip、check.py 浮点格式化 .2f）
+- **`--table`**：历史对照（次数/过总/首末耗时/token 对比），测本体升级前后
+
+## 三、发车链（夜班自动接力，22:14 起）
+
+GPU 依赖链：qemb 18091 占 GPU（emb3 依赖）→ 收编车 clone 19 仓 + 等 emb3 → 杀 qemb → bge GPU 入库 → E-CAR-DONE → 发车链 llm start bonsai（GPU 接回）→ agent_eval 六卡基线 → EVAL-DONE
+
+22:15 快照：
+- 收编车 night_1013e（pid 3233160）：第 8/19 仓 OpenViking clone 25%，~85KB/s 慢仓
+- emb3 并发 8（pid 3043231）：168.9万/192.8万 = 87.6%，18/s，ETA ~219min（约 01:55）
+- 发车链 night_1013f（pid 3299994）：候场等收编车退出
+- 预计整链到凌晨出基线，明细 /tmp/ae/logs/<card>-*.log，账本 agent_eval.jsonl
+
+## 四、后续
+
+- EVAL-DONE 后 `python3 agent_eval.py --table` 看基线；FAIL 卡复盘明细日志定位本体短板（下轮升级靶点）
+- 查询侧 emb3 fusion（emb2 粗筛+emb3 精排+FTS 兜底 + 三路对照探针）待基线后做
+
+## 五、查询侧 emb3 fusion 追记（22:50 交付，88% 池实证）
+
+- rag_code.py search() 加 L1.6：两层漏斗（emb2 头粗筛 top-40 文件 ∪ FTS 命中文件 → 集内全 chunk emb3 精排）→ RRF 第五路 [e3]；--no-e3 A/B 开关
+- 全量扫 190万×1024 fp16=3.8GB 判死；漏斗把 gather 压到 ~百文件（MB 级毫秒）
+- A/B 探针 3 题：hindsight 蒸馏题 e3 挖出 B 版全漏的 gemini-cli/hierarchical_memory.eval.ts 进 top3（净增益）；MCP 题 e3 票稳固 top1；tool_retry 题无退化。e3 只加不改，默认开
+- ai_rag_tool 非 git 仓（~/lrn/ai 才是），改动直接在盘，py_compile+活体+诊断三重验证过
+
+## 六、链条节点（22:40）
+
+- 收编车 clone 19/19 全收官 → 挂起等 emb3（code.db 写锁互斥）
+- emb3 88.8% 17/s ETA ~02:10 → 杀 qemb → bge GPU 入库 → 起 bonsai → 六卡基线 → EVAL-DONE

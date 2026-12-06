@@ -1,0 +1,26 @@
+# 2B-6 弱模型特化闸拆档 施工日志（2026-10-25 13:15）
+# 任务：按 digest_minimal.md 判定表 + PK_TABLE.md #39 终判，给 bonsai_agent.py 弱模型特化闸拆档
+# commit: 9655a38（~/lrn/ai 仓）｜施工记录：PK_TABLE.md §十｜patch 脚本：/tmp/patch_bonsai_2b6.py
+
+## 交付
+1. 档位收口：BONSAI_ENDPOINT_TIER=weak|strong（默认 weak=现状全开，行为不变）→ _STRONG 一处判定
+2. strong 档短路 15 处（代码保留，15 条 weak-tier only 注释）：think_budget / fuse 三窗(换写法令随
+   looped 恒 False 不可达) / KI 镜像+注入 / 零正文回灌+no_think 直出 / _draft_msg 草稿回灌(三处拼装
+   单点) / toolcall_drift / hidden_exec / parse_toolcall / _toolcall_json / _strip_dsml /
+   _strip_xmltail / rag_on_error / rag_on_write；think tee 按判定表保留审计
+3. 可砍 2 处直删（commit 注明依据）：
+   - 停滞闸全删（digest_minimal 闸10+PK #20；fuse_log 全历史仅 8 触发 vs loop_gate 4454）
+   - 纯文字四道并入验收裁决一道（digest_minimal 闸9+PK #39；顺带销 PK §8.4 无 -A 死循环挂账）
+4. 启动自检：main 打印档位与被短路闸清单一行（双档实证）
+5. #40 分族注释修正：未闭合闸×4 归必备族（判定表闸4 通道伴生必备，#40 首标误归）
+
+## 验收全过
+- 三连验：py_compile ✓ / keep_abilities 旧新 0/0 ✓ / --help ✓；待删符号零残留
+- weak 档冒烟（真引擎）：3 步原生工具调用→纯文字终答→验收裁决 rc=0 收程 RC=0
+- strong 档专项：启动一行列全 10 组短路闸、任务完成 RC=0、短路闸全程零触发
+- 对账表：判定表 6 族逐条对齐（闸13 记忆五路不动=PK #38 终判；hidden_exec/toolcall_drift
+  依 #40 注释+病根同族列入；"可砍 2 处"第二处 PK 与 digest 汇总口径差异已记录）
+- 净 diff：+61/-132 = 净 -71（3145→3074 行）
+
+## 挂账
+- strong 档未经真实 OpenAI 兼容远端实测（声明式档位+bonsai 引擎验证短路逻辑），接强端点首日重跑 S2

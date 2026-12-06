@@ -1,0 +1,72 @@
+# memfield M 档难度升级实战战报（1108 深夜～1109 凌晨）
+
+## 定案数字
+
+LongMemEval_M（haystack ~10x，第一题 501 sessions/5057 turns/19767 atoms）vs S 档基线：
+
+| 题型 | n | R@5 | R@10 | R@20 | S 基线 R@5 | 退化 |
+|---|---|---|---|---|---|---|
+| single-session-assistant | 50 | 0.980 | 0.980 | 0.980 | 1.000 | -1 题 |
+| temporal-reasoning | 50 | 0.720 | 0.820 | 0.900 | 0.947 | **-0.227** |
+| ALL | 100 | 0.850 | 0.900 | 0.940 | — | — |
+
+口径：LME_PROFILE=qwen030（SEED_COS 0.30 + qwen3-emb-0.6B Q8 + cos 种子），rule 档，R@k=gold 原子进 top-k。
+定案 commit：**89ed551**（results_lme_m_rule100_qwen030.jsonl，含 5 条 meta 口径指纹行）。
+
+## 链路记录
+
+### 1. 口径三道闸（f54c044 + 188e609，治 0.968 差分"总是掉参数"案）
+
+- 闸1 定案铁律：代码+口径+结果同 commit
+- 闸2 LME_PROFILE=bge|qwen030 单变量入口展开成套 env（setdefault 保显式覆盖通道）
+- 闸3 断点档每跑 append qid=__meta__ 口径指纹行（profile/ts/argv/env 8 键快照：MEMFIELD_RULE/SEED_COS/QINSTR/LME_MAXLEN/LME_CACHE/BGE_PORTS/LME_DATA/LME_CKPT），对拍先 diff 此行；读取端 done[qid] 零改动兼容
+- 闸3 补缺（188e609）：M 档数据/断点档路径不入指纹=下次对拍又丢口径，加 LME_DATA/LME_CKPT 两键
+
+### 2. M 档数据链
+
+- 下载：HF LongMemEval_M 2.74GB（aria2c 12MiB/s，sha256=fb5413e3 与 LFS oid 一致；坑：oid 是 sha256 非 md5，md5 校验不符是误报）
+- 切片：2.74GB 在 30GB RAM 机器 json.load 必爆（dict 膨胀 5-8x）→ `jq -c '.[]' | split -l 50` → `jq -s .` 转数组片；10 片 × 50 题 × ~265MB，每片 load 峰值 ~2GB 安全
+- 题型分块：p00=assistant 50 | p05 前半 knowledge 后半 temporal | p06=p07=temporal 50 纯块 | p09=multi 50
+- cache 命中探测：不 load 7.3GB cache，mmap find key 前缀采样——M 对 S cache 38.58%，p06 对 p00 cache 38.02%
+
+### 3. p00（assistant 50 题）：0.980
+
+- 49 题 rank=1；唯一失分 89527b6b hit_rank=None（gold 被挤出 25 cand 桶）
+- 89527b6b 尸检定性：**数据构造边界 case 非召回退化**——M 档同文本双 session 入库（answer_sharegpt_X gold 版与 sharegpt_X 无前缀版），同 cos 同 p 竞争桶位，非 gold 版 w 更高（w_s 0.875/w_sp 1.0 vs gold 0.7656/0.4），25 cand 只 23 进 ranked，被踢恰是 gold 2 原子
+- 挂账：镜像 tiebreak 修法（p 字段区分 gold/非 gold 可一行修，值不值另议）
+
+### 4. 双 serve 实证回退（用户提议 GPU 提速 → 否决）
+
+- GPU 层确有并行空间：18091 被 eval 占满时 18098 复刻 serve 仍满速 24.7 条/s；nvidia-smi 89% util 是采样假象，真瓶颈在 llama-server slot 串行
+- **否决根因：qemb serve 主存每实例 9.4GB**（embeddings 模式常态开销，非显存）→ 双实例 19GB + eval cache dict，30GB 机器撑不住（起第二实例后 available 5.4Gi，立即 kill 止损）
+- 1106 的 5.6x 多 serve 是 bge-m3（主存小）；qwen3-embedding 此机只能单实例
+- 教训：多 serve 提速先查 serve 主存开销，不止显存
+
+### 5. p06（temporal 50 题）：0.720/0.820/0.900 夜跑
+
+- 跑法：独立 cache 档空起（防 8GB load 起步爆 RAM——首发红灯 available 1.0Gi kill 止损改道）
+- 134s/题 → 收官提速 88s/题（cache 涨满后 miss 减少），总 ~92min
+- RAM 谷底 1.1Gi 硬撑（swap 兜底未触发 oom），收官 dump 后回升 15Gi
+- rank 分布双峰：36 题 top5（21 题 rank=1），长尾 21/24/33/62/103 共 5 题跌出 R@20
+
+### 6. temporal 尸检（本战报核心发现）
+
+三题（rank 103/62/33）形态一致：**cos_rank == hit_rank**（纯余弦排序即失分排名，无 tiebreak/w 漂移因素）：
+
+- gold 原子 cos 0.32~0.34，top 干扰原子 cos 0.44~0.55，gap 0.12+
+- 定性：**真·语义分辨退化**——temporal 题问"某时间点状态"，gold 句是陈述事实（与 query 表面词汇重叠低），10x haystack 塞入更多表面相似干扰 session 放大 gap
+- 与 89527b6b 镜像案性质完全不同：那题修数据边界可救，temporal 退化修 tiebreak 无用
+- 修法方向（未做）：时间线特征（p 字段全场 -1 说明 temporal 签名未启用；或 query 改写加时间限定词）
+
+## 挂账
+
+1. **SQLite 流式 cache 根修**：M 全 500 题 cache 预计 ~30GB JSON 永远 load 不动（本跑 p06 50 题已把 RAM 压到 1.1Gi），根修=cache 改 SQLite 增量读写（eval_lme.py 代码注释原有伏笔）
+2. 89527b6b 镜像 tiebreak（gold/非 gold p 字段区分，一行修）
+3. temporal 时间线特征（cos gap 0.12+ 语义层修法）
+4. M 档剩余 400 题（p01-p09 除 p06）未跑——跑前先做挂账 1 否则 RAM 撑不住
+
+## commit 清单
+
+- f54c044 口径三道闸 + LME_DATA/LME_CKPT 参数化（box3 同步）
+- 188e609 闸3补缺 meta 8 键（box3 同步）
+- 89ed551 M 档 100 题定案档 results_lme_m_rule100_qwen030.jsonl

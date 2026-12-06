@@ -1,0 +1,33 @@
+# 免费模型网关 dsh-our-free-model（ofm）—— 2026-10-18 00:12
+
+## 是什么
+- 仓库：Ebony-Vinyl/dsh-our-free-model（Trendshift JS 周榜第 1，MIT）
+- 本地部署：~/lrn/dsh-our-free-model（token 通道 clone）
+- 形态：standalone 独立服务（无需装 dsh），零依赖纯 Node
+- 上游：OpenCode Zen 网关（opencode.ai/inference/v1，免密 Bearer public）+ Kilo AI 公共免费池，均直连不经中转
+
+## 本机坐标
+- 服务：`nohup node cli.mjs`（~/lrn/dsh-our-free-model/packages/standalone），PID 136320
+- API：http://127.0.0.1:18900/v1（chat/completions + responses + messages 三协议，OpenAI/Anthropic 兼容）
+- Key：~/.our-free-model/settings.json → forwardKey（ofm- 前缀）
+- 管理：http://127.0.0.1:18900/#login=2EN4sEDBG-P1MFD1PG2_aSu6NarVphbYJiJWv0qDzXE（10 分钟内有效，过期重跑服务拿新链接）
+- 数据：~/.our-free-model/（纯 JSON，settings/catalog/service.lock）
+
+## 实测
+- 模型清单：27 个免费在线（deepseek-v4.1-flash-free / glm-5.3-flash-free / kilo-auto/free / mimo-v2.6-flash-free / nemotron-3.5 全家含 ultra-550b / longcat-2.5 / beam-free / openrouter/free 等）
+- 真实调用：deepseek-v4.1-flash-free "只回三个字：通道通" → 2.3s 返回，finish=stop ✅
+
+## 接入方式
+- curl/SDK：base_url=http://127.0.0.1:18900/v1，api_key=forwardKey
+- Trae：设置 → 模型管理 → 添加 OpenAI 兼容供应商，填上述地址+Key，模型名逐个添加（deepseek-v4.1-flash-free 等）
+- 思考强度：reasoning_effort 档位真实下发（Off/Low/High/Max）
+
+## 纪律
+- glm 禁令适用：glm-5.3-flash-free 永不入围
+- Kilo 免费池 prompt 可能被上游记录（模型卡已声明）——敏感任务不走免费车道
+- 429 按会话计额，短时打满自动恢复；上游政策随时可变
+
+## 挂账
+- [ ] 挂 llm 子命令管理启停（llm ofm start/stop）
+- [ ] 接入 bonsai_agent 远程备援链（中转站挂时降级）
+- [ ] 入库 rag_code/emb2 语料

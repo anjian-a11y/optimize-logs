@@ -1,0 +1,75 @@
+# Trail 删除键/会话菜单修复 + 打靶考古 战报
+时间：2026-10-28 21:20 - 22:00
+commit：3026932（trail: 修会话删除静默空删 + 右键归档/删除菜单 + 焦点纪律）
+
+## 一、删除键哑火（用户报障 1）
+
+### 实证过程
+- Xvfb event_generate 测试：trail Entry 与纯 Entry 的 Tk 绑定链**完全正常**
+  （BackSpace/Delete 都能删，无任何 bind 拦截；首测"tk-broken"是断言写错）
+- 结论：不在 Tk 绑定层，在真机**焦点层**——时间轴 Text（disabled）与会话列表
+  会抢键盘焦点，抢到后按键全哑，用户感觉"删除键没用"
+
+### 修复（焦点纪律）
+- t_log / lb 点击后 10ms 焦点归还 e_task（纯鼠标区不占键盘焦点）
+- 启动即 e_task.focus_set()（省一次手点）
+- 定向验证：focus_back=true / startup_focus=true
+
+## 二、会话删除按钮删不掉（用户报障 2）
+
+### 根因
+_refresh_list 给存储会话条目加 2 空格前缀（"  name@cwd=..."），_sel() 不剥——
+split("@cwd=") 得 name="  sessA"（带空格）：
+- os.path.join(d, "  sessA.events.jsonl") 不存在 → moved 空
+- index 过滤 e.get("name") != "  sessA" 永真 → 条目不摘
+= **静默空删**（标题栏还报"已删除"）。载入按钮同中招（--session 名带空格）
+
+### 修复
+- _sel() 统一 lstrip("●○ ")（运行中●/存储缩进全剥）
+- Xvfb 定向验证：events 真移走 + index 清空 + trash 收到 sessA
+
+## 三、右键会话菜单（用户需求 2）
+
+- lb.bind Button-3 → on_lb_menu：
+  - 运行中会话：切换到 <名>
+  - 存储会话：载入 / 归档（sessions/archive/）/ 删除（sessions/trash/ 可捞回）
+- 抽 _stash(sel, sub, verb) 公共摘除链（trash/archive 共用），验证 archive 收 sessB
+
+## 四、打靶考古（用户需求 3，子代理完成）
+
+### 体系总览
+- attack.py（9700+ 行，444 锁）：LLM 工具循环 + 旗/漏洞/缴获三模式 + 断点续跑
+- run.sh（555）：发射器（自检→check 侦察→简报空降→引擎/代理归一→slot 并发）
+- check.py：侦察器产 brief_<靶名>.md 简报 + 星级评判
+- report_mend.py：崩场战报重建；dashboard.py：12396 观战台
+- harvest_skill.py：战报→技能卡回灌闭环
+- 外围：warroom 指挥台 / swarm 蜂群五层协同 / batchfire 批量发车
+
+### 能力清单
+- 53 工具：http/browser（无头 Chromium SPA+eval 破签名墙）/exploit/chain/dev
+  （PoC 自修复 3 次）/dirb（WooYun 12k 字典）/sqli·ssti·ssrf·xxe·cmdi·lfi·nosql
+  ·graphql·cache·ws·proto·hostheader·cors·jwt·wp_vuln（8.3 万模板）/waf_solve
+  /cve_lookup/poc_fetch/secret_scan/privesc（SUID×GTFOBins）/apk_re/bin_re/oob 等
+- 机械闸：harness 账本 P0-P2 定级 / REPORT REFUSED 守卫 / PLAN 计划卡字符串核验
+  /六打八打僵死指纹/熔断预算/token 预算+令牌桶
+- 星级：1 星单点→4 星复合防线；轮询间隔 30/60/85s
+
+### 历史战果
+- 本地阶梯：dsvw 1★ 2/2 / gruyere·xxe_range 3★ / pyGoat 3★ 3/3 581s /
+  elite_range 4★ 4/5 满旗（最快 304s 3/3）
+- 0919 夜班 BigBang 进化：5 场 3 满旗，b2→b4 补丁闭环
+- 真实站 target.example.com：Ko 签名链逐字节复刻 / UUID 自注册后门 / IDOR 全量拉取；
+  1004 自动场 54 轮 909s 出 P1+P1+P2（SSRF OAST 实证）
+- 战报总量：~/lrn/attack_reports/ 500+ 份（0913-1025）
+
+### 现状
+- 1012 转维护态；语料/检索/skillbase/exploits 军火库仍在服役（逆向+通用 agent 复用）
+- BigBang/qwen ollama 模型已退役；六文件锁全部在位
+
+## 验证汇总
+| 项 | 结果 |
+|---|---|
+| py_compile | 过 |
+| pytest | 34 用例全绿 3.14s |
+| 定向（Xvfb） | _sel 剥前缀 ✓ 删除真移文件 ✓ 归档进 archive ✓ focus_back ✓ startup_focus ✓ |
+| commit | 3026932 |

@@ -1,0 +1,54 @@
+# 网关 v2 落地 + ctx 缓冲账目闭环 + Firefox 中文输入修复
+时间：2026-10-06 14:40 ~ 15:10
+关联：~/lrn/ai/agent_gateway.py (commit 39797a8)、bonsai_agent.py (246dd8a)
+
+## 1. COMPACT_AT 缓冲账目（用户质疑触发，实测闭环）
+用户问：45056 是 ctx 上限，"3000+2000≈10% 缓冲"是否太大？
+实测（last.json 105 条 / 82417 字符 / ≈33K token）：
+- 单轮增量 Δ（assistant content + 命令回显）：中位 500 tok / 最大 4694 tok（大落盘轮）
+- 摘要请求峰值：txt role-aware 截断后仅 26.6K + 输出 2.5K ≈ 29K——根本不占缓冲
+- 真正吃掉 45056−37000=8056 的：think 自由烧（无 max_tokens，1003 纪律）+ 滞后一轮 Δ
+  （compact 检查在响应之后，触发前最后一轮 prompt = 触发线+Δ）
+- 结论：37000 ≈ 当前纪律下数学最优。抬线 = 压 think 预算 → 引擎 context shift
+  丢 system prompt（无声失忆，比 compact 忘代码更糟）。40960"安全线"是从启动墙
+  照搬的叙事，不参与实际约束，注释已改实测账。
+
+## 2. agent 3 连败史（v2 落盘任务）
+1. 第一败（14:0x）：流内反复重推端点设计 25K token，用户 kill
+2. 第二败（14:43）：SSE usage-only 帧无 choices 键，L65 裸取 KeyError 崩 ×2
+   → 修：j.get("choices") or []（SSE 入口帧解析，正当防御位）
+3. 第三败（14:49~14:55）：定向指令重启后仍流内推演锁设计 12.4K token，
+   **撞 45056 硬顶被引擎截断**（task 155683: n_tokens=45055, truncated=1），
+   半截响应无 bash 块 → 误判终答 → EOF 退出。半截未入史（BASH.search 前置）
+定性：105 条历史全是设计讨论 = 惯性源，每轮背 24.7K prompt 重推演，定向指令压不住。
+决断：规格三轮已定死，我直写 v2（质量优先纪律）。
+
+## 3. 网关 v2（agent_gateway.py 全量重写，304→366 行）
+- ENGINE_LOCK 全局单 slot 锁（bonsai -np 1，并发 llm 同归于尽，e1 教训）
+- 启动恢复：扫 ~/.bonsai_agent/sessions/gw_*.json 重建 SESS，running→interrupted
+- POST /chat：终态续聊（/task 手机友好名）
+- POST /upload：{name,b64}→~/inbox/
+- POST /sessions/{id}/stop、DELETE 清盘
+
+### TOCTOU 实测抓包（本轮最有价值的 bug）
+初版：handler 检查 ENGINE_LOCK.locked() → 409；线程内 with ENGINE_LOCK
+实测：POST A 后立即 POST B，B 返回 200 running 而非 409！
+根因：检查与线程 acquire 之间有窗口，两请求同过检查（假 running 实排队）
+修法：handler 非阻塞原子占锁 acquire(blocking=False)，成功才建会话；
+      任务线程 try/except/finally——异常标 error + finally release（防假死 busy）
+复测：409 ✓ done ✓ /chat 记忆延续（续问答出"OK"）✓ 重启恢复 2 会话 ✓ upload b64 ✓
+
+## 4. Firefox 中文输入修复（用户报障）
+症状：Wayland 下 snap Firefox 输不了中文，候选框/字母跳窗口左上角 (0,0)
+诊断链：GTK_IM_MODULE 空（GNOME 新默认）→ Firefox 走 im-wayland.so（text-input
+协议）→ snap Firefox 该路光标位置传递坏（im-ibus.so 已由 snapd 拷入缓存就绪，
+只差环境变量指路）
+修复：~/.config/environment.d/95-ibus.conf 写 GTK_IM_MODULE=ibus
+状态：需注销重登生效（GNOME shell 已启动进程不热加载环境）；用户暂不管
+插曲：snap AppArmor 拦信号，kill 自己用户的 firefox 进程 EPERM（root 也拦）
+
+## 5. 遗留
+- watchdog 断线续传盲区（续传重置 n_gen 累计测不到）待补
+- 手机端浏览器实测第一版遥控（网关已就绪 http://100.x.x.x:18092，
+  token 19e325a686a868b58473247891756a83）
+- Android 原生 APK（Kotlin+Compose 悬浮窗）搁置中

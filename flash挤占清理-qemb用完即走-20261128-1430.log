@@ -1,0 +1,184 @@
+# flash 资源挤占清理：qemb/bge/rr4b 用完即走（1128d）
+
+日期：2026-11-28 14:30 | 起因：用户指认 flash 极吃 CPU/内存，llm start/stop 联动拉起的服务挤占 flash 速度
+
+## 事实底账（先勘后改）
+
+- 记忆栈本身极轻：fieldd(18095) 14MB RSS / mem_proxy(18089) 17MB，均 0% CPU——不是挤占源
+- **"记忆用的模型"= qemb 本尊**：fieldd 的 `MEMFIELD_EMBED_URL` 直指 qwen3-emb @18091（rag_code 与记忆共用一个嵌入服务），CPU 档常驻 2.5G + 推理抢核
+- bge(18088) 在 bonsai_agent 实际代码路径无人调（仅注释提及），纯惯性联动
+- 挤占实证（llm 原注释 1128）：bge/qemb CPU 版把专家驻留从 19.6 挤到 18.5 GiB；waitCPU 瓶颈是核数，CPU 档嵌入推理直接抢 4-8 线程
+- fieldd/agent 侧容错齐备：agent 记忆钩子 `except: pass` 静默降级（bonsai_agent _mem_autoput），fieldd do_POST 全类兜底——qemb 缺席只哑一轮记忆层，主循环无感
+
+## 改动四处（qemb 翻成"从硬盘按需读，用完即走"）
+
+| # | 文件 | 改动 |
+|---|------|------|
+| 1 | ~/bin/llm start_flash() | demote_bge/demote_qemb → pkill 18088/18091 清场：flash 启动时嵌入全杀，内存/CPU 全留引擎 |
+| 2 | ~/bin/llm L271 | LLM_FLASH_AUX 默认 0（并行会话已翻）：flash 起跑不拉 bge/qemb，要旧联动显式 =1 |
+| 3 | ~/lrn/ai/llamasrv_qwen3emb.sh（commit 9e9b643） | CPU 档挂 idle 看门狗：60s 采样 /proc/<pid>/stat CPU 时间，连续 20 分钟增量 <3s（300 ticks，嵌入计算近零）→ 自杀；gpu/batch 档不挂（batch 是入库长任务） |
+| 4 | ~/bin/llm stop flash | 纯停：删 promote_qemb + ensure_rr4b（rr4b 5.4G 显存挡换挡/生图；用户点名） |
+
+## 生死时序（flash 会话一天）
+
+1. `llm start flash`：清场杀 bge/qemb（若在）→ 引擎独占 30G 内存
+2. `llm agent flash`：ensure_qemb 后台拉 CPU 档（~30s 加载，不阻塞 agent），看门狗上岗
+3. agent 会话中 fieldd 调嵌入 → CPU 时间刷新 → 计数清零不自杀
+4. 会话停 20 分钟 → 看门狗自杀 → 2.5G 内存还回专家驻留
+5. 再用：`llm agent` 起跑自动重拉 / `llm qemb cpu` 手拉；rr4b 全程不自动出现
+6. `llm stop flash`：纯停引擎，零顺手副作用
+
+## 验证与挂账
+
+- bash -n 两脚本全过；LLM_DRY=1 干跑 start flash 正常
+- 零端点测试（flash 推理中，用户约束）
+- 挂账：watchdog 冷启 30s 期间 fieldd 首笔调用 500（agent 钩子静默跳过，下笔自愈）；20 分钟阈值未实测——若 agent 闲歇 <20 分钟被误杀则调 idle 阈值
+- 注：llm 与 bonsai_agent 的 flash 延迟三修（probe 缓存/KV 对齐/预热）仍待模型空闲实测，本日改动与它们正交
+
+## 追加（1128e，用户"扣一点点"）
+
+- cpu 档 `-c 8192→2048`（commit 24e0bbb）：KV 0.6B×28层×4kvhead×128d ×8192 ≈ 470MB，缩 ctx 省 ~350MB RSS；嵌入 query 是短文本（skill 检索/fieldd judge）2048 够。batch/ub 不缩保吞吐（compute buffer 非 KV 级大头）；rag 入库长文本走 batch 档不受影响
+- 澄清"硬盘读"：llama-server 权重本就 mmap file 页（进程死=干净页零代价回收，下次 NVMe 重读）；watchdog 方案即"按需从硬盘读+内核免费缓存"，比每笔强制硬盘读（缺页冷读 2.2G）更优
+- 会话中占用净结论：qemb 在场 = 权重 mmap 0.65G（压力下可让）+ KV/匿名 ~1.5G（缩后 ~1.15G）+ 嵌入瞬时 4 线程 ~1s
+
+## 追加（1128f，用户"实时频率快"）：agent 流式速度显示
+
+- bonsai_agent.py（commit 218ffaa）三件：
+  1. **decode 速度签**：_spd_tag() 挂在 think/content 两个 print 后——\033[K 清残影 + 灰签 `[46.2 tok/s]` + 光标回退签宽，下个 delta 覆盖 → 行尾一枚每 token 刷新的实时速度（频率=每 token，无线程零竞态；2s 滑窗斜率防跳；非 tty 静默零污染，签不进 buf/tee；Ctrl+C 最多留一枚残签）
+  2. **prefill 期**：转圈消息改 "prefill"（秒数沿用 1113 实现）；中途 tok/s 服务端不吐，等不到
+  3. **轮尾总结行**（stderr 灰字）：`prefill 12345tok 12.3s 1003tok/s | decode 456tok 9.8s 46.5tok/s`——优先服务端 timings pms/gms（件2 已采变量复用），中转站缺席回退本地墙钟 t_send/t_first
+- 验证：py_compile 过；ANSI 覆盖法放弃 scroll region 方案（Ctrl+C 脏 region/竞态/diff 大三害）。实测等下轮 agent 会话自然验证
+
+## 追加（1128g，用户"prefill a/b 完成度 + 三标签同在最底单开一行"）：底行速度条
+
+- bonsai_agent.py（commit a9ef850）1128f 行尾签整块退役，换 _SpeedBar（scroll region 底行状态栏 ~115 行）
+- **形态**：DECSTBM 锁终端最底行为固定状态行（正文在其上滚动），三标签同帧：prefill 期 `prefill a/b ~vtok/s | decode -`，decode 期 `prefill Ntok ts vt tok/s | decode xx.xtok/s (ntok)`
+- **prefill a/b 数据源（/tmp/slots_probe.py 实测勘定）**：b = /slots 端点 is_processing 帧的 prompt 总量（strata `n_prompt_tokens` / llama.cpp `prompt_tokens` 双字段名兼容；抓 is_processing 帧才认防上轮残留）；已处理数 a 引擎不吐（3055 全程不变铁证）→ vpre×elapsed 外推，~ 号标注估算，vpre 会话级每轮真值自校准（首轮 0 → 次轮 11243tok/s 实测生效）
+- **两阶段刷新架构**：prefill 期后台线程 0.15s 轮 /slots+渲染（主线程阻塞在 socket read 无竞态）；首字后 to_decode 停线程，主线程每 chunk tick（每 token 刷新单线程零竞态）
+- **三重脏 region 防护**：SIGINT 钩先 stop 复位滚区再抛 KeyboardInterrupt；_SPDB.start 挪入 urlopen with 块内（连接成功才上）；SSE 半路断由下轮 start 前 stop() 幂等自愈
+- DECSTBM 光标坑：设滚区标准行为光标回 home——start/stop/_render 三处都用 DECSC 保存→操作→DECRC 恢复往返包裹
+- pty 实测（strata-GyroM 8080，AGT_BASE 覆盖；18087 qwen38 未起 GPU 互斥）：prefill 帧 `prefill 0/6630 | decode -` → decode 帧 `prefill 10011tok 0.9s 11243tok/s | decode 16.3tok/s (144tok)`，8 轮请求滚区 set/reset 7+1 配平（缺 1 = timeout SIGTERM 杀进程非正常路径）；新发现 strata /slots n_prompt_tokens 处理中会递增至真值（6630→10011），取最新帧两头兼容
+
+## 追加（1128h，用户"接 llm start coder"）：Gyro-Coder 调试档接入 llm 生态
+
+- 权重：`~/bigdata3/dl/Qwen3.8-Flash-Next-Gyro-Coder-TQ2_0-noPLE.gguf` 20G（13 天断点续传完，dl-coder.log）；noPLE = PLE 段不在文件里，跑时 STRATA_PLE_GGUF 借 Gyro-M 的 GGUF
+- 调试现状勘定（照抄用户实证跑法）：`docker exec strata-night nsenter -t 1 -a -- runuser -u anjian -- env ... STRATA_PLE_GGUF=... strata launch --preset gyro-coder --vision off --no-tui --yes`；容器 host pid/net（进程/端口宿主直见），mount ns 独立（strata runtime 状态在容器 fs，宿主 ls 不可见）；preset gyro-coder：8082 / ctx 131072 / spec 8 / drafting dflash2 / kv q4_0 / data_dir ~/bigdata2/strata_coder
+- ~/bin/llm 接入四分支 + 头注释 + 用法行：
+  1. `llm start coder`：容器在位检测 → 24G 互斥清场（llama-server 系+嵌入 GPU+strata 全族含 flash/M）→ docker exec 跑法 → 600s 就绪窗（对齐 preset startup-wait）+ fatal grep（owner-only/No such file/ERROR）；LLM_CODER_PRESET / LLM_CODER_LOG 可调；在跑幂等跳过
+  2. `llm stop coder`：`pkill -f 'strata.*gyro-coder'` 一词四层全盖（docker exec nsenter 调试链 / strata.py launch / strata_control.runtime --host / serve.server+引擎 --pack；pgrep 逐层实证），带 strata 前缀防误伤编辑器；TERM→等→KILL
+  3. `llm status`：coder 行（8082 health 探测）
+  4. `llm switch coder`：stop_flash + stop_coder + start coder（flash 分支同构）
+- 验证：bash -n 过 / LLM_DRY=1 干跑只打印 / status 行生效（当前 8082 引擎加载中显示 `-`）；start/stop 实战留给用户（正活跃调试中不打断——注意 start_coder 清场会杀在跑调试轮，强拉先 stop）
+
+## 追加（1128i，用户指看新手册 20261128-1640-GyroCoder-最终配置-运行手册.md）：llm 与最终配置对齐三刀
+
+- 手册结论：调试收官（66→109 tok/s，+65%），v0.2.22 自编译（PLE 补丁+cache-VMM 解耦+elastic HIP 闸门移除）+ 12288 专家全驻 + DFlash2 + spec6；跑法与我 llm 接入的 docker exec nsenter 链一致（=host.sh/coder_launch.sh 实证形态），preset 参数一致，无需改
+- llm 对齐三刀（~/bin/llm）：
+  1. **引擎二进制↔档位耦合**：新函数 ensure_strata_engine old|new——两档共用组件目录一个 in use 位，Gyro-M 必用 v0.2.18/632f80db（0.2.22 四层规划器拖 M 到 29-73 抖动）、Coder 必用 v0.2.22（gfx11 开关组 +8.6%）；sha 源文件动态比对（build 重编译自动跟随，避开 engine_switch.sh 注释 a10d9939 与实测 fbf84665 漂移坑）；start flash 前确保 old、start coder 前确保 new；必须在引擎全停后调（ETXTBSY）
+  2. **stop_coder 改优雅停优先**：docker exec nsenter runuser 环境跑 `strata launch --stop`（runtime --shutdown-timeout 30 清干净 23.6G 显存，防"以为停了还占着"+驱动回收延迟幽灵显存坑）→ 等待 → pkill 'strata.*gyro-coder' 兜底 → KILL
+  3. **flash↔coder 互斥补齐**：start_flash 原清场没盖 strata 系，加"coder 在跑先 stop_coder"（24G 互斥；flash_alive 幂等在外层）
+- 验证：bash -n / LLM_DRY 干跑 / sha 实测（in use = fbf84665 = build 源同源，ensure no-op；old 源 632f80db 在位）/ llm status 实证 coder RUNNING @8082（用户调试轮引擎加载完成）
+
+## 追加（1128j，用户"llm agent coder 把 coder 关掉了"）：agent 档别名表补 coder 分支
+
+- 根因链：`llm agent coder` 的 coder 不在 agent case 别名表 → `*) M=` 空 → AGT_BASE 空 → 兜底分支（1113 定的"bonsai 权重不在改用 flash"）`exec llm agent flash` → start_flash 互斥清场（1128i 加的"停 coder"）→ 在跑的 coder 被杀、起 flash——静默 fallback 把 24G 互斥清场带进了打错/未接档名的路径
+- 修：agent 别名表加 coder 分支（照 flash 分支抄）：coder_alive 自动拉起（不在时 llm start coder，20G 冷加载 1-10 分钟）→ /v1/models 问 id（实测 `qwen3.8-flash-next-gyro-gyro-coder`）→ preset 读 ctx 131072 → AGT_BASE=8082 / AGT_COMPACT_AT=85% → exec bonsai_agent；LLM_CODER_PRESET 可换档
+- bonsai_agent 主轮不设 max_tokens（L1461 深思考自由烧）——Coder 思考模型不触发手册坑 7 截断（内部小请求 no_think+max_tokens 截断为观察项）
+- 实战：llm start coder 90s 就绪 @8082（warm 引擎）+ dry 跑过 + status RUNNING；教训：agent 表新增档位时 start/stop/agent/switch 四分支要同步接全
+
+## 追加（1128k，用户"重启后 start coder 起不来"+"任何对话迅速 done"）：重启坑 + 诊断闭环 + 测试自坑
+
+### 重启坑（已修）
+- 症状：重启后 `llm start coder` 起不来——strata-night 容器 restart=no → 重启后 Exited(143) 不自启 → start_coder 的 docker exec nsenter 链全废
+- 修两刀：`docker update --restart=always strata-night`（开机自启）+ start_coder 头部 `docker exec strata-night true` 探测，容器 Exited 则 docker start 拉起再走链
+- 注：容器 restart=always 只保开机时刻；手动 docker stop 后仍需探测拉起，故两刀都要
+
+### "迅速 done / 停滞无 prefill" 诊断闭环
+- 证据链：dmesg `svm_range_restore_work hogged CPU >10000us` 4→35 次（19:03-19:05 刷屏）+ `amdgpu_amdkfd_restore_userptr_worker`；引擎日志 2 条 `graphics driver paused the GPU for 5991/5110 ms`；conversation cache parked SSD 237MB/次（936MiB free 显存压力诱发 TTM/HMM 在 GPU 上搬迁内存）
+- 根因定位：SVM/TTM thrash → 引擎 GPU pause 数秒 → 引擎/serve 层重启窗口（8082 实测 connection refused 0.0s 后恢复 LISTEN 200）→ agent 请求撞 OSError → "迅速 done"；重启前"停滞无 prefill"= pause 行锁引擎同一根因
+- 健康期实测（pty 真终端，BONSAI_NOSPIN=1）：agent coder 完整三轮全绿——A 路探测、活动指导装配 6 条、mem_warm 推 3 条、工具调用 rc=0、goal judge JSON、轮尾账本 prefill 7090tok 3344tok/s | decode 148tok 111.9tok/s、ctx 19% cache 88→99%、exit_reason done 正常——**迅速 done 不复现于健康期**
+- 挂账触发：TTM sysctl 四招的"pause 行再现才上"条件已实证满足（两条 pause 行 + dmesg 刷屏），待用户拍板
+
+### 测试自坑三重陷阱（heredoc/管道测 agent 无效，记档防再犯）
+1. python stdout 管道块缓冲：timeout kill 丢缓冲区，-u 救不了（因 2）
+2. stdin 非 tty → bonsai_agent 走 GUI 模式（_tty_readline L2010 by design）：纯 _TASKQ 轮询不读 stdin，heredoc 喂字永远无效——曾误判"启动卡死"（faulthandler 栈显示卡 input/sleep 是正常队列等待）
+3. RunCommand 视角污染：速度条转义码（\r 重绘）刷屏把输出刷没——agent 本体正常、用户终端视角正常，诊断侧误判；正解 = pty.fork 真终端 + os.write 喂字 + BONSAI_NOSPIN=1 + python3 -u（/tmp/agt_pty_test.py，用毕可清）
+
+## 追加（1128l/1128m，用户纠偏两真问题：①滚动速度条把正文和 think 刷没了 ②活动指导→mem_warm 长间隔）：两刀修复 + rag_code 挂账（commit ff31c00）
+
+### 1128k 诊断修正（用户定音）
+- "迅速 done"真身 ≠ 引擎重启窗口/GPU pause——**= 滚区吞正文：输出全被速度条滚区刷没了，用户只看到 done**。GPU pause/dmesg SVM 证据本身真实，降为环境挂账（TTM 四招仍待拍板），不再作"迅速 done"根因
+
+### 刀 1（1128l）：速度条滚区吞正文——decode 期首字即整条下岗
+- 根因：`_SpeedBar` 用 DECSTBM（`\x1b[1;{rows-1}r`）钉底行；**VT 规范：滚区内滚出的行不进 scrollback**（xterm.js 同）。decode 期滚区全程激活，think（L1550 灰字 print）/正文（L1568 print）逐 chunk 打在滚区内滚动，滚出即丢；轮尾 stop() 复位后屏幕只剩尾部+done，回滚缓冲全空。轮短没超屏看不出（此前 pty"数到3"测试假象），轮长必吞
+- 修：`to_decode()` 首字即 `stop()`——滚区只活 prefill 窗（主线程阻塞 socket read，零打印零丢失）；decode 期速度真值轮尾账本已有（`prefill Ntok Xs Ytok/s | decode ...`）。tick()/_ts/n 计数死代码全删，_SPDB 只剩 start/to_decode/stop 三口
+- pty 实证（不设 NOSPIN，真滚区上岗，任务"数到10每数字单独一行"）：prefill 帧正常（33/1068 ~8044tok/s→1068/1068）→ 首字后 `\x1b[24;1H\x1b[K\x1b[r\x1b8` 滚区复位 → **think 灰字大段流式直打**（主轮+judge 轮两段全在流）→ 正文/工具输出 `1..10` 全在流 → 轮尾账本 + done；滚区操作 6 次 = 3 轮 × start/stop 对，正常。断言 `^\d+$` 0 命中是前导空格（工具输出缩进），非功能缺失
+
+### 刀 2（1128m）：mem_warm 七通道并行——40s→23.3s
+- 症状：首问后 [活动指导] 打印到 [mem_warm] 推送间长段白等
+- 实测分解（串行）：rg 0s / ragsess 0s / **palace 6.7s** / memory 0.4s / fieldd 0.5s / skill 0.3s / **rag_code 32.1s 冷 24.1s 暖** ≈ 总 40s
+- 修：七通道各自函数化只返 `[(去重键, 文本)]` 无共享态，`ThreadPoolExecutor(max_workers=7)` 并行发车，主线程按固定通道序归并；`_recalled_paths` 查后记统一收口主线程（零锁竞态）；_track_pushed/_skill_push 随通道走
+- 实测：并行总时 = 最慢通道 23.3s（rag_code 上限），推送 4 条（rag_code+skill）功能正常
+
+### 挂账：rag_code search 24-32s 查询性能（mem_warm 剩余瓶颈全在此）
+- cProfile（20.5s 一查询）：emb2 memmap gather 6.1s（46 万行 fancy indexing 随机读）+ asarray 2.6s + sqlite 408 次 execute 2.3s + **norm 每查询重算 46 万行 1.8s** + Python 本体 7.2s
+- 结构坑：emb2 表 46 万行但 cid 散布 ~390 万行槽位（emb2_vec.f16 7.8G 每行 2KB）→ gather=随机读；内存 30G 中 strata 引擎吃 23G，页缓存仅 4G 驻不下 → 每查询必冷读
+- 候选修法（待拍板）：① emb2 致密化——cid 稠密重排 7.8G→~900MB 顺序读 ② norm 预计算缓存落盘 ③ sqlite 408 次批量 IN 收口
+- 不动检索库则 agent 侧 mem_warm 已到并行上限（23.3s = rag_code 单通道时延）
+
+## 追加（1128n，用户拍板"开干"）：rag_code 三修落地——search 24-32s→暖 8.0s，mem_warm 23.3s→~9s
+
+### 改动（rag_code.py，快照 rag_code.py.20261128_dense_snapshot）
+1. **emb2 致密物化**：新 `build-emb2-dense` cmd——emb2 表序稠密重排（461,674 行 943MB，行序=`SELECT cid FROM emb2` 表序）+ `emb2_ids.npy`（cid 行对齐）+ `emb2_norm.npy`（norm 从存盘 fp16 行重算，量化偏差修正与旧查询路径数值同源）；build 10s 完成（读旧槽位 7.8G gather+写顺序）；build_emb2 尾部自动挂钩刷新（增量入库一致性）
+2. **search() L1.5 物化快路**：dense 943MB 顺序读 + norm 预计算零重算；`COUNT(*) FROM emb2` == 物化行数才走快路，不等=物化过期回退旧槽位 gather 路径（数据版本边界，非防御散点）
+3. **sqlite 批量 IN**：L1.6 段 40+110 次逐条 rowid SELECT → 1 次批量 IN；RRF 段 ~300 次（150 块 × chunks+fts/emb 两查）→ 3 次批量 IN；块数 ≤150 远低于 sqlite 999 变量上限
+
+### 对拍实证（质量零损）
+- L1.5 旧 vs 新同 query：**top-40 命中完全一致，逐行分数 maxdiff=0.00e+00**（norm 从同一存盘 fp16 行重算，位级同源）
+- L1.5 段计时：旧 12.31s 冷/7.20s 暖 → **新 0.99s 冷/0.92s 暖**（dense 驻页缓存后顺序读）
+- search 端到端（含 FTS/嵌入/RRF 全链）：**暖 7.99-10.10s / 冷 14.93s**（原 24-32s）
+- mem_warm（七通道并行，rag_code 仍最慢）：**23.3s → ~9s**
+
+### 自坑一记：npy header 陷阱
+- `np.lib.format.open_memmap` 写的是 **.npy 格式（128 字节 header）**，查询侧 `np.memmap(EMB2_DENSE, dtype=..., shape=...)` 裸读当二进制——数组整体错位半行，对拍 maxdiff 2.04e+03 top-40 全错；正解 = 查询侧 `np.load(EMB2_DENSE, mmap_mode="r")`（自动跳 header）。**对拍抓回**——速度先达标质量全毁，若无逐行分数对拍这刀就带伤上线
+
+### 剩余地板（8s 构成，cProfile 实测）
+- FTS BM25 trigram 扫 2.1s（词法层本征，_fts_div LIMIT 400 全库排序）+ matmul/RRF/仓聚合 Python 4.6s + dense fp16→fp32 asarray 0.7s + 嵌入 0.12s（CPU 档；GPU 档更快）
+- 再压=动 FTS 索引结构或 matmul 分块架构，大改不值；qemb 保活档已顺手拉起 CPU 版 @18091（跑对拍时掉线）
+
+## 追加（1128p，用户问"若还要进"→给三方案→拍板"开干"）：emb3 子查询破案 + fp32 直存——search 端到端 32s→**1.1s**
+
+### 破案链（8s 地板里藏着的 3.5s 不是 matvec）
+1. cProfile tottime 4.6s 归因失败：matvec/ufunc 等 **C 级 slot 调用不计子调用条目**，藏进调用者 tottime——先疑 BLAS 单线程，实测 46万×1024 gemv 仅 0.07s 无罪
+2. line_profiler 被 PEP 668 拦 → 临时埋点分段（_LAP 模式，跑完撤净 grep=0）：FTS 0.91s / dense 1.03s / RRF 0.03s / **L1.6-emb3 段 3.5s** 实锤
+3. probe 定位 SQL 本体 3.41s → 分步拆测：纯 OR 分支 0.00s / +`AND c.rowid IN (SELECT cid FROM emb3)` 2.77s → **IN 子查询把 planner 扭成扫 emb3 全表 370 万行、每行反查 chunks 索引**
+4. 落刀：改 `JOIN emb3 e ON e.cid=c.rowid` 走 chunks (repo,path) 覆盖索引 + emb3 PK 点查 → **0.00s**；行集语义数学等价（emb3.cid 为 PK 无重复，IN semi-join ≡ JOIN）
+
+### ② fp32 直存（dense 物化升级）
+- build 侧 `open_memmap` dtype fp16→fp32（1.89GB），search 侧 `np.load(..., mmap_mode="r")` 直读免整块 asarray（暖 0.7s/冷 3.3s→0）
+- 数值=fp16 量化值 widen 到 fp32 存盘，与旧查询路径（fp16 读回 fp32 算）**位级同源**——对拍 maxdiff=0.00e+00 top-40 一致
+- 物化重跑 10s；fastpath COUNT 校验回退逻辑不变（emb2 增量后物化过期自动回退旧槽位路径）
+
+### 实测（三 query）
+- search 端到端：**1.11s / 1.07s / 0.53s**（原 32s 冷/24s 暖 → ~29 倍）
+- L1.5 段：旧槽位 gather 全冷 18.79s → fp32 dense 冷 0.57s/暖 0.15s
+- mem_warm 七通道并行：rag_code 不再是瓶颈（原上限 23.3s→~9s→现 1.1s 量级），**瓶颈转移 palace 6.7s**
+
+### 对拍（质量实证，两段全闭合）
+- L1.5：旧槽位 vs fp32 dense，top-40 全一致 maxdiff=0.00e+00
+- L1.6：真实 search 流程文件集（FTS 80 块 + cemb top40 → 105 文件）——IN 版 797 行 3.38s vs JOIN 版 797 行 0.00s，**行集集合一致**；e3_hits key 40/40 全等；2 条分数差 ~1e-7（BLAS gemv 行序求和顺序差，浮点非结合性）未翻转任何排序位，**RRF 消费 key 序列 bit 级一致**
+- 注：arr 行序两版不同（IN 版 emb3 扫描序 / JOIN 版 chunks 索引序），但行序只影响 gather 顺序不影响逐行分数——旧 1128n 前逐条查询版行序本来也异，此非质量维度
+
+### ③ 常驻服务化：砍掉（瓶颈转移决策）
+- rag_code 1.1s 后 mem_warm 最慢通道已是 palace 6.7s；常驻化省的 0.4s 进程启动（python + import + sqlite open）相对 6.7s 无感——不做过度工程
+
+### 自坑一记：对拍平凡真
+- 第一版 L1.6 对拍用 `SELECT DISTINCT repo, path FROM chunks LIMIT 105` 随机文件集——恰好不在 emb3，两版都 0 行，`np.array_equal([], [])` True 是**平凡真**，等于没验；重做走真实 search 流程拿 105 文件/797 行非空行集才闭合。教训：对拍必须验非空行集
+
+### 剩余 ~1s 地板构成
+- FTS BM25 trigram 0.85s（词法层本征）+ 嵌入 0.12s（CPU 档）+ RRF/仓聚合杂项——不动索引结构压不下去，1.1s 已低于 mem_warm 其他通道（palace 6.7s），agent 侧体感由 palace 决定
+
+### 产物
+- rag_code.py（快照 `rag_code.py.20261128_p_snapshot`，py_compile 过、埋点撤净）
+- code.db 新索引 `idx_chunks_rp ON chunks(repo,path)`（磁盘 +~1GB；JOIN 修复为主刀，索引为辅）
+- emb2_dense.f16（文件名历史名，内容 fp32 1.89GB）+ emb2_ids.npy + emb2_norm.npy

@@ -1,0 +1,82 @@
+# Radiance 调研战报（2026-12-06 01:36）
+
+用户线索："项目仓库 codeberg.org/StillDeadcode/radiance + 模型仓库 rkcth/Qwen4-35B-A3B-Radiance-IQ4R-v4，amd 似乎有专业适配驱动，以及特化模型"
+
+## 一、结论一句话
+
+Radiance = AMD 全家特化推理引擎（C++20+HIP），**7900XTX（gfx1100）是专项开发目标**：IQR 4bit trellis 全套 kernel 标注 gfx1100 only，文档甚至带双 7900XTX 验证手册。IQ4R-v4 模型 GPU 权重 21.1-21.5G（24G 可塞）+ PLE 19.07G host-RAM pin。OpenAI+Anthropic 双协议，与现有 18087 生态下游零改。
+
+## 二、引擎事实（源码 /tmp/radiance-src/，82MB tar.gz @德国节点 3.5MB/s 2 分钟拉完）
+
+- **架构**：单进程单端口多模态服务器（LLM/VLM/嵌入/rerank/ASR/TTS/图/视频/3D），.so 插件 C ABI（kernels/architectures/quantizers 三类插件）；四协议（OpenAI /v1/chat/completions + Anthropic /v1/messages + vLLM + llama-server /completion 等）
+- **7900XTX 路径**：gfx1100 → libr3d（RDNA3+3.5 内核库，283 行 126 schemas）；Docker 镜像 stilldeadcode/radiance bundle gfx11-generic 开箱即用，**主机只需 amdgpu 驱动，零 ROCm 依赖**（镜像自带 ROCm 10.1 runtime）
+- **IQR 专项证据**（libr3d/README.md）：gemm_nt_q_iqr_m64 / iqr_tiled / gated_iqr_m16、moe_gemm_iqr、embed_lookup_iqr、logits_gemm_vocab_iqr——**全部 "gfx1100 only"**（作者专门为 7900XTX 写/移植）；GDN（kkt_solve/chunk_scan/recurrent_update）、QSA、DFlash2 drafter、PLE n-gram 行全在（libhalo 移植到 gfx11 wave matrix）
+- **双 7900XTX 验证手册**（libr3d README "Two-card validation"）：tp: 2 + repro.yaml 样例 + 上游 issue 742（fine-grained peer memory 双卡挂死 → 改 hipDeviceMallocUncached 已修）；单卡 tp1 无 collectives 需求不涉此
+- **RDNA3 硬件短板全软件模拟**：无 bf16 pack（两加+v_perm）、无 VOPD、无 int8 dot（dp4a→f16 dot4 宽化 ~22bit 尾数，w2a8 有 1-ulp 文档化尾差）、无 fp8 convert（256-entry f16 LDS 表 / ALU 公式）→ prefill/计算密集段打折；decode 段带宽主导
+- 量化格式支持：IQ8R / IQR-V4 / EXL3-V3 / BF16 / GGUF 容器；旧格式（Block-FP8/MXFP4 trunk/M2XFP4/ParoQuant 1.x）拒绝
+
+## 三、模型事实（rkcth/Qwen4-35B-A3B-Radiance-IQ4R-v4，模型卡全读）
+
+- 量化：routed experts 4bit MAD trellis（codes=u4 tcq=16 mad fwht128）+ trunk INT8 rotated + HyperConn/PLE/vision tower BF16 保留 + PLE 表 E4M3
+- 显存：GPU 权重 21.1-21.5 GiB（24G 可塞，剩 ~2.5-3G 给 KV）；**PLE 表 19.07G host-RAM mapped**
+- R9700（gfx1201 RDNA4 工作站卡）实测：单卡 228.4 tok/s（c=1，DFlash2 spec3）/ 365.1（c=2）
+- 质量：KLD 0.02611 vs BF16、Top-1 94.03%、PPL +0.38%、BFCL 90.25%、256K NIAH 30/30
+- 两容器版本：df2 版（DFlash2，推荐 spec 3）40.5G / 原生 MTP 版（spec 2）
+- 备选：StillDeadcode/qwen4-35b-a3b-iq8r-rtn（免校准 int8 版，54.19G 含 vision+PLE）
+
+## 四、性能预期（7900XTX vs R9700，判断需实测定档）
+
+- decode 带宽主导：7900XTX 960 GB/s + IC 96MB ≥ R9700（Navi48 工作站 32G）；算术路径软件化打折主要伤 prefill/投机 verify 计算段
+- 预期区间 100-200 t/s（R9700 228 t/s 折扣 + 带宽反超的对冲），**对现 strata q4_lite 89 t/s 有明确提升空间**，最终以实测定档
+- KV：GDN 线性状态 + QSA，R9700 32G 卡 KV i8 到 900K token；24G 卡 KV 空间小但 GDN 状态常数级也够长上下文
+
+## 五、本机匹配度（01:36 实测）
+
+| 项 | 状态 |
+|---|---|
+| 显卡 | 7900XTX gfx1100 ✓ libr3d 专项 |
+| 内存 | **30Gi total（32G 机器），PLE 19G pin 边缘可塞**（amdgpu pin 上限 ≈ RAM-RAM/64-1.5G ≈ 28G；strata host arena 20.7G pin 已实证同量级可行）——**不能与 WorkBuddy 等大内存任务并存**，当前 27G used 是夜班占用 |
+| 模型盘 | bigdata2/bigdata3 均 ext4 ✓（Docker 直接 I/O 要求满足） |
+| docker | 已装，但 ~/.docker/config.json 是**目录**（脏状态，启动报 WARNING 需清） |
+| ROCm | hipcc/rocminfo 在 /usr/bin（llvm-21），无 /opt/rocm 完整栈——Docker 路径不需要它 |
+
+## 六、坑预警（Qwen4-35B 专项，GUIDE.md L157）
+
+**checkpoint-slots 坑**：Qwen4-35B-A3B 线性状态 checkpoint 每 2048 token；默认 320 slots → 19.8 GiB host pin → **KFD evict GPU queue → decode 停滞几十秒**（文档原话）→ 解法 `checkpoint-slots: 0` 或小数。**同款问题 strata 1205 冻结案治过**（sysctl swappiness=5 + min_free_kbytes=256M + host arena pin），经验直接映射，Radiance 侧另有自己的开关。
+
+Docker 运行要求：--security-opt seccomp=unconfined（io_uring 读 PLE/n-gram 表 + NUMA 绑定）+ --ulimit memlock=-1 + --device /dev/kfd /dev/dri + render/video 组 + GPU_MAX_ALLOC_PERCENT=100（镜像内已设）。
+
+## 七、部署路径建议
+
+- **A（推荐）：Docker** `docker pull stilldeadcode/radiance` → compose tp1 → model 字段直接写 HF repo ID（rkcth/...，自动 hfget 下载）或手动下 40.5G df2 容器（先 hf-mirror 测速，遵守测速纪律）
+- B：源码 ./build.sh（需装 ROCm 10.1/7.2 完整 clang 栈，本机无 /opt/rocm，代价高）
+- 生态整合：与 strata/27b/bonsai 同为 24G 互斥档，OpenAI+Anthropic 双协议 → 可入 `llm start|stop|switch` 档位体系（新档 radiance）；vision 多模态自带（vision-tower-placement: ram 可省 VRAM）
+
+## 八、待用户裁定
+
+1. 是否下 40.5G IQ4R-v4 df2 容器（hf-mirror 测速先行；放 bigdata2/3）
+2. 部署路径 Docker vs 源码（建议 Docker）
+3. docker config.json 目录脏状态顺手清（rm 后 docker 正常）
+
+## 九、过程纪要
+
+- codeberg git clone 卡死（git-upload-pack 0 字节 2 分钟）→ 换 tar.gz 通道 @德国节点 3.5MB/s（0dcloud 节点轮换测速：德国 3.5 vs 新加坡 1.3，小文件测速全是 TLS+RTT 失真——大文件 tar.gz 才是真实带宽）
+- WorkBuddy 夜班并行在跑（01:28 goal_tok p=47k 正常推进），本调研未受影响
+- 产物：/tmp/radiance-src/（临时，不入库）
+
+## 十、模型下载段（1206 01:41-01:57，用户裁定"先下模型"）
+
+- **空间腾挪**：bigdata2 满（5.9G 剩）→ 回收站 4 份 23.6G 废 GGUF 分片（12月4-5日旧量化残留，~93G）：RunCommand 沙箱 allowlist 拒 .Trash 路径 + **DeleteFile 工具实证为软删**（每次"删"后文件加 .2 后缀重生：.gguf→.2.gguf→.2.2.gguf，空间零释放）→ 用户手动 rm 清空 → 50G 可用
+- **测速纪律执行**：curl range 200MB 实测 hf-mirror 单流 7.2 MB/s（TLS+RTT 无关，纯带宽）
+- **发车**：aria2c -x16 -s16 -k16M -c（单服务器连接上限 16 是 aria2 硬编码；想超须双源各 16）
+- **速度**：16 线程稳定 61-68 MiB/s（用户观察 DL 50→10→25 波动为多分片抖动正常），aria2c 终报均值 **58 MiB/s**，40GiB 11.5 分钟
+- **完整性**：SHA256 校验 df2.rad ✓ + df2.recipe ✓（文件大小 43490738176 与 Content-Length 一致，.aria2 控制文件自动清理）
+- **落位**：`~/bigdata2/bd/gguf_dl/Qwen4-35B-A3B-Radiance/`（qwen4-35b-a3b-iq4r-v4-df2.rad + .recipe + SHA256SUMS 三件套）
+- 过程坑：CheckCommandStatus 中途两轮空缓冲 → 改文件侧 du 实占查进度（预分配后 ls 表观大小无意义，du 块占用才是真实进度）
+
+## 待办（下一步）
+
+1. docker config 脏目录清理（~/.docker/config.json 是目录，docker 报 WARNING）
+2. `docker pull stilldeadcode/radiance`（bundle gfx11-generic）→ compose tp1 → model 指本地 .rad 容器路径
+3. 首跑配置要点：`checkpoint-slots: 0`（Qwen4-35B 专项 KFD evict 坑）+ kv-cache-dtype i8 + tp 1
+4. 性能定档实测：对比 strata q4_lite 89 t/s 基线

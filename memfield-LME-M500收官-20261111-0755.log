@@ -1,0 +1,66 @@
+memfield / LongMemEval M 档 500 题全量基线收官
+时间：2026-11-11 07:55
+========================================================
+
+一、最终成绩（LME M 档 500 题，会话级 any-hit 口径）
+--------------------------------------------------------
+配置：LME_PROFILE=qwen030 + 会话级去重 + 词面稀有词加权 LEX=0.2/rare=0.05
+      + cross-encoder 会话级精排（bge-reranker-v2-m3-q4_k_m @18099，top-20，RRF 基序权重 1.0）
+
+  ALL 500                R@5 .948   R@10 .978   R@20 .988
+    knowledge-update  78 .1.000    1.000       1.000
+    multi-session    133 .962       .985        .992
+    single-assistant  56 1.000      1.000       1.000
+    single-preference 30 .667       .833        .967
+    single-user       70 .986       .986        .986
+    temporal-reasoning 133 .925      .977        .977
+
+对照（旧口径，原子级 + 无 LEX/精排，500 题）：R@5 .886 / R@10 .938 / R@20 .970
+→ 本轮三件改动合计：R@20 +1.8pt、R@10 +4.0pt、R@5 +6.2pt
+
+二、本轮落地改动（已 commit）
+--------------------------------------------------------
+1. a2f75dd 会话 id 口径归一：gold 的 answer_ 前缀（89527b6b 假 miss，全 500 题仅此 1 例）
+2. bea5996 精排转默认开（LME_RERANK 默认开）+ WB 2.0→1.0 + 服务不可用降级原序
+3. 0de5c3d 新增 LoCoMo 评估器（更强题集）
+
+三、R@20 剩余 6 题 miss（.988 = 494/500）
+--------------------------------------------------------
+  multi-session      60bf93ed_abs  rank=25   iPad 壳几天到货（跨会话算日期差）
+  single-pref        75832dbd      rank=38   推荐近期出版物/会议（纯泛词，无语义锚）
+  single-user        f4f1d8a4_abs  rank=23   父亲送我的生日礼物（abs 弃答题）
+  temporal           gpt4_7f6b06db  rank=54   三趟旅行按时间排序（跨会话聚合）
+  temporal           71017277       rank=26   上周六收到的珠宝是谁送的（时间锚）
+  temporal           gpt4_8279ba03  rank=69   10 天前买的厨房电器（437/501 会话同日，日期无法区分）
+
+共同特征：语义锚极弱（泛词/抽象关系）+ 时间密集干扰，属于检索侧的语义鸿沟，
+继续调排序权重收益趋零。
+
+四、本轮证伪（措施 → 结果）
+--------------------------------------------------------
+- LEX 强度/稀有词阈值网格（24 组）：R@10 最好 .974@LEX0.2-0.3，与现状 .971 差在噪声内，不改
+- preference 题 doc 改用 user 轮（user2/userall/mix × K20/40 × WB1/2）：R@10 最高 .867，与现状持平
+- 时间窗加分（boost 0.3/1.0/3.0 × maxin None/300/150/80/40）：R@20 全部 ≤.977 < 基线 .984，证伪
+- 精排窗口 K40/K60：preference R@20 掉到 .900，确认只重排 top-20
+
+五、下一步（按目标指令：98% 即换更强题）
+--------------------------------------------------------
+LME M 档 R@20 .988 已越 98% 线 → 切换 LoCoMo（更强题集）。
+
+LoCoMo 全量基线（10 样本 1536 题，跳过 adversarial 454 题）：
+  ALL                R@5 .855   R@10 .921   R@20 .967
+    multi-hop  282   .809       .943        .993
+    open-domain 92   .630       .728        .902   ← 主短板
+    single-hop 841   .894       .933        .964
+    temporal   321   .860       .925        .969
+
+差距点：open-domain（"Would John be considered a patriotic person?" 类，需画像推断）
+与 temporal（"When did Maria go to the beach?"）——LoCoMo 会话少（~28/样本）但
+对话长、时间表达多，与 LME 的 500 会话大海捞针形成互补难度。
+
+六、环境与物料
+--------------------------------------------------------
+- dumps: data/lme_cand_{pref,temporal,multi,ku}.jsonl = 156+133+133+78 = 500 题
+- rerank 缓存: data/rerank_sess_cache.jsonl（4295 会话分数）
+- 精排服务: llama-server --rerank @18099（-c 16384 -np 4）
+- LoCoMo 数据: data/locomo/locomo10.json（snap-research/locomo，2.8MB，0dcloud 代理下载）

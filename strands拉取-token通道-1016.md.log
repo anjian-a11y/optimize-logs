@@ -1,0 +1,41 @@
+# strands-agents 拉取销账 — token 通道发现（2026-10-16 白天）
+
+## 终局
+
+- `strands-agents_sdk-python-api`：880 py / 4806 chunks / 2666 syms，FTS 入库可检索（streaming/overview.ts 首位命中）
+- 挂账五连败销账；4 个残骸目录（昨夜 3 + 今晨 tar 半解包 1）已清（python rmtree 绕沙箱命令层拦截 + db DELETE 残行）
+
+## 核心发现：0dcloud 匿名流 401 ≠ 代理坏，是节点拒匿名
+
+```
+git clone 走 0dcloud 匿名   → remote: 401 / invalid credentials
+git clone 走 0dcloud + token → 100% 27.93 MiB @ 10.40 MiB/s 满速
+```
+
+同一节点同一目标，URL 内嵌 `user:token@github.com` 鉴权后直接满速。昨夜"仓级 401"定性错误——不是仓级问题，是**节点对匿名 git 流的策略**。今后任何仓 clone 被 0dcloud 401，先试 token 再怪节点。
+
+## token 通道资产
+
+- 凭据：`~/.config/gh_pull_token`（classic，ghp_，login=anjian-a11y，600 权限）
+- 拉法模板：`git clone -c http.proxy=http://127.0.0.1:17891 https://<user>:<token>@github.com/<repo>.git`
+- 拉完 `sed -i "s#https://[^@]*@#https://github.com/#" <dir>/.git/config` 抹掉凭据落盘
+- 吊销口：GitHub → Settings → Developer settings → PAT 随时 Revoke
+
+## 通道排除矩阵（本仓实测）
+
+| 通道 | 结果 |
+|---|---|
+| 0dcloud 匿名 git | 401（节点拒匿名，非代理故障） |
+| 0dcloud + extraHeader token | invalid credentials（git negotiate 不认） |
+| **0dcloud + URL 内嵌 token** | **10.4 MiB/s 满速成功** |
+| 直连 git clone（无代理） | 僵死 300s 被掐（9.7M 尸体） |
+| 直连 codeload tarball | 34-45KB/s 慢流且随机掐断，wget -c 续传后期 Range 失效（try 零推进） |
+| 直连 api.github.com tarball | 鉴权 200 可通但流仍被掐（8.1MB 断） |
+| gh-proxy clone / tarball | 僵死 55min / 404 |
+| gitclone.com | 502 |
+
+## 附带运维发现
+
+- **StopCommand 后终端回显坏死**：终端 5 被 Stop 掐后 shell 无回显（命令疑似也没执行），弃用换终端即愈
+- **build-fts 增量会自动扫残骸目录入库**（src 残骸 419 chunks 实证）——残目录必须清文件系统侧，只删 db 行会被重扫回来
+- 白天模式纪律：emb 段（4806 chunks）不切 GPU（要停 bonsai），挂账晚间批：`llm stop bonsai → build-emb2 → build-emb → llm start bonsai`

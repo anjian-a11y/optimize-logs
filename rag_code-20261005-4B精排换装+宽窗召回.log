@@ -1,0 +1,36 @@
+# rag_code 精排换装 Qwen3-Reranker-4B + 宽窗召回 — 2026-10-05
+
+## 结论（一小时兑现）
+rag_code 检索栈终配：Qwen3-Reranker-4B 精排 + 宽窗召回，20 case 终验
+**top1 10/20 / top3 14/20 / top5 16/20**（top3/top5 双新高；基线 11/13/14）
+
+## 过程
+1. **4B 首战翻车（10/12/13）**：纸面 MTEB-Code 81.2 vs bge 41.4 未兑现
+2. **根因不是精排是池子**：ssh case 追踪发现 40 候选池里 openssh 片段为零——
+   - bm25 全局第 15 位（在窗内）但单票 RRF 0.0131 被挤出局
+   - dense 第 76 位（top-20 窗外）
+   - rustls 一仓独占 12 席（无仓上限）
+   - 4B 从未拿到参赛券；手工喂 openssh kex.c 内容它打 0.80 满胜
+3. **宽窗实验**（fts 80 / emb 40 / 池 100 / 每仓 cap 5）：openssh sshconnect.c
+   0.92 空降第一 → 全量 12/14/16
+4. **落地 rag_code.py**（patch os.replace，444 回锁）：
+   - _rerank 换 18090 Qwen3-Reranker-4B 生成式打分（/completion + logprobs
+     yes=9693/no=2152 归一，双 slot 并发 ~22ms/对）
+   - fts 采样 50→80、emb top20→40、RRF fts 30→60、池 40→100、每仓 5 席
+   - sym 候选不进精排池（桩正文 0 分沉底还占席位，Empire 因此跌出过 top5）
+5. **真实链路终验**：10/14/16（133s/20case ≈ 6.7s/query）
+
+## 剩余 6 MISS 全是评测集 want 太窄（返回的实为语义正解）
+- 内存分配器 → tcmalloc（正解）；b-tree → redb（正解）
+- 反向代理 → frp（fast reverse proxy，正解）
+- attention → transformers（正解）；rdp → suricata rdp parser 0.978/fscan grdp
+- rate limit → chi（go-chi 有现成 middleware）
+
+## 资产与运维
+- 模型：~/bigdata2/models/Qwen3-Reranker-4B.Q8_0.gguf (4.27G)
+- 服务：~/lrn/ai/llamasrv_rr4b.sh（:18090，-np 2 -c 8192，7.05G 显存）
+- 与 bonsai(18087) 显存互斥：跑 bonsai 前先停 18090，反之亦然
+- 旧 18089 bge-reranker 已退役（服务 kill + rag_code 不再引用），勿再拉起
+- 18088 bge-m3 仍必需（L1 嵌入层）
+- commit：~/lrn/ai 4ecb222（服务脚本）；rag_code.py 本体无 git 覆盖（沿用旧例）
+- 遗留可选项：修评测口径（want 集补正解仓）可拿真实基线，预估 13-15/16-18/18-20

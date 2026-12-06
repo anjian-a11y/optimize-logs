@@ -1,0 +1,42 @@
+# 1015 晚段：报警声排查 + 1015a 机械闸三连 + Render agent 一程验收
+
+## 一、报警声排查（"叮"一声，20:45 左右）
+
+- 硬件全绿：GPU 53°C/31W、CPU 包温最高 57°C、无 thermal/mce/edac、电压无异常读数
+- OS 层 20:44-20:47 journal/dmesg 零硬件告警零系统通知（仅 IDE 网络日志）
+- fwupd 无固件更新（NOUPDATES，notifier 不弹）
+- 20:27:45 系统曾从 suspend 唤醒（fwupd-refresh 定时任务+gnome-shell buffer 抖动，均常态）
+- 用户否决权限弹窗说（完全访问权）。结论：OS 可查范围内无异常，疑为应用通知音，未复现不追
+
+## 二、1015a 机械闸三连（commit 4fe861d，+35/-2）
+
+1. **fuse 复发换写法令**：fuse_streak 连击计数，掐断后重生成复读原样（tel|tel|tel 两连发实证）
+   → 复发轮（≥2 连击）弃半截细节，强令换写法（内联 ≤200 字符/写临时 .py/改 rg 管道）；正常轮清零
+2. **_accept_scene 验收附路径现场**：rc!=0 时机械 ls 验收命令+任务卡中的绝对路径目录附进回灌
+   （sqlite-pipe 写错位置烧 43 步实证）。冒烟：路径提取+空场景双过
+3. **SYS 内联限长行**：超长内联是复读源头
+- patch 教训两条：①嵌套转义自绕（raw+chr(10) 拼接零转义才稳）②锚点前导字符精确到标点
+  （"ajobs"前是全角逗号不是空格）；③拼接变量 N 泄漏进目标代码（NameError 冒烟抓出，两刀修净）
+
+## 三、Render agent 一程验收通过（20:49，对比意义重大）
+
+- 任务：BaiduNetdiskRender.exe 逆向采集（32 位 MSVC 无壳 CEF 渲染子进程）
+- **同形态任务对比：1014 VMP 卡两败 3 程退出 rc=1 零落盘 → 本次一程过 rc=0，全程流水落盘**
+  （fingerprint 20:37 → strings×2 20:38 → assets 20:43 → 汇总 20:49）
+- 归因：80eaaba SYS 落盘优先行生效（"数据到手即写文件，禁止反复自采凑准"）
+- 报告 ~/lrn/out/render_analysis.md 关键情报：
+  - NativeQueryV8Handler/BHScriptV8Handler：渲染进程原生↔JS 桥接（CEF 应用经典攻击面）
+  - 无业务域名硬编码，网络全委托 CEF；CRYPT32.dll 加密面
+  - PDB: H:\baidu\netdisk\pc-common\output\libcef\Release\
+
+## 四、能力结论（三行纪律分层实证）
+
+- 格式漂移 → 机械闸（1010/1014e/1015a-fuse，已收口）
+- 执行形态（落盘/内联限长）→ SYS 教学行（think 纪律 -49%、落盘行一程过，有效实证 +2）
+- 待验：1015a fuse 换写法令（需下次复读复发触发即验）；验收现场（sqlite-pipe 复现即验）
+
+## 挂账
+
+- MSIX 解包首验（BaiduNetdisk.exe .rsrc 3M 内嵌包，子 exe 验壳）
+- sqlite-pipe 评测卡复现（1497s 回归 + _accept_scene 双验）
+- rev datetime deprecation 顺手修

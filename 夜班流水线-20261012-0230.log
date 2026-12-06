@@ -1,0 +1,46 @@
+# 夜班流水线战报 2026-10-12（发车 23:32 → 收工 02:30）
+
+## 四阶段战果（全绿）
+
+1. **语料 pull**：36 仓 → ok=22 / fail=14。失败全是 remote 指向 gh-proxy.com 镜像的仓
+   （hacktricks/vulhub/wooyun_articles/PeiQi/PAT/TGSEC/hermes-agent 等 TLS handshake 挂）。
+   0dcloud 直连仓全过。遗留：待把镜像 remote 换回 github 原址。
+   TGSEC 是无 upstream 分支提示，非网络问题，单独 set-upstream 即可。
+2. **rag_vec 增量入库**：112723 → 113140 片。
+   - 首跑仅 +27 片（旧仓更新）；发现 _collect 是白名单制 → patch 补 shannon/ptgpt/oai-land 三仓通用收录段 → 二跑 +417 片（ptgpt 196 / shannon 167 / oai-land 54），npz 1319MB 原子写。
+3. **hindsight 战报入库**：67/67 全 200，单份 23~219s（快答模式均 ~90s），总 ~1.5h。
+4. **code_src 入库**：build-fts 增量正常（690 仓全 done_fts，白天新仓 25526 chunks 已在）；
+   build-emb2 补新仓文件头 351015 → 354661（+3646）满编归零。
+
+## 当夜三处修复（均已 commit 60b68f1 或 patch 落盘）
+
+1. **hindsight LLM 代理劫持（根因一）**：hindsight_srv.sh 里 http_proxy=17891 导致 httpx 把
+   127.0.0.1:18087 的 LLM 调用交 0dcloud 转发 → TimeoutError 连环 → retain 全 300s 挂死。
+   修：加 `no_proxy=127.0.0.1,localhost`。
+2. **StopCommand 误杀（根因二，自伤）**：nohup 挂在发车 terminal shell 下的 hindsight 被
+   StopCommand 清终端连带团灭。修：`setsid nohup ... < /dev/null` 脱离会话。教训：长驻服务
+   必 setsid。
+3. **think 自由化超时（根因三）**：bonsai 抽事实 33~400s 不稳，超 hindsight 内部 LLM 120s
+   timeout → HTTP 500 "Fact extraction failed: TimeoutError"。修：env
+   HINDSIGHT_API_LLM_TIMEOUT=600 + RETAIN 同款 + LLM_EXTRA_BODY 传
+   chat_template_kwargs.enable_thinking:false（快答）。修后 38s 实测过、67 份零失败。
+
+## 两处增量缺口 patch（ai_rag_tool，非 git 仓）
+
+- rag_vec.py `_collect()`：白名单制漏新仓 → 补通用三仓收录段（os.replace 纪律，py_compile 验证）。
+- rag_code.py `build_emb2()`：① heads 表只在空表时建一次 → 改 INSERT OR IGNORE 幂等补新；
+  ② 断点校验要求文件大小==maxcid*2048，chunks 扩容后拒跑 → 改小于自动 truncate 扩容
+  （大于仍报真撕裂拒绝静默续）。
+
+## 终验
+
+- rag_code search "pentagi autonomous pentest agent" → cemb 命中 AWE/pentagi 新仓内容 ✅
+- rag_vec npz 直查：417 新片在库 ✅（search 相似度排序未进 top 属正常）
+- hindsight recall "qqbot 发图" → 命中 bonsai/qqbot 工程记忆（text 字段）✅
+- bonsai/bge-18088/qwen3-emb-18091/hindsight-8888 四服务终态全活
+
+## 遗留（次日）
+
+- 14 个 gh-proxy 镜像仓换 origin 回 github 原址后重 pull（走 0dcloud）
+- TGSEC set-upstream-to
+- mem_proxy 的 retain 现同样享受快答开关（闲聊入库提速稳时）

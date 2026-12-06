@@ -1,0 +1,22 @@
+特莉波卡官方 CG 放大模型横评（5 模型）+ 最优交付
+==============================================
+对比图：~/Desktop/特莉波卡CG_放大模型五联对比.png
+分模型结果：~/Desktop/up_cmp/*.png（2560x1440）
+最终交付：~/Desktop/特莉波卡官方CG_画质提升_Remacri/（8 张 × 4K + 1440p，81MB）
+
+模型下载（HF 经 0dcloud，~4MB/s 并行）
+- 4x-UltraSharp.pth 64MB
+- 4x_foolhardy_Remacri.pth 64MB
+- 2x-AnimeSharpV2_RPLKSR_Sharp.pth 29MB
+- SwinIR-L_x4_GAN.pth 136MB（GitHub release）
+- 原有 RealESRGAN_x4plus_anime_6B 18MB
+
+清晰度实测（1440p 局部 Laplacian 方差，基线 Lanczos 158）
+- RealESRGAN anime6B 384（最锐，边缘略生硬）
+- 4x_foolhardy_Remacri 334（线条实 + 发丝渐变干净，综合最佳）
+- SwinIR-L 292（最干净最忠实，偏软）
+- 4x-UltraSharp 239（偏柔和）
+- AnimeSharpV2(RPLKSR 2x) 156 ≈ 基线——2x 输出再降采样到 1440p，增益被抵消，不适用本场景
+
+结论：Remacri 胜出（细节/自然是平衡点），已按 Remacri 全量重出 8 张
+踩坑：ComfyUI 进程中途退出（无日志遗留），已重启；批量脚本改为环境变量切换模型/输出目录

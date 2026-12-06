@@ -1,0 +1,46 @@
+# 手机长期记忆+性格代理落地（mem_proxy 18089）— 2026-10-11 23:30
+
+## 需求
+Chatbox 手机聊天直连裸 llama-server 零记忆。用户要：长期记忆（跨会话）、长期性格、闲聊也要能记住。
+
+## 架构（三层注入，全部每轮动态拼 system prompt）
+1. 性格：~/lrn/ai/persona.md 常驻注入，改文件即改性格（热生效，无需重启）
+2. 记忆：最后一条 user 消息 → hindsight recall（0.3s，超时 3s 失败即裸聊不阻塞）
+3. 写库两条路：
+   - 显式"记住"关键词 → 立即异步入库（不等空闲）
+   - 其余消息进内存队列 → 会话空闲 300s 后批量 retain（hindsight LLM 自己抽事实，闲聊废话自然滤掉，不逐条烧 bonsai）
+
+链路：Chatbox → mem_proxy 18089（uvicorn 127.0.0.1，hindsight_venv）→ bonsai 18087
+流式 SSE 原样透传（httpx stream + StreamingResponse）
+
+## systemd 三件套（全部 enable --now，Restart=always）
+- mem-proxy.service：uvicorn 127.0.0.1:18089 --app-dir ~/lrn/ai
+- mem-lan.service：socat 192.168.x.x:18089 → 127.0.0.1:18089（家里 WiFi）
+- mem-tail.service：socat 100.x.x.x:18089 → 127.0.0.1:18089（外网 tailscale）
+
+## 验证战果（全 PASS）
+1. persona：非流式问环境 →"跑在你电脑本地的 Bonsai-2-27B"；问性格 →"直接"
+2. recall 注入铁证：问"hindsight 在哪个端口"——无注入时瞎猜 3000/8080，注入后秒答 8888（5 hits 0.9s）
+3. 流式：SSE chunk 逐帧透传正常
+4. "记住"全链路：发"记住：主人的手机是红米K80，装了Chatbox" → retain rc=200（~60s LLM 抽事实）→ hs recall "主人手机什么型号" 首位命中 score 1.0996（实体消解 Involving: 主人）
+5. 端到端终极：新会话空上下文问"我手机是什么型号" → 答"红米K80。装了 Chatbox。"——跨会话记忆成立
+
+## 踩坑（2 个）
+1. recall 请求体带 "budget" 字段 422——这版 API 只认裸 {"query":...}（之前 agent 实证 max_results 无效，现在 budget 也无效，都别带）
+2. retain 422 自伤 bug：threading.Thread(args=([[...]],)) 多包一层 list → items[0] 是数组非对象 → pydantic 拒。curl/httpx 裸调都 200 唯独代理 422，靠 hindsight 日志无 RETAIN START 定位到校验层死
+3. hindsight 无单条 memory DELETE（只有整库 DELETE /memories）——排查期 3 条垃圾记忆留着（score 低，consolidation 自动弱化）
+
+## 手机端最终配置（Chatbox）
+- 家里：API Host http://192.168.x.x:18089/v1，路径 /chat/completions，key 随便填，模型名 ~/bigdata/gguf_dl/Ternary-Bonsai-2-27B-PTQ1_0.gguf
+- 在外：Host 换 http://100.x.x.x:18089/v1
+- 提高网络兼容性开关记得开（Android 明文 HTTP）
+
+## 短期记忆口径（答用户"45k够吗"）
+单会话 40960 tok ≈ 2-3 万汉字够用；Chatbox v1.23.2 对话压缩兜底；长期记忆不进 ctx 走 hindsight 按需注入（正是本方案）
+
+## git
+~/lrn/ai 4af4cc0（mem_proxy+persona 新增）、01172e9（args bug+budget 修复）
+
+## 记忆现状
+有效记忆：hindsight API 用法 ×2、llm gc 闸、bonsai 18087 部署、GPU 档教训、主人红米K80+Chatbox、chat 端口坐标
+观察：retain 单条 ~40-60s（bonsai LLM），批量/显式全异步不卡聊天

@@ -1,0 +1,30 @@
+# 战报：llm gui 双 GUI 启动器（-agent/-comfy）（2026-10-28）
+
+## 需求
+
+用户：`llm gui start` 与生图器统一成 `llm gui start -agent / -comfy`。
+
+## 实现（~/bin/llm gui 段，381-417）
+
+```
+llm gui start            # 默认 -agent：轨迹台 trail.py（原行为不变，向后兼容）
+llm gui start -agent     # 同上（显式）
+llm gui start -comfy     # 星铁生图器 pxv_gui.py
+llm gui stop [-agent|-comfy] / llm gui status [-agent|-comfy]
+```
+
+- status 不带参数显示两行（agent/comfy 各一）；带参数只显对应行
+- -comfy 对称联动：ComfyUI(8188) 离线时后台 `llm comfy start`（与 -agent 自动拉 bonsai 同构，GUI 先开不阻塞）
+- 已在跑不重开；`pgrep | grep -v $$` 防自杀匹配
+
+## 验证（真机全过）
+
+- `llm gui status` → 两行；`llm gui status -comfy` → 单行
+- `llm gui start -comfy` → 生图器真开窗（pxv_gui.log）；ComfyUI 已在线分支过
+- `llm gui`（无参默认）→ trail 照常 + bonsai 离线自动拉分支过
+- `llm gui status` → gui -agent RUNNING / gui -comfy RUNNING
+- bash -n syntax-ok
+
+## 备注
+
+~/bin 不在 git 仓（无 commit 动作）。

@@ -1,0 +1,54 @@
+# token 观测分析件（3D-2.6）施工日志 —— 2026-10-25 19:05
+
+目标：bonsai_agent.py 补 token 观测分析件（与 3D-2.5 同形态：纯观测零行为改动，≤80 行）
+结果：commit 2c2fefd，+62 行，六项验收全绿
+
+## 五件落地
+
+1. **think 真值入账**：_llm_once usage 消费扩吃 completion_tokens_details.reasoning_tokens
+   （OpenAI 式 .get 链缺省 0），_tok 扩 tk 累计/tn 入账轮数——字段缺席轮不入分母（cok 同口径）
+2. **构成画像 tok_profile(hist)**：五块=SYS/工具输出/压缩占位(condense tombstone+bt 占位)/think(assistant
+   正文 <think> 段)/其余正文，chars//3×k；k=真值 p/估算 pe 每轮滑动（入口校准一处=_llm_once 尾部）
+3. **收益账本**：cs=压缩累计省 tok+cf 次数（挂两处 condense emit 同门）/bs=预算截断省 tok
+   （_budget_truncate 截前后 chars 差//3）
+4. **画像输出 tok_line()**：cache_line 同族三挂点（goal 收尾/stats 命令/TTY 收尾），一行含
+   五块 tok+占比+账本线（压缩 N 次省 x/预算截断省 y/cache 命中 z%/think w tok）+k 现值；
+   save_sess meta 随 dict(_tok) 自动带 6 新键（零改动白捡，digest_zcode_src :57-61 SQLite 跨会话
+   记账对位判定：meta 落盘已覆盖，独立 SQLite 列不抄）
+5. **tok_spike**：轮间 prompt 增量 >8k fuse_log 一行纯记不拦
+
+## 施工前调研结论
+
+- digest_zcode_src：policy.ts:30-39 provider 真值优先=k 校准上游形态；manual.ts reasoning 独立投影
+  计费=think 件对位；condense marker tokensBefore/After=cs 账本形态
+- digest_topics opensquilla：token_estimation R4-5 估算坑 chars/4 非 bytes——k 按 chars 不按 bytes ✓
+- rag_code 补检（token usage accounting observability）：ARTEX 轻量计量账/全量记录分表、context-mode
+  per-turn capture 均与现设计同构，无新机制，设计未改
+
+## 验收记录（六项全绿）
+
+1. 守恒 PASS：五块和 1672 vs 全量 1673（0.06%<1%）
+2. 校准 PASS：模拟混合 10 轮波动 13.4%；真 SYS 三轮真引擎波动 0.2%（k=1.57）
+3. think 两档 PASS：mock 逻辑 0/0 vs 500/1 完美区分；真引擎实测 PrismML fork 不透传
+   reasoning_tokens（字段缺席合规缺席口径 tk=0；灰字流证明 reasoning 真实存在）——挂账：中转站
+   strong 档（deepseek 系）透传时 tk 自动入账
+4. 账本 PASS：cs 单压 2525/双压 6414 与 events 逐轮 saved 和一致；bs 28512 与 bt 文件差分和一致；
+   meta.tok 自动带 {tk,tn,cs,cf,bs,pe}
+5. 零行为 PASS：mock 同输入（固定两轮流）新旧版 11 事件 kind 序列+bash cmd/rc+content 逐一致，
+   5 轮同数零压缩触发，仅墙钟 t0 差异
+6. 三连验 PASS：py_compile / keep_abilities rc=0 / --help 冒烟 / 真 -a 会话 rc=0
+
+## 关键实测发现
+
+- **k 现值 1.57-1.71**（真 SYS 会话稳定）：chars//3 粗尺子对中文+代码混合 SYS 实际低估 ~60%——
+  正是任务点名要治的粗尺子病，k 一次性修正画像口径（判断侧不动，回写留 3B-6 评估）
+- 小 hist 下 k 虚高至 ~10（chat template 开销占比大，hist 侧不可见）；真会话 SYS 占大头后收敛
+- 真会话画像行实出：`[画像] SYS 5516(79%) 工具 60(0%) 压缩 0(0%) think 0(0%) 正文 1387(19%) ｜
+  压缩 0 次省 0 tok / 预算截断省 0 tok / cache 命中 92% / think 0 tok（0 轮真值）｜ k=1.71`
+- llama-server 透传 cached_tokens（92% 命中 2 轮）但不透传 reasoning_tokens——字段级差异如实入账
+
+## 施工坐标
+
+- patch 脚本 /tmp/patch_tok_obs.py（9 处 str.replace 锚点唯一）；单测 /tmp/tokobs/test_unit.py
+  （6/6 PASS）；零行为对比 runner+compare（PASS）
+- 施工后行号：_tok 定义 ~581/tok_profile+tok_line ~590-640/cs 挂点 1498+1707/bs 1568/挂点 3284+3350+3410

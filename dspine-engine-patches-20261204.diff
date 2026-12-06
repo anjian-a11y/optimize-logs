@@ -1,0 +1,459 @@
+# DSpine 引擎本地补丁全量归档
+# 生成: 2026-12-04 01:25:27  卡: 7900XTX 24G
+# 基准: ~/lrn/llama-dspine/dspine.tar.gz (2026-11-26 21:03, 打补丁前原始 fork)
+# 工作树: ~/lrn/llama-dspine/llama.cpp-dspine
+# 范围: 4608 源文件, 改动 6 个, 新增 0, 删除 0
+
+########## FILE: common/speculative.cpp
+--- a/common/speculative.cpp
++++ b/common/speculative.cpp
+@@ -193,6 +193,24 @@
+ 
+     std::vector<size_t> n_acc_tokens_per_pos; // number of tokens accepted per draft position.
+ 
++    // [spec gate] 最近接受率（按 token 计的 EMA）。投机解码不是稳赚：一次前向要验 n_max 个候选，
++    // attention 成本随 n_kv 线性涨，而长文上接受率会塌到 0.05–0.09，此时投机比原生还慢
++    // （33k 实测：真原生 25.7 tok/s，带 ngram 反而 24–26；DSpine 0.099 仍净赚 28.3）。
++    // 注意必须按草稿长度加权：等权平均会被"1–2 token 短草稿全收"抬到虚高（EMA≈1 而整体只有 0.08），
++    // 那样闸门永远不触发。
++    float   acc_ema      = 1.0f;   // = acc_ema_num / acc_ema_den
++    float   acc_ema_num  = 0.0f;   // 接受 token 数的 EMA
++    float   acc_ema_den  = 0.0f;   // 生成 token 数的 EMA
++    int64_t acc_n        = 0;
++    int64_t acc_skip     = 0;
++    int32_t acc_last_len = 0;
++
++    // [spec gate] 探针退避状态：连续低接受时探针间隔 16 → 32 → … → LLAMA_SPEC_PROBE_MAX，
++    // 接受率恢复后复位。避免"探针本身"在长上下文里成为主要开销（ngram m=48 一次要验 48 token）。
++    int32_t acc_probe_wait     = 0;
++    int32_t acc_probe_interval = 16;
++    bool    acc_gated          = false; // 仅在状态切换时打日志，便于诊断
++
+     // TODO: track performance of most recent calls
+     const bool gen_perf = true; // whether to generate performance stats.
+ 
+@@ -1219,6 +1237,19 @@
+             }
+             const int32_t n_rows = i_batch_end[seq_id] - i_batch_beg[seq_id] + 1;
+ 
++            // a prefill that starts at position 0 means the target rebuilt this sequence from
++            // scratch (prompt cache disabled, or a prompt sharing no prefix with the previous
++            // one). The draft cache still holds the old sequence, so it must be dropped here -
++            // otherwise every position is stale and all drafts get rejected.
++            if (batch_in.tokens[i_batch_beg[seq_id]].pos[0] == 0) {
++                const llama_pos dft_pos_max = llama_memory_seq_pos_max(llama_get_memory(ctx_dft), seq_id);
++                if (dft_pos_max >= 0) {
++                    LOG_WRN("%s: seq %d re-prefilled from pos 0, dropping stale draft cache (pos_max = %d)\n",
++                            __func__, (int) seq_id, (int) dft_pos_max);
++                    llama_memory_seq_rm(llama_get_memory(ctx_dft), seq_id, -1, -1);
++                }
++            }
++
+             // an M-RoPE image pins all its rows to one position, so a windowed draft
+             // cache cannot free cells for it - skip it, the draft can jump over the gap
+             const bool pos_pinned = batch_in.tokens[i_batch_beg[seq_id]].pos[0] == batch_in.tokens[i_batch_end[seq_id]].pos[0];
+@@ -1230,6 +1261,12 @@
+                 const int32_t n_chunk = std::min(n_ubatch, n_rows - offset);
+ 
+                 if (use_dev_features) {
++                    // the features are the target batch rows in the target's device buffer.
++                    // llama_decode() only enqueues the work, so the draft must not read that
++                    // buffer before the target forward has actually finished - otherwise it
++                    // seeds its KV with half-written features and every draft gets rejected.
++                    llama_synchronize(ctx_tgt);
++
+                     // the features are the target batch rows in the target's device buffer
+                     batch_inject.clear();
+                     for (int32_t i = 0; i < n_chunk; ++i) {
+@@ -1245,6 +1282,14 @@
+                                 __func__, rc, (int) n_chunk, (int) offset);
+                         return false;
+                     }
++                    if (getenv("DFLASH_TRACE")) {
++                        const llama_pos p0 = batch_in.tokens[i_batch_beg[seq_id] + offset].pos[0];
++                        const llama_pos p1 = batch_in.tokens[i_batch_beg[seq_id] + offset + n_chunk - 1].pos[0];
++                        LOG_WRN("dflash trace(dev): seq=%d n=%d pos=%d..%d dft_pos_max=%d n_ctx_dft=%d n_ctx_seq=%d\n",
++                                (int) seq_id, (int) n_chunk, (int) p0, (int) p1,
++                                (int) llama_memory_seq_pos_max(llama_get_memory(ctx_dft), seq_id),
++                                (int) llama_n_ctx(ctx_dft), (int) llama_n_ctx_seq(ctx_dft));
++                    }
+                     continue;
+                 }
+ 
+@@ -1275,6 +1320,14 @@
+                             __func__, rc, (int) n_chunk, (int) offset);
+                     return false;
+                 }
++                if (getenv("DFLASH_TRACE")) {
++                    const llama_pos p0 = batch_in.tokens[i_batch_beg[seq_id] + offset].pos[0];
++                    const llama_pos p1 = batch_in.tokens[i_batch_beg[seq_id] + offset + n_chunk - 1].pos[0];
++                    LOG_WRN("dflash trace: seq=%d n=%d pos=%d..%d dft_pos_max=%d n_ctx_dft=%d\n",
++                            (int) seq_id, (int) n_chunk, (int) p0, (int) p1,
++                            (int) llama_memory_seq_pos_max(llama_get_memory(ctx_dft), seq_id),
++                            (int) llama_n_ctx(ctx_dft));
++                }
+                 store_context_features(seq_id, n_chunk);
+             }
+         }
+@@ -3118,6 +3171,12 @@
+     // the draft context holds as many tokens per sequence as the target context
+     cparams.n_ctx = llama_n_ctx(ctx_tgt);
+ 
++    // the draft always keeps an f16 KV cache: the dflash block-attention kernels read it
++    // directly, and a quantized draft cache silently yields garbage drafts (acceptance -> 0).
++    // the draft is a 2B model with an 8k sliding window, so f16 costs only ~80 MiB.
++    cparams.type_k = GGML_TYPE_F16;
++    cparams.type_v = GGML_TYPE_F16;
++
+     // note: for small models maybe we can set this to the maximum possible draft from all speculative types
+     //       the extra memory for small models is likely negligible?
+     cparams.n_rs_seq  = 0;
+@@ -3136,12 +3195,20 @@
+ 
+         pimpl->model.reset(model_dft);
+ 
++        LOG_INF("%s: [diag] draft cparams: n_ctx=%u n_batch=%u n_ubatch=%u n_seq_max=%u kv_unified=%d swa_full=%d type_k=%d type_v=%d\n",
++                __func__, cparams.n_ctx, cparams.n_batch, cparams.n_ubatch, cparams.n_seq_max,
++                (int) cparams.kv_unified, (int) cparams.swa_full, (int) cparams.type_k, (int) cparams.type_v);
++
+         llama_context * ctx_dft = llama_init_from_model(model_dft, cparams);
+         if (ctx_dft == nullptr) {
+             LOG_ERR("%s: failed to create MTP context\n", __func__);
+             return;
+         }
+ 
++        LOG_INF("%s: [diag] draft ctx: n_ctx=%u n_ctx_seq=%u n_batch=%u n_ubatch=%u\n",
++                __func__, llama_n_ctx(ctx_dft), llama_n_ctx_seq(ctx_dft),
++                llama_n_batch(ctx_dft), llama_n_ubatch(ctx_dft));
++
+         pimpl->context.reset(ctx_dft);
+     } else if (spec_mtp) {
+         model_path = params.model.path;
+@@ -3403,12 +3470,25 @@
+     return spec->dparams[seq_id];
+ }
+ 
++static int32_t spec_gate_probe_min();
++static int32_t spec_gate_warmup();
++
+ void common_speculative_begin(common_speculative * spec, llama_seq_id seq_id, const llama_tokens & prompt) {
+     if (spec == nullptr) {
+         return;
+     }
+ 
+     for (auto & impl : spec->impls) {
++        // [spec gate] 新请求从头评估：上一个请求（比如 33k 长文）的低接受率
++        // 不能把随后的短任务（code/copy）的草稿也一起关掉。
++        impl->acc_ema            = 1.0f;
++        impl->acc_ema_num        = 0.0f;
++        impl->acc_ema_den        = 0.0f;
++        impl->acc_n              = 0;
++        impl->acc_gated          = false;
++        impl->acc_probe_wait     = 0;
++        impl->acc_probe_interval = spec_gate_probe_min();
++
+         common_time_meas tm(impl->t_begin_us, !impl->gen_perf);
+         impl->begin(seq_id, prompt);
+         impl->n_call_begin++;
+@@ -3429,6 +3509,26 @@
+     return result;
+ }
+ 
++// [spec gate] 调参旋钮
++// LLAMA_SPEC_MIN_ACC / LLAMA_SPEC_MIN_ACC_NGRAM : 阈值（0 = 关该类闸门）
++// LLAMA_SPEC_PROBE_MIN / LLAMA_SPEC_PROBE_MAX   : 探针起始间隔 / 退避上限
++// LLAMA_SPEC_WARMUP                             : 每个请求先跑几步取样再判断（0 = 立即判断）
++static int32_t spec_gate_probe_min() {
++    static const int32_t v = []() {
++        const char * env = getenv("LLAMA_SPEC_PROBE_MIN");
++        return env != nullptr ? (int32_t) atoi(env) : 128;
++    }();
++    return v;
++}
++
++static int32_t spec_gate_warmup() {
++    static const int32_t v = []() {
++        const char * env = getenv("LLAMA_SPEC_WARMUP");
++        return env != nullptr ? (int32_t) atoi(env) : 6;
++    }();
++    return v;
++}
++
+ void common_speculative_draft(common_speculative * spec) {
+     if (spec == nullptr) {
+         return;
+@@ -3452,7 +3552,69 @@
+         }
+     }
+ 
++    // [spec gate] 接受率闸门：见 common_speculative_impl::acc_ema 的注释。
++    // 模型草稿与 ngram 成本结构不同，阈值分开（0 = 该类型不启用闸门）：
++    //   模型草稿（DFLASH 等）草稿成本低，33k 上接受率 0.099 仍净赚（28.3 vs 真原生 25.7）→ 默认 0.05；
++    //   ngram 每步扫长历史，33k 上 0.09 的接受率净亏（26 vs 28.3）→ 默认 0.15。
++    // 关键：弃权时不要清 dp.drafting —— 那是整条串行链的"还要起草"标志，
++    // 清了会连累后面的 impl；弃权只是本 impl 本步不参与。
++    static const float spec_min_acc = []() {
++        const char * env = getenv("LLAMA_SPEC_MIN_ACC");
++        return env != nullptr ? (float) atof(env) : 0.05f;
++    }();
++    static const float spec_min_acc_ngram = []() {
++        const char * env = getenv("LLAMA_SPEC_MIN_ACC_NGRAM");
++        return env != nullptr ? (float) atof(env) : 0.15f;
++    }();
++    static const int32_t spec_probe_max = []() {
++        const char * env = getenv("LLAMA_SPEC_PROBE_MAX");
++        return env != nullptr ? (int32_t) atoi(env) : 256;
++    }();
++    static const bool spec_gate_dbg = getenv("LLAMA_SPEC_GATE_DEBUG") != nullptr;
++
+     for (auto & impl : spec->impls) {
++        if (spec_gate_dbg) {
++            static int64_t n_dbg = 0;
++            if (++n_dbg % 8 == 0) {
++                SPC_INF("spec dbg: %s call=%zu acc_n=%lld ema=%.3f gated=%d wait=%d int=%d\n",
++                        common_speculative_type_to_str(impl->type).c_str(), impl->n_call_draft,
++                        (long long) impl->acc_n, impl->acc_ema, (int) impl->acc_gated,
++                        impl->acc_probe_wait, impl->acc_probe_interval);
++            }
++        }
++        const bool is_ngram = impl->type == COMMON_SPECULATIVE_TYPE_NGRAM_SIMPLE ||
++                              impl->type == COMMON_SPECULATIVE_TYPE_NGRAM_MAP_K ||
++                              impl->type == COMMON_SPECULATIVE_TYPE_NGRAM_MAP_K4V ||
++                              impl->type == COMMON_SPECULATIVE_TYPE_NGRAM_MOD ||
++                              impl->type == COMMON_SPECULATIVE_TYPE_NGRAM_CACHE;
++        const float min_acc = is_ngram ? spec_min_acc_ngram : spec_min_acc;
++
++        if (min_acc > 0.0f && impl->acc_n >= spec_gate_warmup() && impl->acc_ema < min_acc) {
++            if (!impl->acc_gated) {
++                impl->acc_gated = true;
++                SPC_INF("spec gate: %s gated (ema=%.3f < %.3f)\n",
++                        common_speculative_type_to_str(impl->type).c_str(), impl->acc_ema, min_acc);
++            }
++            if (impl->acc_probe_wait > 0) {
++                impl->acc_probe_wait--;
++                impl->acc_skip++;
++                continue;
++            }
++            if (impl->acc_probe_interval > 16) {
++                SPC_INF("spec gate: %s probe (interval=%d, ema=%.3f)\n",
++                        common_speculative_type_to_str(impl->type).c_str(), impl->acc_probe_interval, impl->acc_ema);
++            }
++            impl->acc_probe_wait     = impl->acc_probe_interval;
++            impl->acc_probe_interval = std::min(impl->acc_probe_interval * 2, spec_probe_max);
++        } else if (impl->acc_probe_interval != spec_gate_probe_min() || impl->acc_probe_wait != 0 || impl->acc_gated) {
++            if (impl->acc_gated) {
++                impl->acc_gated = false;
++                SPC_INF("spec gate: %s recovered (ema=%.3f >= %.3f)\n",
++                        common_speculative_type_to_str(impl->type).c_str(), impl->acc_ema, min_acc);
++            }
++            impl->acc_probe_interval = spec_gate_probe_min();
++            impl->acc_probe_wait     = 0;
++        }
+         {
+             common_time_meas tm(impl->t_draft_us, !impl->gen_perf);
+             impl->draft(dparams);
+@@ -3460,6 +3622,7 @@
+         }
+ 
+         int n_drafting = 0;
++        bool produced = false;
+ 
+         for (llama_seq_id seq_id = 0; seq_id < (llama_seq_id) dparams.size(); ++seq_id) {
+             auto & dp = dparams[seq_id];
+@@ -3496,6 +3659,8 @@
+ 
+                     impl->n_gen_drafts++;
+                     impl->n_gen_tokens += result.size();
++                    impl->acc_last_len  = (int32_t) result.size();
++                    produced = true;
+                 }
+             }
+ 
+@@ -3504,6 +3669,16 @@
+             }
+         }
+ 
++        // [spec gate] 空手而归也记 0 样本（代价记 1 单位）：ngram 的历史扫描成本发生在
++        // draft() 里，产不出草稿时不会有 accept 回调，只记"成功样本"的话 EMA 永远学不到
++        // "这一步白干了"，闸门永远不触发（33k 实测：acc_n 卡在 2，ngram 每步白扫 37k 历史）。
++        if (!produced) {
++            impl->acc_ema_num = 0.85f * impl->acc_ema_num;
++            impl->acc_ema_den = 0.85f * impl->acc_ema_den + 0.15f;
++            impl->acc_ema     = impl->acc_ema_num / impl->acc_ema_den;
++            impl->acc_n++;
++        }
++
+         if (n_drafting == 0) {
+             break;
+         }
+@@ -3543,6 +3718,24 @@
+             impl->n_acc_tokens += n_accepted;
+         }
+ 
++        // [spec gate] 按 token 计的接受率 EMA，用于决定下一步还值不值得投机。
++        // 分子/分母各自做 EMA 再相除（= 按草稿长度加权），短草稿全收不会虚高。
++        {
++            const float gen = (float) impl->acc_last_len;
++            impl->acc_ema_num = 0.85f * impl->acc_ema_num + 0.15f * (float) n_accepted;
++            impl->acc_ema_den = 0.85f * impl->acc_ema_den + 0.15f * gen;
++            impl->acc_ema     = impl->acc_ema_den > 1e-6f
++                ? impl->acc_ema_num / impl->acc_ema_den
++                : 1.0f;
++            impl->acc_n++;
++
++            if (impl->acc_n % 64 == 0) {
++                SPC_INF("spec gate: %s ema=%.3f (acc %.1f / gen %.1f tokens, n=%lld)\n",
++                        common_speculative_type_to_str(impl->type).c_str(),
++                        impl->acc_ema, impl->acc_ema_num, impl->acc_ema_den, (long long) impl->acc_n);
++            }
++        }
++
+         impl->accept(seq_id, n_accepted, false);
+         impl->n_call_accept++;
+     }
+
+########## FILE: ggml/src/ggml-cuda/fattn.cu
+--- a/ggml/src/ggml-cuda/fattn.cu
++++ b/ggml/src/ggml-cuda/fattn.cu
+@@ -760,7 +760,21 @@
+     }
+ 
+     // AMD WMMA is faster than the tile kernel if the wide tiles with high arithmetic intensity can be utilized.
+-    if ((amd_wmma_available(cc) && gqa_opt_applies && Q->ne[0] <= 256) && Q->ne[0] != 40 && Q->ne[0] != 72 &&
++    // NOTE: on RDNA the WMMA kernel mis-computes multi-token (prefill) steps, corrupting KV/attention output
++    //       and degenerating long prompts into repeated tokens. Keep WMMA for single-token steps only;
++    //       GGML_CUDA_FA_WMMA_PREFILL=1 re-enables it for prefill, GGML_CUDA_FA_NO_WMMA=1 disables it entirely.
++    static const bool fa_no_wmma = getenv("GGML_CUDA_FA_NO_WMMA") != nullptr;
++    static const bool fa_wmma_decode_only = []() {
++#ifdef GGML_USE_HIP
++        const char * env = getenv("GGML_CUDA_FA_WMMA_PREFILL");
++        return env == nullptr || std::atoi(env) == 0;
++#else
++        return getenv("GGML_CUDA_FA_WMMA_DECODE_ONLY") != nullptr;
++#endif
++    }();
++    // Q is [head_dim, n_tokens, n_head, n_seqs]; only single-token steps stay on WMMA
++    const bool wmma_ok = !fa_no_wmma && !(fa_wmma_decode_only && Q->ne[1] > 1);
++    if (wmma_ok && (amd_wmma_available(cc) && gqa_opt_applies && Q->ne[0] <= 256) && Q->ne[0] != 40 && Q->ne[0] != 72 &&
+             Q->ne[1] * gqa_ratio_eff > (Q->ne[0] <= 128 ? 8 : 16)) {
+         return BEST_FATTN_KERNEL_MMA_F16;
+     }
+
+########## FILE: ggml/src/ggml-cuda/gated_delta_net.cu
+--- a/ggml/src/ggml-cuda/gated_delta_net.cu
++++ b/ggml/src/ggml-cuda/gated_delta_net.cu
+@@ -353,7 +353,9 @@
+         state_slot_stride = cache->slot_stride;
+     }
+ 
+-    {
++    // diagnostic switch: force the scalar GDN kernel so the MMA path can be ruled in/out
++    static const bool gdn_mma_disabled = getenv("GGML_GDN_MMA_DISABLE") != nullptr;
++    if (!gdn_mma_disabled) {
+         ggml_cuda_gdn_mma_args args = ggml_cuda_gdn_mma_args_from_tensor(dst);
+         args.state_out = state_d;
+         if (ggml_cuda_gdn_mma_launch(ctx.device, args, stream)) {
+
+########## FILE: ggml/src/ggml-cuda/ggml-cuda.cu
+--- a/ggml/src/ggml-cuda/ggml-cuda.cu
++++ b/ggml/src/ggml-cuda/ggml-cuda.cu
+@@ -4507,7 +4507,18 @@
+     }
+ 
+     // gated_delta_net -> cpy: scatter recurrent-state snapshots into the cache
+-    if (node->op == GGML_OP_GATED_DELTA_NET) {
++    // NOTE: the fused snapshot scatter corrupts the recurrent state for hybrid GDN models on
++    //       long prefills (upstream ggml-org/llama.cpp#29092). It is therefore OFF by default on
++    //       HIP; set LLAMA_GDN_FUSE=1 to re-enable it, LLAMA_GDN_FUSE_DISABLE=1 to force it off.
++    static const bool gdn_fuse_disabled = []() {
++#ifdef GGML_USE_HIP
++        const char * env = getenv("LLAMA_GDN_FUSE");
++        return env == nullptr || std::atoi(env) == 0;
++#else
++        return getenv("LLAMA_GDN_FUSE_DISABLE") != nullptr;
++#endif
++    }();
++    if (node->op == GGML_OP_GATED_DELTA_NET && !gdn_fuse_disabled) {
+         ggml_cuda_gated_delta_net_fused_cache fused_state_cpy;
+         const int nodes_to_skip = ggml_cuda_try_gdn_cache_fusion(cgraph, i, fused_state_cpy);
+         if (nodes_to_skip > 0) {
+
+########## FILE: src/llama-context.cpp
+--- a/src/llama-context.cpp
++++ b/src/llama-context.cpp
+@@ -447,6 +447,11 @@
+     LLAMA_LOG_INFO("%s: n_outputs_max         = %u\n",   __func__, cparams.n_outputs_max);
+     LLAMA_LOG_INFO("%s: n_outputs_max_per_seq = %u\n",   __func__, cparams.n_outputs_max_per_seq);
+ 
++    LLAMA_LOG_WARN("[diag] %s: n_swa=%u swa_full=%d swa_any=%d n_ctx=%u n_ctx_seq=%u n_batch=%u n_ubatch=%u type_k=%d type_v=%d n_layer=%u\n",
++            __func__, hparams.n_swa, (int) params.swa_full, (int) hparams.is_swa_any(),
++            cparams.n_ctx, cparams.n_ctx_seq, cparams.n_batch, cparams.n_ubatch,
++            (int) params.type_k, (int) params.type_v, hparams.n_layer_all);
++
+     if (cparams.n_ctx_seq < hparams.n_ctx_train) {
+         LLAMA_LOG_INFO("%s: n_ctx_seq (%u) < n_ctx_train (%u) -- the full capacity of the model will not be utilized\n",
+                 __func__, cparams.n_ctx_seq, hparams.n_ctx_train);
+
+########## FILE: tools/server/server-context.cpp
+--- a/tools/server/server-context.cpp
++++ b/tools/server/server-context.cpp
+@@ -4945,6 +4945,10 @@
+                         slot.prompt.tokens.keep_first(ckpt.n_tokens);
+                         common_sampler_copy(smpl_save.get(), slot.smpl.get());
+ 
++                        // [spec gate] 回滚路径也必须喂接受率反馈，否则长草稿（如 ngram 的 48 token，
++                        // 超过 n_rs_seq 时必走此分支）的 EMA 永远收不到样本，闸门形同虚设。
++                        common_speculative_accept(spec.get(), slot.id, accepted.size() - 1);
++
+                         return;
+
+################################################################################
+# 补丁清单：14 处改动逐条注释（依据 = ~/Desktop/logs/20261126-2030-Strata提速-总日志.md）
+################################################################################
+#
+# A. 正确性修复（不动就出错，非调优）
+#  A1  ggml-cuda.cu:4512    GDN->cpy 融合在 HIP 上默认关闭（LLAMA_GDN_FUSE=1 可开回）
+#                           病因：融合把 recurrent state 快照散射错，长 prefill 后模型输出退化成长串 3
+#                           依据：§22.1-22.6（上游 issue #29092），修复后 3980/7276 token 全部恢复正常
+#  A2  fattn.cu:765         AMD WMMA FA 只允许单 token（decode）走，prefill 回落 tile
+#                           病因：RDNA 上 WMMA 多 token 分支算错，污染 KV；decode 路径是对的
+#                           依据：§23.1 判定链第 9/10 步 + §23.3，prefill 代价 <1%~7%，decode 不变
+#  A3  speculative.cpp:1261 use_dev_features 分支前 llama_synchronize(ctx_tgt)
+#                           病因：llama_decode 只入队，草稿可能在目标前向写完前读到半截特征
+#                           依据：§21.3（当时实测未改变失败率，作为防御性修复保留）
+#  A4  speculative.cpp:3171 草稿 context 强制 type_k/type_v = F16
+#                           病因：dflash 块注意力 kernel 直接读草稿 KV，量化 KV 静默产出垃圾草稿（接受率->0）
+#                           依据：§20.7.3；代价约 80 MiB（2B 模型 + 8k 滑窗）
+#  A5  speculative.cpp:1237 从 pos 0 重新预填充时丢弃陈旧草稿 KV
+#                           病因：目标重建序列（前缀缓存关闭/无公共前缀）后草稿仍持旧序列，全位置失步
+#                           依据：§20.6.3 bug1（cache_prompt:false -> 整段 0 接受 -> 退化 16 tok/s）
+#
+# B. 接受率闸门（§25.2 / §26.2 五处修复，当前性能核心）
+#  B1  speculative.cpp:193  impl 字段：token 级 EMA(num/den 分别衰减再相除) + 探针退避状态
+#                           为何不能等权：1-2 token 短草稿全收会把 EMA 抬到 ~1.0，整体 0.08 也不触发（§26.1）
+#  B2  speculative.cpp:3552 闸门主逻辑：按 impl 类型取阈值，gated 后按 probe_wait 跳过，恢复后复位
+#                           关键：弃权只跳过本 impl，不清 dp.drafting（否则 ngram 一关把后面的 DSpine 一起灭）
+#  B3  speculative.cpp:3718 接受后更新 token 级 EMA（分子=接受数，分母=草稿长度）
+#  B4  speculative.cpp:3669 空手而归也记 0 样本（代价 1 单位）
+#                           病因：ngram 扫描成本在 draft() 内，产不出草稿时无 accept 回调 -> EMA 学不到"白干"
+#                           依据：§26.1 第 2 条（acc_n 卡在 1-2，每步白扫 37k 历史）
+#  B5  speculative.cpp:3470 begin() 每请求复位 EMA/门闩/探针
+#                           病因：33k 长文的低接受率会把后续 code/copy 也关掉（实测 code 149->96）
+#                           依据：§26.2「每请求复位」
+#  B6  server-context.cpp:4945 回滚（checkpoint）分支 return 前补 common_speculative_accept
+#                           病因：长草稿超 n_rs_seq(16) 必走该分支，原实现直接 return -> 永远收不到样本
+#                           依据：§26.1 第 2 条后半
+#
+# C. 旋钮与诊断（可删，不影响行为）
+#  C1  speculative.cpp:3509 spec_gate_probe_min() / spec_gate_warmup() 环境旋钮读取
+#  C2  speculative.cpp:3530 闸门 env：MIN_ACC(默认 0.05) / MIN_ACC_NGRAM(0.15) / PROBE_MAX(256) / GATE_DEBUG
+#                           ★ 注意：代码内模型草稿默认 0.05，但启动档 LLM27_MIN_ACC 覆盖为 0.15
+#                             —— 挂账③（中文接受率塌）有一个现成的可调点：模型草稿阈值放宽到 0.05
+#  C3  speculative.cpp:1282 / 1320  DFLASH_TRACE 打印每 chunk 的 pos 区间与 dft_pos_max
+#  C4  speculative.cpp:3195  [diag] 草稿 cparams / 实际 n_ctx_seq 打印
+#  C5  llama-context.cpp:447 [diag] n_swa / swa_full / type_k/v 打印（挂账⑦ SWA 假说用得上）
+#
+# D. 已知非补丁差异：无（基准包与工作树 4608 文件，仅上述 6 文件不同，新增 0 / 删除 0）
+                     }
+                 }
+

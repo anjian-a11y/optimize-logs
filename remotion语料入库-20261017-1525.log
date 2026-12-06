@@ -1,0 +1,30 @@
+[remotion 语料扩容 + 检索命中实测] 2026-10-17
+
+一、拉取
+- 第四批 156 仓全部成功（0 SKIP / 0 FAIL），落 ~/bigdata/code_src_extra，软链进 code_src
+- 补充 21 个通用 skill 仓（anthropics/skills、obra/superpowers、vercel-labs/agent-skills 等）
+- 唯一失败：jasonbadeaux/assembly-line（仓库已不存在）
+- remotion 本体 remotion-dev/remotion 1.2G 浅克隆
+
+二、入库
+- build-fts 增量完成
+- build-emb（文档片）两轮：302 仓 34,408 片 + 21 仓 20,144 片，共 54,552 片
+- 当前库：1193 仓 / 2,282,743 chunks / 961 万符号 / emb2 440,904 / emb3 1,927,569 / 文档向量 184,319，pending 0
+- 全程 GPU 满载，速度 15.5–19.4 片/s（md 大户 2000 片/仓上限，未降质量）
+
+三、代码改动（rag_code.py）
+1. EMB_SRV 支持 RAG_EMB_SRV 环境变量覆盖，可指向独立 CPU 嵌入实例做并行查询
+2. connect() 增加 PRAGMA busy_timeout=60000，读写并行时写者排队等锁，不再 5s 抛 database is locked
+
+四、命中实测（k=5）
+- "remotion useCurrentFrame spring interpolate 动画"：3/5 相关（噪声来自 spring-framework 的 FTS 词法碰撞）
+- "用 remotion 做字幕动画短视频"：4/5 相关（top1 为中文 remotion 口播 skill README）
+- "SKILL.md agent skill 规范 编写"：5/5 相关（strands skills 插件、addyosmani skill-anatomy、EverOS agent_skill schema 等）
+
+五、服务状态
+- bonsai 已恢复 @18087；qwen3-emb 自动降 CPU @18091（单 query ~80ms）
+- 测试用 18093 CPU 嵌入实例已停止
+
+六、未做
+- 未把 remotion SKILL.md 复制进 agent_skills：检索已能命中，复制会造成内容重复与陈旧，按需再定
+- ruff 未安装，未跑；python 语法编译通过

@@ -1,0 +1,25 @@
+# 特莉波卡五家泳装横评（2026-11-16 22:28~22:35）
+
+## 矩阵
+
+每家一张，seed 42，832x1216，w0.8，1x5 网格：
+
+| 变体 | 底模/线 | 泳装词来源 | 提示词要点 |
+|---|---|---|---|
+| maikazi-eps | NoobAI-XL-v1.1 / dpmpp_2m/karras/cfg6 | **官方** | teliboka, mole under eye, low twintails, white swimsuit, frilled bikini, white hairband |
+| IL-eps | 同上 | 无官方词（通用引导） | (single facial mark:1.1), hair flower, black flower, white swimsuit, frilled bikini |
+| 4in1-eps | 同上 | 无官方词（通用引导） | Tebolika, Tebolika-Gothic, facial mark, black and white swimsuit |
+| V5-anima | anima-aesthetic-v1.1 / euler/simple/cfg4 | **官方** | tpolika(swimsuit), official alternate hairstyle, two side up, 发饰+黑白泳装 |
+| V2anima-anima | 同上 | **官方** | 同上 |
+
+- 通用 CORE 不写发型（drill/side up 交给各家触发词管）
+- 输出：lora_compare/1116_2228/（swim5_grid.png + 5 单图）
+- 桌面：~/Desktop/特莉波卡五家泳装横评.png（已开图）
+
+## 脚本
+
+cursor_work/comfy_swim5.py：按 line 分流装载（eps=CheckpointLoaderSimple / anima=三节点外挂），网格 1x5 TH384。全 5 图正常落，网格直出无返工。
+
+## 收尾
+
+- ComfyUI 已停（llm start bonsai 可回）

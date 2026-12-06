@@ -1,0 +1,94 @@
++ cd ~/lrn
++ xargs -r kill
++ pgrep -f 'llama-server.*18090'
++ sleep 3
++ xargs -r kill
++ pgrep -f 'llama-server.*18088'
++ sleep 4
++ ok=
++ GGML_BACKEND_PATH=/usr/lib/ollama/cuda_v13/libggml-cuda.so
++ LD_LIBRARY_PATH=/usr/lib/ollama:/usr/lib/ollama/cuda_v13
++ setsid nohup /usr/lib/ollama/llama-server -m ~/bigdata2/models/Qwen3-Embedding-0.6B-Q8_0.gguf --host 127.0.0.1 --port 18088 --embeddings --pooling last -c 4096 -ngl 99 -b 16384 -ub 2048 -fa on --no-webui
+++ seq 1 45
++ for i in $(seq 1 45)
++ grep -q ok
++ curl -s --noproxy '*' http://127.0.0.1:18088/health
++ sleep 2
++ for i in $(seq 1 45)
++ grep -q ok
++ curl -s --noproxy '*' http://127.0.0.1:18088/health
++ ok=1
++ break
++ '[' -z 1 ']'
++ echo '=== emb srv up (c=4096 b=16384 高吞吐档) ==='
+=== emb srv up (c=4096 b=16384 高吞吐档) ===
++ python3 -
+  emb 193 chunks (16.4/s)
+  emb 276 chunks (17.6/s)
+  emb 383 chunks (17.8/s)
+  emb 519 chunks (17.4/s)
+  emb 613 chunks (17.9/s)
+  emb 816 chunks (18.5/s)
+  emb 995 chunks (18.9/s)
+  emb 1165 chunks (19.1/s)
+Traceback (most recent call last):
+  File "<stdin>", line 14, in <module>
+  File "~/lrn/ai_rag_tool/rag_code.py", line 389, in build_emb
+    flush()
+    ~~~~~^^
+  File "~/lrn/ai_rag_tool/rag_code.py", line 358, in flush
+    vec = _emb_batch([r[2] for r in buf])
+  File "~/lrn/ai_rag_tool/rag_code.py", line 255, in _emb_batch
+    with urllib.request.urlopen(req, timeout=600) as r:
+         ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.14/urllib/request.py", line 187, in urlopen
+    return opener.open(url, data, timeout)
+           ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.14/urllib/request.py", line 493, in open
+    response = meth(req, response)
+  File "/usr/lib/python3.14/urllib/request.py", line 602, in http_response
+    response = self.parent.error(
+        'http', request, response, code, msg, hdrs)
+  File "/usr/lib/python3.14/urllib/request.py", line 531, in error
+    return self._call_chain(*args)
+           ~~~~~~~~~~~~~~~~^^^^^^^
+  File "/usr/lib/python3.14/urllib/request.py", line 464, in _call_chain
+    result = func(*args)
+  File "/usr/lib/python3.14/urllib/request.py", line 611, in http_error_default
+    raise HTTPError(req.full_url, code, msg, hdrs, fp)
+urllib.error.HTTPError: HTTP Error 500: Internal Server Error
++ '[' 1 -ne 0 ']'
++ echo 'FATAL: rebuild fail'
+FATAL: rebuild fail
++ tail -30 /tmp/emb_qwen_srv3.log
+1.13.333.580 W srv          stop: cancel task, id_task = 1494
+1.13.333.580 W srv          stop: cancel task, id_task = 1493
+1.13.333.581 W srv          stop: cancel task, id_task = 1492
+1.13.333.581 W srv          stop: cancel task, id_task = 1491
+1.13.333.582 W srv          stop: cancel task, id_task = 1490
+1.13.333.582 W srv          stop: cancel task, id_task = 1489
+1.13.333.583 W srv          stop: cancel task, id_task = 1488
+1.13.333.584 W srv          stop: cancel task, id_task = 1487
+1.13.333.584 W srv          stop: cancel task, id_task = 1486
+1.13.333.585 W srv          stop: cancel task, id_task = 1485
+1.13.333.585 W srv          stop: cancel task, id_task = 1484
+1.13.333.586 W srv          stop: cancel task, id_task = 1483
+1.13.333.586 W srv          stop: cancel task, id_task = 1482
+1.13.333.587 W srv          stop: cancel task, id_task = 1481
+1.13.333.588 W srv          stop: cancel task, id_task = 1480
+1.13.333.589 W srv          stop: cancel task, id_task = 1479
+1.13.333.589 W srv          stop: cancel task, id_task = 1478
+1.13.333.590 W srv          stop: cancel task, id_task = 1477
+1.13.333.590 W srv          stop: cancel task, id_task = 1476
+1.13.333.591 W srv          stop: cancel task, id_task = 1475
+1.13.333.591 W srv          stop: cancel task, id_task = 1474
+1.13.333.592 W srv          stop: cancel task, id_task = 1473
+1.13.333.592 W srv          stop: cancel task, id_task = 1472
+1.13.333.593 W srv          stop: cancel task, id_task = 1471
+1.13.333.594 W srv          stop: cancel task, id_task = 1470
+1.13.333.691 E srv    send_error: task id = 1573, error: Context size has been exceeded.
+1.13.333.691 I slot      release: id  2 | task 1573 | stop processing: n_tokens = 1895, truncated = 0
+1.13.333.994 E srv    send_error: task id = 1538, error: Context size has been exceeded.
+1.13.333.995 I slot      release: id  3 | task 1538 | stop processing: n_tokens = 1034, truncated = 0
+1.13.335.294 E srv  update_slots: decode() failed: Context size has been exceeded.
++ exit 1

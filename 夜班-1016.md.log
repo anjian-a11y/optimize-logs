@@ -1,0 +1,82 @@
+# 夜班总战报 2026-10-16（约 22:30 接班 → 06:00 交班）
+
+## 一、终局数字（04:00 全部收官）
+
+| 项 | 值 |
+|---|---|
+| code.db repos | **801 仓**（765 → +36 仓，FTS done 801 / emb done 800） |
+| chunks | **2,032,715**（198 万 → 203.3 万） |
+| symbols | 8,371,978 |
+| chunk-emb | **392,734 全嵌**（GPU 21-28/s 四轮） |
+| doc-emb | **95,532**（+13,158：112 仓 doc 级缺口 GPU 23.3/s 补齐，564s） |
+| db size | 15.51 GB |
+| 一条龙终态 | 四轮 bfts/bemb 双 rc=0，stats 全绿 |
+| 检索验证 | browser-use/unblob/dspy/letta-code/semantic-kernel(README doc 路首位) 全可召回 |
+| agent_server 冒烟 | 18090 一发回"活着"：OpenAI 壳→agent_loop(六闸)→bonsai 全链通 |
+
+## 二、A 案收官（ACLOS 逆向救场程）
+
+- **01:18:22 goal_accept prog=1 rc=0，22 分钟一程过**（前夜 3 程全烧的同一任务）
+- report.md 47KB：8 件判定矩阵（MEW 70%/PECompact 90%/DxLib DXA 80%/.ace 段熵 8.00）+ 76 节 + 信任边界（8 件导出表全空=零直接滥用面；2 件 subsystem=3 设备驱动）
+- 战报：`~/Desktop/logs/ACLOS-A案救场-1016.md.log`
+
+## 三、六闸体系（bonsai_agent.py 四 commit）
+
+commit 链：e96f2f0(1016a) → 482ff72(1016b) → bb9aa75(1016c) → c4c7430(1016d)
+
+| 闸 | 内容 | 治什么 |
+|---|---|---|
+| ①XML 方言尾剥洗 | 模型吐非标闭合 | 格式漂移 |
+| ②danger_gate 措辞分叉 | 危险命令判别 | 误杀/漏杀 |
+| ③DANGER_DISK 位置化 | 磁盘危险按位置判 | 中间层误报 |
+| ④bash_unclosed 截断检测 | 未闭合块 | 半条命令炸场 |
+| ⑤gate_400 | HTTP 400=ctx 顶爆→先 compact 再重试 | -c 续跑丢水位首轮撞顶（A 案三连败实证） |
+| ⑥-c 水位恢复 | ptok 回灌 + 超线加载即预压 | ⑤的根治前置 |
+
+关键教训：
+- **HTTPError⊂OSError**：except 顺序敏感，HTTPError 分支必须在前，否则 400 被传输级重试吞掉原样再 400
+- **ptok 水位**：save_sess 存 ptok，-c 加载不回灌 = 首轮无预压缩直接撞 45k 顶
+- **PTQ BPE 压缩率高**：重复文本 token 远低于 chars/4，冒烟造数 40 条 197KB 只算 44418 tok 蹭过，52 条 256KB 才真触发 400 验闸
+- 全部冒烟 PASS；agent_server.py（18090 OpenAI 壳）import bonsai_agent 复用 agent_loop，六闸自动继承
+
+## 四、rr4b 端口根治（fc69273）
+
+- 18090 三方撞车：agent_server（常驻）+ pyGoat 靶 + rr4b（弹性）——常驻优先，rr4b 迁 **18093**
+- 涉及：~/bin/llm + llamasrv_rr4b/bonsai_ptq10/qwen3emb4b_big 三 sh，16 处替换
+- 真冒烟复现原炸场链全通：`llm stop bonsai` → rr4b 18093 health ok → `llm start bonsai` 全恢复
+- 坑：patch 用 mkstemp+os.replace 后权限 600 盖掉 755 → "权限不够" → chmod 755 补上（patch 脚本纪律 +1 条）
+
+## 五、入库与拉取
+
+**第一批 13 仓**（0dcloud 主 + gh-proxy 回退）：逆向向 pe-sieve/DIE/retdec/suricata/yara 等
+**第二批 12 仓**（BATCH2 DONE 02:01:01）：smolagents/autogen/crewAI/openai-agents-python/adk-python/yara-x/volatility3/pefile/LIEF/speakeasy；unicorn 已存在 SKIP
+**第三批 16 仓**（BATCH3 DONE 02:35:24，零 FAIL，0dcloud 8.7MB/s）：
+- agent 向：letta/agno/browser-use/open-interpreter/fastmcp/dspy/haystack/semantic-kernel/composio/mcp-agent
+- 逆向向：androguard/Il2CppDumper/AssetStudio/de4dot/unipacker/unblob
+- 入库：bfts +29597 chunks → GPU emb 391754 → stats 800 仓
+**letta 主仓文档化发现**（03:0x）：letta-ai/letta 2026 改组成纯文档引导仓（312K 零代码），真代码迁 `letta-ai/letta-code`（TS/npm，agent harness/TUI/App Server/channels）——补拉 98M → +5206 chunks/30311 syms → GPU emb 392734 → **801 仓终局**。检索验证：`letta-code` 直查 cemb 首位命中 src/agent/
+**入库链**：bfts 全量（780 仓）→ b4 GPU 大批（385421/385421）→ 一条龙二段（+4 仓至 784）→ 三批 16 仓（至 800）→ letta-code 补救（801）
+**检索验证**：逆向 query 命中 pe-sieve/DIE/retdec/suricata/yara；agent query 命中 litellm/langchain/MCP-Universe；三批新仓 browser-use（browser_use/dom/service.py cemb 首位）/unblob/dspy/letta-code 全可召回
+**甄别坑**：code_src 目录是 owner/repo 两级命名（iBotPeaches/Apktool、skylot/jadx 已在库，防重复拉取）
+**doc 级 emb 补缺（c3，03:1x~04:00）**：发现 112 仓 done_emb=0（近三批新仓只跑了 chunk 级 build-emb2，doc 级 build-emb 漏跑）——CPU 档 0.4/s（187min 判死）→ 停 bonsai 切 qemb GPU 23.3/s，13158 行 564s 嵌完，emb done 800/801（唯一缺席 = 零 chunk 的 strands-agents 残仓）。doc 路终验：semantic-kernel README emb 首位命中
+**c2 判定弃**：战报知识入 rag_vec 无真实增益——agent_mem/agent_skills 蒸馏层由 mem_warm（rg 命中直贴）召回自有闭环，harvest_skill 是打靶战报专用解析器
+
+## 六、六闸动态回归
+
+goal 任务（/tmp/regress_1016/ 三文件）：验收通过 + 技能沉淀（agent_skills/261016-*.md）+ 记忆蒸馏（agent_mem/261016-0223-*.md）全链正常。
+
+## 七、挂账项（次日处理）
+
+1. ~~strands-agents 拉取~~ **已销账（1016 白天）**：真凶是 0dcloud 节点拒**匿名** git 流（非仓级 401）——token URL 内嵌鉴权后同节点 10.4MiB/s 满速，880 py/4806 chunks 已入库可检索。token 存 ~/.config/gh_pull_token（600），详见 ~/Desktop/logs/strands拉取-token通道-1016.md.log。残骸 4 目录已清。**遗留：emb 段 4806 chunks 待晚间 GPU 批**
+2. **pyGoat vs agent_server 18090 潜在冲突**：daystart 拉不起 pyGoat（打靶维护态，低优先）
+3. agent_server sessions 无淘汰机制（低风险，不修）
+4. rev 工具 datetime utcfromtimestamp deprecation（ космет）
+5. **rr4b 停后半死进程致 bonsai 冷启动 CUDA 竞态**（03:0x 实证一次）：`llm stop bonsai` 编排停 rr4b 后进程未全退（半死占 126M×2 显存），bonsai 拉起时 cublas_handle 分配失败崩在 warmup decode——`llm start bonsai` 内置清尸 + 手动重试即愈（第二次一拉即活）；后续在 start 前加 sleep 8 显存回收缓冲，未复发。若再现：重试 `llm start bonsai` 即可
+6. **build-emb3（L2-full 全量 203 万 chunks 深嵌）试验挂起**：查询侧 fusion 未接（产数据无消费方），大档（-c 16384）吞吐未实测定生死——夜班尾段 2h 烧低优先级试验不值，留给白天决策。断点=emb3 表 maxcid，kill 任意点可续
+7. **emb 级缺口运维坑**：新增仓只跑 build-emb2 会漏 doc 级 build-emb（本次 112 仓缺口实证）——今后入库一条龙应三连：build-fts → build-emb2 → build-emb（后者 CPU 档 0.4/s 判死，需停 bonsai 切 qemb GPU 23/s）
+
+## 八、环境交接态
+
+- bonsai 18087 RUNNING（chat 终档）/ bge 18088 CPU / qemb 18091 CPU / rr4b 18093（停，概念端口）/ agent_server 18090 常驻
+- 磁盘 ~18G free；code.db 15.51GB
+- 拉取日志 /tmp/night_pulls2.log、/tmp/night_pulls3.log；emb 日志 /tmp/bemb2_2.log、/tmp/bemb3.log、/tmp/bemb4.log；一条龙 command_id abfeb801 / 57502181（均已 Exited 0）

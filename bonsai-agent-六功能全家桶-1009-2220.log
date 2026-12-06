@@ -1,0 +1,28 @@
+# bonsai agent 六功能全家桶（2026-10-09，commit 89621dc，+133 行）
+
+## 功能清单
+1. 危险命令确认闸（danger_check）：rm -r*（一律拦 v1 从严）/dd/mkfs/fdisk/
+   shutdown/chmod -R/chown -R/git --force/覆盖重定向已有文件（~/ expanduser），
+   命中黄字暂停 y/N，拒绝则回灌"此路不通换路"。SYS 落盘铁律从提示词升机械执行。
+   豁免：/tmp /dev/null 重定向、单文件 rm、>>追加、chmod +x。
+   全程 fuse_log 审计（danger_gate），触发频率数据说话再调豁免面。
+2. token 账本（_tok）：prompt/completion/调用数累计（含 compact 内部调用），
+   输入态敲 stats 随时查。填上"用了多少 token"答不上的缺口。
+3. toolcall XML 机械翻译闸（parse_toolcall）：<tool_call> JSON 中的
+   arguments.command/cmd/code/script 直接提取执行，不再回灌求改格式；
+   解析失败落原 toolcall_drift 回灌兜底。12 连发实证：漂移救不回，翻译才是解。
+4. think 留痕路径提示：fuse 掐断/KI 打断的续想回灌附
+   /tmp/agent_think_<pid>.log 路径，think 里写好的代码 agent 可 tail 自取。
+5. goal 模式：-a "任务" 直跑；-A "验收命令" rc!=0 回灌重跑（3 程 × 40 步）。
+6. 存档分支：save 名/load 名/slots 列表；slot 已存在不覆盖（铁律）。
+
+## 验证
+- 拦 11 条全过 / 放行 11 条全过 / toolcall 翻译 3 例过
+- 修一 bug：覆盖重定向 ~/ 开头目标漏 expanduser → cat > ~/x 漏拦，已修
+- py_compile 过，555 锁回，git 89621dc
+
+## 设计取舍记录
+- rm -rf /tmp/x 也拦（从严起步）——agent 清草稿会多问一次，
+  嫌烦时凭 danger_gate 审计数据加 /tmp 豁免，不猜
+- 翻译命中时含 XML 的 reply 原样入史，模型看 XML+执行结果闭环成立
+- 危险闸 input 的 KI 直通 main 打断路径（回输入态），行为正确

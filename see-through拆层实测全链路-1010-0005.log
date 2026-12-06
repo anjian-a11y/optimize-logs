@@ -1,0 +1,48 @@
+# see-through 拆层实测全链路打通（2026-10-10 00:05）
+
+用户拍板"停 agent 直接测"。从模型拉齐到平面图→20+图层全程闭环，ST_EXIT=0。
+
+## 模型状态
+- layerdiff3d：9.5G 24/24 全齐（前段已拉完）
+- marigold：前段中断剩 2 主件 .incomplete；发现旧下载进程 PID 220178 其实活着
+  （跨上下文丢了命令记录但进程在拉，10MB/s），停掉误开的重复下载后由旧进程拉完 3.1G
+- 教训：上下文压缩后命令 ID 失效 ≠ 进程死了，先 fuser/pgrep 查锁持有者再动手
+
+## 五轮 OOM 攻坚（8G 卡 vs SDXL 管线）
+1. 裸跑：fp32 载入爆（.to 阶段 7.07G）
+2. +PYTORCH_CUDA_ALLOC_CONF 同爆（分配器治不了常驻超量）
+3. 管线释放 patch（release_layerdiff/release_marigold，跑完即 del+empty_cache）：
+   发现单管线 layerdiff 自己常驻 bf16 就 7G+（魔改 UNetFrameConditionModel）
+4. diffusers enable_group_offload：魔改 KDiffusion pipeline 没这方法；
+   diffusers 0.32 也无 hooks 模块（0.33+），ComfyUI venv 不能乱升级
+5. 终版（手写 block 级 offload，三步）：
+   a. 管线释放：inference_psd.py 主循环 layerdiff 完→release→marigold→release
+   b. _block_offload(unet)：down/mid/up blocks 留 CPU，register_forward_pre_hook
+      搬 cuda / forward_hook sync 后搬回；小组件（vae/trans_vae/CLIP×2 ~1.1G）常驻
+   c. 第一版挂在"外壳层(conv_in/time_emb)留 CPU"上翻车（weight cuda input cpu），
+      修：unet 外壳小组件（几十 MB）常驻 cuda，激活全程 cuda，只搬参数
+
+## 依赖补齐（comfyui_venv）
+pycocotools、matplotlib（走 0dcloud 代理 pip）；hf CLI 在 venv bin 下（PATH 无）
+
+## 实测参数（已沉淀 env_facts.md）
+cd ~/lrn/see-through && PYTHONPATH=$HOME/lrn/see-through/common:$HOME/lrn/see-through/inference/scripts \
+PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True \
+~/lrn/comfyui_venv/bin/python inference/scripts/inference_psd.py \
+--srcp 图 --save_dir 目录 --resolution 1024 --group_offload --tblr_split
+- PYTHONPATH 必带（utils 模块在 common/ 下）
+- 大图先 PIL thumbnail 缩 1024（测试图 3495×4943→724×1024）
+- 单条闭合：llm stop bonsai; ...推理...; llm start bonsai（ bonsai 已复活 18087 ✓）
+
+## 战果
+- 输入：/tmp/psb_layers/FLAT_composite.png（PSB 六层合成图，正好验拆层还原）
+- 输出 /tmp/st_out/st_test/（12M）：
+  layerdiff 13 部位 PNG（front/back hair, face, eyelash, eyebrow, eyewhite, ears,
+  neckwear, topwear, handwear, bottomwear, legwear, footwear, tail, wings, objects）
+  + marigold 每层 _depth.png 深度排序 + optimized/ 左右分件（tblr_split）
+- 时长：layerdiff 两组各 30 步 3m13s/组（6.45s/步）+ marigold 批 7m31s ≈ 全程 9 分钟
+- 显存峰值 6.1G 稳（GPU 87-100% 满载）
+
+## git
+~/lrn/see-through 仓 1a8def0：8G 卡适配（inference_utils.py +52 行含 _block_offload/
+release_*，inference_psd.py 主循环插释放调用）。此仓无 git 身份，用 -c 单次参数提交

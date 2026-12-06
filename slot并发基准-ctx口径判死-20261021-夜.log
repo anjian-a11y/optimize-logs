@@ -1,0 +1,44 @@
+# slot 并发基准——ctx 口径判死 + 并行吞吐定量（2026-10-21）
+
+引擎：PrismML fork llama-server（PID 1360035，:18087，-c 45056 -b 256 -fa on -ctk/ctv q4_0 --spec-type ngram-mod）
+脚本：/tmp/ctx_ladder.py → bench_v3/v4/v5/v6（验证完可清）
+
+## 一、ctx 口径判死（用户质疑"/slots 4×45056 是不是总共 45k"——不是）
+
+- /props: total_slots=4，每 slot n_ctx=45056
+- 阶梯实测：单请求 38091 tok 全 OK（若均分 11264 必 400）
+- 2×23.8k 并发同时 OK（飞行 KV 合计 47.6k > 45k 总池假设）
+- **结论：4 slot × 45k 独立 KV（总 180k），每并行会话独享整 45k**
+- v3 飞行轮询：conc4 时 slot id 0/1/2/3 全 busy——真并行非排队
+
+## 二、吞吐定量（真实代码内容 = bonsai_agent.py 前 12k 字符续写）
+
+| 场景 | 结果 |
+|---|---|
+| pad 重复文本（v3） | 单流 245 / 4 路总 296 tok/s——ngram spec 接受率≈100% 的假繁荣，不代表真实负载 |
+| 真实代码冷启（v4） | 单流 45.8；聚合 46→33→27 随并发降——prompt 重处理污染读数（4×4k 无缓存） |
+| 真实代码缓存全命中（v5） | 单 39 / conc2 58 / conc4 85 tok/s——但 105 那路系 spec 污染（用户识破） |
+| v6 修正（3 轮+spec率） | conc1 干净基线 40；conc4 三轮 67/75/80，干净流各 25-28 |
+
+**干净判据**：扣 spec 水分，conc4 聚合 ~55-65 tok/s vs 单路 40 → **decode 真实加速 1.4~1.6×**
+spec 在代码续写上接受率 0-82% 随机（上下文模式复读时命中），是 bonus 非底仓。
+
+## 三、机理
+
+- 三元模型 decode 是显存带宽瓶颈（权重读取），batch 4 摊薄访存 → 聚合吞吐涨
+- prompt 处理（~500-600 tok/s）与 decode 抢 GPU：并行会话首填（各 4-6k tok）成本显著，
+  cache_prompt=True + 每会话固定 slot 跨轮复用是并行设计必需项
+- ngram spec 与多 slot 并发兼容（v6 R1 同批一路 75% 接受率同时其余路正常）
+
+## 四、对 staged 程2 块池并行的设计输入
+
+- ctx：块会话水位 10-20k << 45k/slot，4 路无压力（总 KV 180k）
+- decode 增益 1.4-1.6× + 块会话跑 bash（CPU）时 GPU 空隙被兄弟会话填 → 程2 整段估 1.3-1.8×
+- 并行度建议 4（满 slot）；主会话编排走 CPU 不占 slot
+- 坑：块会话间不得共享 slot（cache 失效→每轮重吃 4-6k prompt 处理，v4 实证聚合反降）
+
+## 五、待办
+
+- run_goal_staged（L1638-1668）串行 while 循环改并行调度：块池取 4 块并发 run_goal，
+  各自验收勾选，失败块不勾留断点
+- 引擎拉起脚本失联存疑：~/lrn/ai/llmasrv_bonsai_ptq10.sh 不存在但引擎活（pgrep 实参为真源）

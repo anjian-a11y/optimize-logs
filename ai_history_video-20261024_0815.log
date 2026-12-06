@@ -1,0 +1,34 @@
+# ai_history_video 评帧闸落地战役（1023 夜班 → 1024 晨收尾）
+
+## 战役时间线
+- 1023 夜班：llm go 8 里程碑循环跑 r9→r12；r9 48MB 健康版出片
+- 用户 r9 三反馈：火柴人没动 / 骨骼很怪 / 没有争吵
+- 三连黑止损：agent 连续产出黑屏壳（r13 负样本：深底+白字论文信息，vl 判别力实证在线）
+- 决策：搭 vl 评帧闸替代人工看片
+
+## vl 双件套（已固化 commit 3f954c2 + 4c24677）
+- ai/llamasrv_qwen25vl.sh：port 18092，Qwen2.5-VL-7B Q4_K_M + mmproj Q8，guard 自治踢 bonsai + bge/qemb 降 CPU
+- ai/vl_judge.py：remotion still 七点位抽帧 → 灰度初筛(<30 黑屏直接 fail 不烧 vl) → qwen2.5-vl 单帧语义评分 → spots[1,3,5] 配对帧 pose_changed 判"没动" → fails 清单直出 GO_FB
+  - 双层缓存：still 按 comp+帧+源码 mtime；verdict 按 prompt+图 md5
+- 显存换挡纪律：vl(5.5G) 与 bonsai(7.4G) 8G 硬互斥；评完 pkill 18092 → llm start bonsai（bonsai 启动不认识 vl，必须手动踢）
+
+## 1024 晨：r12 破案与修复（本日主战果）
+1. tsc 修复链：L4927 `})}`→`}))}` 语法错 → L4782 重复 import stick_figure 删 → L593 NamingScene 与 L4932 重名（旧版改名 R8NamingScene）→ L4858 poseFromKeyframes 自造 API 改 r8 同款正弦打字动画
+2. SearchReplace 静默回滚第三次实证（L230 调用点改名没落盘，函数定义落了）→ 重打成功；对 def 块/调用点的替换后必须 grep 验证
+3. **r12 评帧惨败 → 破案 AbsoluteFill flex 陷阱**：
+   - 评帧：7 抽帧点 5 黑屏（turing/naming 幕灰度恒 17.2/16.4）+ 配对 3/3 判静止
+   - 排查：md5 全不同(帧没冻结) → PIL 区域亮度(火柴人/键盘区 max<40 零渲染) → 红探针 rect 也不渲染 → 语法错探针证实编译路径 → 根因：**Remotion AbsoluteFill 自带 display:flex，场景 svg 无 position:absolute 被 R10Background 占满后推出视口整块消失**；SceneDartmouth 带 absolute 所以唯一正常幕（@1944 五火柴人）
+   - 连带破案：R11TitleOverlay/R11ProgressBar 裸 <g> 挂 HTML div（SVG 命名空间非法）永不渲染 → 补 svg 壳
+   - 修复后评帧：单帧 7/7 pass，灰度 17→58
+4. 残留（交 GO_FB 给 agent 修）：@432 画面空洞 / @1188 typing 摆幅 ±0.1rad 60 帧难辨 / @2700 dartmouth 中段静止 / @4212+@4968 naming 幕纯文字壳
+5. 重渲 r12 mp4（旧 6.7MB 为修复前废片）；渲染中踩坑：非阻塞 RunCommand 状态假阴性（npx 分层 spawn 追踪丢失，三个渲染并发）→ pgrep 清理只留正确路径进程
+
+## 工具坑记录
+- pgrep -x remotion 永不命中（npx 下进程名 node）→ 以 mp4/tsx mtime 判渲染活动
+- remotion render 输出路径写 ~/lrn/out/ 下会静默落到别处/失败；项目内 out/ 才对
+- 非阻塞长任务状态回报 Exited ≠ 真退，必 pgrep 复核
+
+## 挂账
+- go 收官时序：agent 退出前 kill go 主循环壳（timeout 是 agent 父进程不受伤），否则下一轮立即占住 bonsai，评帧换挡窗口消失
+- staged -S 并行轮、-b 512→1024 实测未做
+- ~/bin/llm go 分支（8 里程碑 DIRS+GO_FB+--concurrency=16）仍未 commit

@@ -1,0 +1,105 @@
+# harness 大战役全志（2026-10-21 晚 开打 → 2026-10-26 凌晨 F 批收官）
+时间：2026-10-26 凌晨整理
+性质：两日大战役总账（取代前份小日志 harness收官-F4验收-GUI立项-1026T2330.log，该份只覆盖 10-25 夜单段）
+主战场：~/lrn/ai/bonsai_agent.py（2033 行 → 4649 行，净 +2616）
+
+═══════════════════════════════════════════
+一、战役时间线（施工方考古定谳版）
+═══════════════════════════════════════════
+
+**10-21 晚**：施工战役开打。2670c03（21:09）= harness 三增项落底座——此即"施工前干净版"，后被定为基线 B 档导出。
+**10-21~24**：夜班 agent 自研自上（1021T2345 日志原话"验收投影闸 commit 10035fb，夜班自研自上"）+ Trae 手动批，共 8 件（2B 系列：回灌治理/记忆 hindsight/上下文压缩三级链等）。
+**10-24 11:35**：zcode 装机（~/.zcode backup mtime 实锤）；11:34 /opt/ZCode app.asar（341MB）落盘。
+**10-25 00:12**：zcode CLI 首跑；00:43 产出 digest_zcode.md（解包版——zcode 首跑半小时即解剖自己的 asar，按 minified bundle 字节偏移解构 goal/subagent）。
+**10-25 07:49**：第一个 zcode 施工 commit（2B-1）。
+**10-25 09:30**：digest_zcode_src.md（源码版）——开源仓 zai-org/ZCode 已按补仓一条龙拉入 ~/lrn/ai/rag_src/ZCode/（343M，gh-proxy 通道），109k 行 core 通读，与解包版互为印证。
+**10-25~26**：3D 批 + F 批五连全落（详见下）。
+**10-26 凌晨**：F 批收官（d458c8a），GUI 战役立项重定向（fork ZCode）。
+
+═══════════════════════════════════════════
+二、施工战绩总账（commit 链）
+═══════════════════════════════════════════
+
+**3D 批**：
+- 3D-1 柔性链+lint_on_write（29eaaa7，+130/-10）：S3 步数 128→77 -40%，首错清零，T3 治愈
+- 3D-2 journal+三振（1b649da，+123/-14）：17/17 桩测+回归全绿；后续裁决撞车 F-4/F-2（3D-4 件1 ⊂ F-4 件2、件3 ⊂ F-2 件1+三振）
+- 3D-4：用户误报出结果后自纠实际未发；件2 code tag 补闭合（~5 行独苗）已补发车捎带
+- 3D-5：销账（②并入 F-1 件1、①闸不放行挂账）
+
+**F 批五连**（PHASE3F 十二件+观测件）：
+- **F-1 验收治理三件**（3812fd8，+237/-5）：判官信封 goal-verifier（main chat 无工具纯判分 JSON schema 两试 cap=3 blocked impossible 首判即停 judge_tok 入账）/ Schema 闸（<out_schema> 声明 mtime≥发车 bool 不冒充 integer 闸先于判官）/ receipt 台账（delegate 回执 {tool,target,rc,bytes_out} nbytes utf-8 对齐）
+- **F-2 循环边界三件**（75e5e74，+168/-28）：退出闸账本 _EXIT 四态 done/turns_cap/error/user_stop（fuse_log exit_reason 落账，continue_run 否决一次奖 3 步 bounded 收束）/ 持久 shell 三件套（_bash_syntax_gate bash -n 预检+_bg_probe waitpid 探活收尸+ajobs 阻塞等待）/ 异常驱动截断 _fault_step（连续故障丢最旧保最新 _eids 同步裁，同因满 3 降级报错退出）——桩测 41/41
+- **F-3 上下文工程四件**（202886f）：七节 Working Memory（identity/task/facts/decisions/artifacts/open_questions/next_steps，KEEP/UPDATE/APPEND 三纯函数）/ 确定性活动指导块（五维加权时近度/频次/任务相关度/来源权重/未被否决，400/1200 字符预算装箱超弃不截半）/ 三层渐进披露（元数据常驻/正文触发载入/附属按需，SYS -2462 字节）/ crewAI 全历史并发摘要对拍（6×60KB 三轴全败弃用保持现状）——桩测 33/33
+- **F-4 工具面两件**（54eb92c，+252/-1）：签名→schema 九步链（任意 Python 函数声明自动生成 TOOLS_SCHEMA 兜底通道，fastmcp function_parsing 同构）+_schema_audit 一致性校验+--schema-check CLI；错误分类表→自愈闸（_ERR_CLASSES 五类正则序表+_ERR_STRATEGY 策略链+指纹单发防风暴，hexstrike 同构取分类+策略不入概率评分）——桩测 26/26 验收方复跑实证
+- **F-5 KV/slot 观测四件**（d458c8a，+55）：_slots_snap/_kv_slot_obs/fuse_log kv_slot 门（slot 归属 ptok 精确匹配 4-slot 并发分流，api/slot 双源交叉验证）+prefill/生成占比 [perf] 段（timings 采集，生成主导则缓存收益封顶即知）——轻施工重观测零行为改动
+
+**验收方独立验收记录**：F-1（§二十一：三件码上实证+keep_abilities 三连验+_schema_gate 四例 4/4）/ F-4（§二十四：特征码全实证+三连验+桩测 26/26 复跑）/ F-5（§二十五：特征码链全中+py_compile RC0）；F-2/F-3 施工方自报验收+验收方码上特征抽验（§二十三/§二十二）。
+
+**PK_TABLE.md 至 §二十五**；PHASE3F 十二件+观测件全清。
+
+═══════════════════════════════════════════
+三、基线考古与对照卷（验收方线）
+═══════════════════════════════════════════
+
+- **施工方身份定谳**：zcode 10-24 装机、10-25 00:12 首跑——10-22~24 的 8 件是夜班 agent 自研自上+Trae 批，非 zcode 施工
+- **基线三档**：A=a814f69（仅排除 zcode）/ **B=2670c03（施工转化批前干净底座，已导出 baseline_pre_zcode/bonsai_agent.py 2033 行 md5 3bddb769953411809b47beaf78cb611a）** / C=1be1e56（连三增项都无）
+- **PHASE3G 对照卷**：G-1 基线起服跑 S 系（keep_abilities :298 import 缺属性就地 stub，双样防漂移，三主指标=步数差/首错数/RC 稳定度）+G-2 PK_TABLE 基线对照账；时机=合体回归落底片后
+- **评审材料**：ai_review_pack_20261025.txt（236KB 4101 行，FILE1 成品 3697 行版/FILE2 keep_abilities 379 行/FILE3 PHASE3G）+桌面 S 系成绩单（12 行全量+演进对比：S3 128→77 步 -40% 首错 2→0/S4 rc1→rc0/S2 人工→全自动八事件/S1 四版本零回归）
+
+═══════════════════════════════════════════
+四、战役级裁决与论证（用户令）
+═══════════════════════════════════════════
+
+- **过拟合定谳**：格式层绑定 ~60 行/3800≈1.5%（代码侧 50 行+SYS 教学段 9 行）；结构层 98%+ 模型无关（机械闸只做结构不判语义使然）；真偏在阈值调参（bonsai 45056ctx/56tok/s 环境绑定）+S 系尺子场景定向。证伪实验挂账：中转站恢复后 deepseek-v4.1-flash 迁移对照。
+- **SYS 四段结构**：SYS_CORE 56 行（纪律 47+格式教学 9）/SYS_ENV_TOOLS 25 行/SYS_ENV_IDX 26 行/SYS_GOAL_NOTE 4 行——主体本机向，非模型绑定。
+- **完备性论证**：F 落完=单机单模型 harness 结构面完备；边界外四缺口（MCP 接入/多 agent 协作/跨模型迁移实测/实战负载）归下战役。
+- **代码封版裁决（10-26）**：F 批后不再加新 goal——四梁全落，再立=过工程；唯一独苗 3D-4 件2 已捎带；尾声加大件风险>收益。
+- **MCP 不接入裁决（10-26）**：bash 即万能 MCP；常驻进程成本 8G 吃不起+工具清单注入炸 SYS 与 F-3 件3 瘦身反向对冲；收编仓=机制内化（静态可桩测）vs MCP=运行时外挂，与机械闸哲学相反。MCP 真价值归下战役：多 agent 互通/bonsai 能力 MCP server 化对外输出（优先做 server 不做 client）。
+- **原创性口径**：自主实现+机制借鉴（非"重构"）——码纯自写物理上无逐字复制可能，借鉴的是设计（commit"同构"锚点），独立工程判断铁证（hexstrike 概率评分无实据不入/crewAI 对拍三轴败即弃用），比 industry 更诚实（每件标来源仓+行号）。
+- **glm 解禁**：rules 中转站模型禁令整节删除（10-25），3 千万 glm-5.3 token 入围夜战池。
+
+═══════════════════════════════════════════
+五、GUI 战役立项（PHASE3H v2，10-26 定向）
+═══════════════════════════════════════════
+
+- **v1 教训**：goose desktop/OpenHands 前端多源借鉴路线被用户否——风格拼凑+组件兼容病+用户只要 zcode 风格操作（"极其欣赏 zcode 的风格和操作特点，不想参考别的"），v1 作废。
+- **v2 质变：fork ZCode 开源仓**（github.com/zai-org/ZCode，智谱快照门三天后开源自证，Apache 2.0）——不从零搭壳，直接换芯：packages/desktop（Electron）+packages/ui（React+Zustand）全继承，改造面=provider 对接 18087+agent 运行时换 bonsai 子进程托管+事件桥+三个 bonsai 特有观测面板（fuse_log 时间线/S 系看板/goal 发车台）。
+- **双源就位**：~/lrn/ZCode/（token 通道满速 11.47MiB/s clone 343M，fork 施工位）+rag_src/ZCode/（gh-proxy 入库 343M，语料只读位，digest_zcode_src 已消化 109k 行）——严格分位纪律。
+- **zcode 考古定谳（用户问"之前 dig 的 zcode 码哪来的"）**：双源双 digest 互证——解包版（/opt/ZCode app.asar 341MB minified bundle，zcode 10-25 00:43 自解剖）+源码版（开源仓 10-25 09:30 通读）；PK_TABLE §十一 mem_warm 治理的 61440 常量锚自源码版 core/src/memory/recall/index.ts:14。
+- **发车序**：H-0 起服考古（pnpm bootstrap+dev:desktop 原样跑通）→H-1 provider 换芯→H-2 agent 换芯→H-3 观测面板→H-4 打包分发（.desktop+AppImage）。
+- **工具链**：Node 24.14.0+pnpm 10.33.2（官方 mise.toml 单一真相）。
+
+═══════════════════════════════════════════
+六、token 池与施工方状态（10-26 凌晨）
+═══════════════════════════════════════════
+
+- 主力池剩 ~2000 万（F 批烧完）；flash 池 2 亿深水区（面板粗活专用）；glm-5.3 3000 万解禁入池
+- 施工方 zcode 挂机干活（B-3 进行中，**未彻底落盘**；3D-4 件2 捎带同批）
+- 本地 bonsai 池（合体回归/G 对照用）与中转池不冲突
+
+═══════════════════════════════════════════
+七、遗留挂账汇总（截至 10-26 凌晨，按优先级）
+═══════════════════════════════════════════
+
+**进行中**：
+1. B-3（zcode 施工中未落盘）
+2. 3D-4 件2 code tag 补闭合（捎带批）
+
+**收口三连（F 批收官后）**：
+3. F-3 挂账垃圾档清理（agent_mem/agent_skills 测试残留）
+4. 合体 S 全套回归（顶点底片落 PK_TABLE 独立节；烧本地 bonsai）
+5. PHASE3G 基线对照（2670c03 起服跑 S 系，keep_abilities :298 stub）
+
+**下周期**：
+6. GUI 战役 H-0 开打（fork ZCode）
+7. smoke 存量红裁决（smoke_dp 4/10/smoke_s5 12/6，合体回归时）
+8. F-2 真端点 S2/S3 回归（引擎拉起后）
+9. 3B-5 B 段（key 到位）/3D-2.5/3B-3/3B-4 触发闸/3D-1 崩溃路径 gen_tok 盲区
+10. 中转站恢复后 deepseek-v4.1-flash S 系迁移对照（过拟合证伪）
+11. MCP server 化输出（多 agent 战役）
+
+═══════════════════════════════════════════
+八、一句话总结
+═══════════════════════════════════════════
+
+两日大战役：2033→4649 行（+2616），3D 批+F 批五连+验收治理三件全落，机械闸哲学从口号落成 25 张表账；基线考古定谳施工方身份，对照卷就位；MCP/封版/过拟合三大裁决收官；GUI 战役 fork ZCode 定向完成——harness 结构面完赛，转 GUI 换芯战。

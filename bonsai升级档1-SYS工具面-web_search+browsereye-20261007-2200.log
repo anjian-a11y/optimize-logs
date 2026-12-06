@@ -1,0 +1,33 @@
+# bonsai 升级档1 SYS 工具面战报 2026-10-07
+
+## 交付物
+1. ~/lrn/ai/web_search.py —— Bing 搜索 CLI（agent 联网查资料能力，此前为零）
+2. bonsai_agent.py SYS prompt +10 行服务工具面（555 锁，patch os.replace 两连，py_compile 全过）
+3. env_facts.md 同步两行（搜索 + 浏览器）
+commit df6b1b4
+
+## 搜索引擎选型（三条路实测）
+- DDG lite：代理通、页面通，但 anomaly challenge 判 bot（"Unfortunately, bots use
+  DuckDuckGo too"，cc=botnet）——出口 IP 被标，死路
+- Bing ensearch=1 国际版：curl 能过（带首页 cookie 时结果好），但 urllib 无论带不带
+  cookie/预热一律 0 结果或纯垃圾推荐流（废文网/党建设计/蜜桃传媒）——指纹级风控
+  （urllib HTTP/1.1 TLS 指纹 vs curl HTTP/2），死路
+- cn.bing.com 中国区：直连免代理、无风控、结果相关（fastapi 三条全官网）——定案
+- 解析：b_algo 分块 + h2>a 取标题 + u=a1<base64url> 解包真 URL + b_lineclamp2 摘要
+
+## SYS 新增（模型可见）
+- 联网查资料：web_search.py 用法 + "先搜再答别凭记忆猜版本" + 英文查询偏中文源时
+  用 browsereye 开 bing/google
+- 浏览器：12401 三端点（/render 截图、/net XHR 链 SPA 逆向首选、/act 交互链）
+- browsereye 复用价值高：curl 抓 SPA 空壳时 agent 有真浏览器兜底
+
+## 冒烟（pipe 喂任务，27B 实跑）
+任务：web_search 查 FastAPI 最新版 + /net 看 HN 请求链
+- exit=0，两步全完成，终答质量高
+- 过程亮点：当时 web_search 还是 ensearch 垃圾版，agent 连试 5 个 query 全垃圾后果断
+  换 PyPI JSON API 交叉验证拿到 0.142.2——SYS"先搜再答"生效 + 自主 fallback 能力在
+- /net 调用正确：HN 是 SSR，正确判读 api_first 空、6 条全静态资源
+- 冒烟会话污染了 last.json（还原被路径白名单挡），用户 -c 进去 clear 即清
+
+## 未做（后续档）
+- 档2 任务后台化+队列 / 档3 验收闸 / 档4 跨会话记忆——用户未拍板

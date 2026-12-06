@@ -1,0 +1,35 @@
+# 3B-5 rolling summary 施工日志（2026-10-26，bonsai_agent llm condenser 扩族）
+
+## 任务
+给 _llm_condense（2B-7 产物）扩 rolling summary：摘要滚动维护而非每次重生成。
+A 段桩验立即可打（中转站坏无 key），B 段真端点验收挂账。范围 ≤60 行。
+
+## 前置阅读
+digest_oh_condenser.md 全文（:27-29 RollingCondenser SOFT/HARD 分层；§3.2 摘要
+自我延续 summaries-are-also-summarized；§4 组合思路）+ digest_topics.md :893
+（gemini/zcode 新轨 rollingSummary processor 形态）+ PHASE2 全局纪律 +
+rag_code 检索 "rolling summary context management"（strands summarizing_
+conversation_manager 命中，同族形态确认）。
+
+## 施工（commit b38ffc5，净 +36 行 3438→3473，patch /tmp/patch_bonsai_3b5.py 4/4 锚点）
+1. _ROLL_HEAD 合并提示词常量（四节同门保真）
+2. _llm_merge(old_sum, seg)：旧摘要+新段增量合并，×0.8 缩新段重试 2 次
+3. _llm_condense 池内检测「[前段已压缩]」占位段→走 rolling；败回退一次性
+   （原 6 试路径零动）→再败降截半（既有链）
+4. 旧摘要取回形态=hist 占位段（project 可重放，condense 事件 summary 双通道）
+
+## 验收（全过）
+- test_3b5_rolling_summary.py 12/12：
+  R1 数学账 3 段连续压缩：后续轮 rolling 89466 字符 vs 一次性全段重摘要
+     201150 字符（累计被忘原文全量重发口径）→ 省 55.5% ≥50% 门
+  R2 四节保真+eids 对齐+condense 事件留痕
+  R3a roll×3 败→回退一次性成功落位；R3b 全败 6 试 llm_fail=1 降截半
+  R4 weak 零行为（借 2B-7 S1 三场景新旧版逐字节一致）
+- 2B-7 回归 18/18；gem 预算层回归 40/40
+- 三连验：py_compile OK / keep_abilities 冷启动跳过 / --help RC=0
+  （引擎离线按纪律 6 不跑在线轮）
+- 施工记录 PK_TABLE.md §十八
+
+## B 段挂账（key 到位后补验，不阻塞 A 段收口）
+S2 用例强端点 compact 三连发，condense token 消耗实测对比（一次性 vs 滚动）。
+PTQ 摘要质量 1011 红线同判：真端点质量不达标则 rolling 层维持 strong-only 灰度。

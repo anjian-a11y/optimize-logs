@@ -1,0 +1,12 @@
+# bonsai edit 柔性匹配链 + lint 反射（1025 两件同源 aider）
+
+## 交付（已 commit 29eaaa7）
+- 件1 柔性链：exact/strip("\n") 失配后三策略递降救回——_blank_replace 去空行再比 / _relindent_replace 逐行缩进差表（均匀平移广义化，new 相对结构保真）/ _ws_replace 剥公共缩进+统一前缀；全尽才回灌
+- 件2 lint_on_write：bash 前台落盘 .py 即时 py_compile，失败 [lint] 前缀附本轮回灌；追加模式/rc≠0 跳过（同 file_write append 口径）
+- patch：/tmp/patch_bonsai_flex.py + /tmp/patch_bonsai_s2.py（os.replace 过 444 锁，7 锚全唯一）
+
+## 验收
+- 策略链 6/6（≥4/6 门）：空行差 B1丢/B2多加/B3混合 + 缩进差 I1体层过缩/I2全flush/I3公共基错位；miss 反例正确回灌
+- lint 4/4：坏 py 触发 [lint] 一次、好 py 零误报、追加/rc≠0 跳过
+- ruff 零新增（101 全预存；新增 1 处 PLW1510 与 file_write 既有 24 处同风格）；py_compile 过
+- keep_abilities：S1 RC=0 过 / S4 RC=0 过（答中+回取+注入全绿）；S2 RC=0 过（63 步 42258tok 耗时 1321s，与基线 63 步一致零漂移，谓词重跑 True）；S3 RC=0 过（77 步 44850tok 1012s，首错 0，三任务谓词 3/3——基线 128 步/首错 2，步数 -40%、首错清零：柔性链本地救回省回灌轮次的预期收益实证；token 口径含 2c2fefd think 真值入账不可直接与旧基线比）

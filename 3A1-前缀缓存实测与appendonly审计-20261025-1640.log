@@ -1,0 +1,45 @@
+# 3A-1 前缀缓存命中率实测 + append-only 纪律审计（2026-10-25 15:34-16:40）
+
+任务：bonsai_agent.py 前缀缓存实测（真 goal 任务≥6轮 + compact 触发）+ hist 修改点全量审计 → PK_TABLE.md 十三节。
+结论先行：**零改码零修复零 commit**（审计零中段插入点）；稳态命中率 93.6%（剔骤降轮 96.4%、中位 98.6%）远超 50% 线，⑤ 三因子无需修复动作、证据录档。
+
+## 交付物
+- PK_TABLE.md 「十三、3A-1 前缀缓存实测与 append-only 审计」（:586-696）
+  - 13.2 Run A 缓存实测表 22 有效轮（轮次/prompt/P未命中/命中率列）
+  - 13.3 Run B 18 轮表 + Run C 41 请求三段画像（compact 真骤降主证 + slot 迁移证）
+  - 13.4 审计表 14 修改点逐点判定
+  - 13.5 三因子证据 / 13.6 结论与挂账
+- bonsai_agent.py 零触碰（444 锁完好，mtime 15:26 未变）
+
+## 实测环境
+- bonsai 18087（PrismML fork，n_slots=4, kv_unified=true, LRU 选 slot，n_ctx_slot 45056）
+- 口径：命中率 = 1 − P/prompt；prompt=events.jsonl meta.ptok（客户端 usage），P=引擎日志 print_timing "prompt eval time / N tokens"（未命中实际 eval 数）
+- /metrics 未开，日志行是引擎侧唯一真值源
+
+## 关键数字
+- 真冷启动 0.0%（新 slot 无残留 KV，Run B 轮1：7397/7397）
+- 暖 SYS 冷启动 83.4%（Run A 轮1：P=1156/6969，上个会话同 SYS 前缀被统一 KV 复用）
+- 稳态（Run A 轮2起 21 轮）：均值 93.6% / 剔骤降 96.4% / 中位 98.6%；总 prompt 231,374 tok 实 eval 17,546，缓存省 92.4%
+- 轮形态：q 到达轮 99%+；obs 回灌轮 82-89%（新 obs 正常增量）
+- microcompact 截断轮：39-45%（单轮事件，次轮恢复 98%+；Run A 轮22 与 Run B 轮10-18 互证）
+- 全量 compact（Run C 轮36→37）：88.8%→39.5%（P=10035，重 eval 10k），1 轮重建前缀、第 2 轮回常态
+- slot 迁移（Run C 轮9-10，烧干 8k×2 后 LRU 换 slot）：4.7%→58.4%→98.8%，2 轮恢复
+
+## 审计结论（13.4 全表摘要）
+- 全文件 hist 零 .insert()、零中段切片赋值、零重排；唯一 hist.pop() 在尾部（:1707 零字总结，EvList 已挂账 shortcut）
+- delegate_reap :2535 = 尾部 append ✅（:2542-44 是 delegate 台账非 hist）
+- mem_warm = 会话首问一次性前缀，_mem_done 冻结 ✅；SYS = main 入口定型一次，会话中零动态 ✅
+- 工具回灌 ~30 处全部尾部追加 ✅
+- 中段改写仅压缩族两处（compact :1376-1398 / microcompact :1444-1455），设计内，缓存代价已实测（39-45% 单轮、1 轮恢复）且换 prompt 永久缩减
+- EvList 只有 append 通道，结构上封死中段写
+
+## 机制互动新知（本批最大发现）
+- microcompact 是常态会话压缩骤降主源：12 条尾窗让大 obs 在 3 个 q 内老化被截，每截一次前缀失效一轮
+- compact 常空转：食源被 microcompact 先吃（Run B saved=0 实证）；真动刀需微压缩够不着的形态（大 assistant/验收闸消息）
+- 烧干双重代价：token 浪费 + slot 迁移近全量重 eval（Run C 轮9 4.7%）
+
+## 现场
+- 测试产物：/tmp/cache_test_3a1/（run_a/b/c.log + report.md + tty/big*.txt），会话事件 ~/.bonsai_agent/sessions/last.events.jsonl（4 个 full_state 段 = closeout 旧档 + Run A/B/C）
+- 引擎侧数据：/tmp/llm_bonsai.log（Run A=97-543 行 / Run B=544-868 / Run C=869-末尾）
+- Run A 任务验收闸 exit=1 死循环系任务令 grep -q md5 大小写笔误（report 写 "## ④ MD5"），非 agent 病；SIGTERM 262581 干净收断（goal=interrupted 落事件流）
+- Run B/C compact 连击 1/3 记账（saved<saved_min），断路器未熔断，无残留状态

@@ -1,0 +1,12 @@
+--- target=4000 actual_tokens=4000
+prefix4000 p=4034   pp=583   tg=35.2  acc=-       meanlen=-     gen=800   draft=0    wall=   30s
+--- target=8000 actual_tokens=8000
+prefix8000 p=8034   pp=552   tg=34.2  acc=-       meanlen=-     gen=800   draft=0    wall=   31s
+--- target=9000 actual_tokens=9000
+prefix9000 p=9033   pp=478   tg=33.8  acc=-       meanlen=-     gen=800   draft=0    wall=   26s
+--- target=16000 actual_tokens=16000
+prefix16000 p=16034  pp=510   tg=32.6  acc=-       meanlen=-     gen=800   draft=0    wall=   39s
+--- target=33000 actual_tokens=33000
+prefix33000 p=33034  pp=450   tg=27.7  acc=-       meanlen=-     gen=800   draft=0    wall=   67s
+--- target=50000 actual_tokens=50000
+prefix50000 p=50034  pp=383   tg=24.7  acc=-       meanlen=-     gen=800   draft=0    wall=   77s

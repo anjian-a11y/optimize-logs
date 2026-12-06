@@ -1,0 +1,45 @@
+# 三阶段分层闸首测 r40 + 调度员固化 patch（2026-10-20 00:35~01:10）
+
+## 背景
+用户定方向：AI 临场当调度员（设计/分发/整合）不可持续——九轮视频任务全靠 AI 分发，
+按"两次实证升机械闸"该固化成 harness。三项落地：
+1. bonsai_agent -S 三阶段（设计 task_plan.md → 实现逐块 → 拼接+终验，独立 ctx）
+2. mem_digest 升级四节结构化日志（任务/产物/命令/坑）——agent 版桌面 logs 同构
+3. 借鉴 planning-with-files（OthmanAdi 仓：task_plan/findings/progress 三文件 + Stop hook）
+
+## patch 链（~/lrn/ai 仓）
+- 739b626：run_goal_staged + -S flag + mem_digest 结构化 prompt（max_tokens 400→700）
+- 82202a0：run_goal 加 final 参数——**首测抓到的设计缺陷**：程1 验收 test -s task_plan.md
+  过闸即触发收尾三钩子，把中间态蒸馏成脏日志（"产物=task_plan.md"）；staged 中间程
+  final=False 跳过。脏文件已清。
+
+## r40 实测（NEXT.md [中]项：扫光速度脉冲）全程
+- 程1 设计：读码定位 1627 行扫光 → 推演发现 f*speed 跳变问题 → 相位累加方案 →
+  task_plan.md 落盘（4 块各带锚点/验收/终验三连）。质量高。
+- 程2 实现：cp r39→r40 + fedit 相位累加（1578-1583）+ Root.tsx 注册 + tsc 0 错 +
+  nohup 渲染 + kill -0 阻塞跟随等待 → 1500/1500 62.1MB。
+  亮点：plan 里漂成 useRef（Remotion 反模式），实现时自己纠正回确定性 for 循环。
+- 程3 拼接终验：没找到 task_plan.md（把相对路径脑补成 ~/lrn/ai/，find 全盘超时）→
+  不知道程2 已渲完 → 重渲一遍（幂等覆盖，浪费 5min）→ 终验三命令亲自跑全绿。
+- 产物：video_r40.mp4 62.1MB/50s/1080p；Composition_r40.tsx 101KB；Root.tsx 三注册。
+  r38/r39 原文件未动。
+
+## 闸验证
+- mem_warm rag_code 预检索：复现同 query 命中 dlazy-ai GradientWordSweep.tsx（扫光
+  组件语义相关）→ 注入生效（程1 hist 已被 last.json 覆盖，侧证：首轮 ctx 6.8k 含参考）。
+- 三阶段价值实证：三程 ctx 各 23k/21k/13k 峰值，无一贴 37k 线；设计推理（跳变论证）
+  与实现（fedit+验收）分灶，think 预算不互抢。
+
+## 遗留 bug（下次修）
+1. **agent_loop 终答互锁**（r39/r40 两连实证）：无 -A 路径纯文本总结被"逼续"回灌、
+   再答被"跨轮重复论断"阻断——死循环，两次手动 StopCommand 收。修法候选：终答
+   检测到纯文本且任务卡含验收意图时直接判定收工。
+2. **staged 程3 断层**：prompt 需加"先核对现状（ls/验收预跑），已完成块不重做"，
+   防找不到 plan 就重渲。程3 prompt 也应锚定 plan 绝对路径。
+3. 程2 收尾 mem_digest 仍会落（旧代码进程跑的）——内容恰好完整（程2干了全部活），
+   留用；新代码下程2 不落。
+
+## 待办
+- 修互锁 bug + 程3 prompt 补现状核对（小 patch）
+- 桌面 logs 入 rag_vec（AI 侧记忆检索，未做）
+- NEXT.md 剩余 3 小项可继续 -S 跑（卡片颜色插值/落地光带/顶部呼吸）

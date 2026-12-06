@@ -1,0 +1,61 @@
+# WorkBuddy 打不开排查战报（20261108 09:56）
+
+现象：WorkBuddy 5.6.2（/opt/WorkBuddy/workbuddy，1028 装机）今早 09:37 桌面两次启动失败，窗口出不来。
+现状：已修复，pid 1820414 窗口可见、renderer 健康（修复时间 01:52:50Z = 本地 09:52）。
+
+## 根因（最终结论）
+
+登录态过期（daemon 侧 401 no-session，装机 11 天 token 过期）
+→ main 调 daemon 的 auth:login RPC（CatalogStdio fd3/4）永不返回
+→ StartupLifecycle 状态机卡 daemon-ready
+→ 90s 看门狗 onStuck 转 failed (stuck at daemon-ready)
+→ 窗口不可用/出不来。
+
+决定性证据（~/.workbuddy/logs/main.log，UTC 时间戳）：
+  01:50:44.902Z warn [StartupLifecycle] onStuck fired at state=daemon-ready after 90000ms
+  01:50:44.903Z info [StartupLifecycle] daemon-ready -> failed (stuck at daemon-ready)
+  01:50:45.199Z warn [MainBootstrap] [StdioConn] stuck pending requests {"channel":"auth:login","ageMs":53412}
+daemon.log 同窗：featureFlag / MCP ardot 全 401 no-session。
+
+## 排除链（三段反转）
+
+1. 崩溃报告 EPIPE 连环炸（1726312-093723 / 1728538-093745）→ 假死因。
+   asar 反编译实证：main/index.js:53115 有 late uncaughtException handler，
+   专吞 EIO/EPIPE（`if (error.code === "EIO" || error.code === "EPIPE") return`），
+   崩溃报告里成串 EPIPE 全是被记录后被吞的噪音；47214 行是裸 console.log → fd1。
+   app 活过了 EPIPE 风暴（复现报告 1794621-094914 条目跨 18 秒）。
+2. "死 journal socket 继承 fd1" 论被推翻：桌面启动链 gnome-shell 服务 StandardOutput=journal，
+   ss 实测 fd1 socket 对端 journald 35768 ESTAB 活着。
+3. 复现锁定真凶：gtk-launch 走桌面路径 → 进程活、无 renderer、auth:login 挂死、90s onStuck → failed。
+   daemon.log 401 no-session → 登录过期实锤。
+
+## 修复（已生效）
+
+杀全树再启（关键：pkill '$' 锚只杀 main 会留孤儿 daemon，新实例连上孤儿 daemon 照样挂死——09:49 复发实证）：
+  pkill '^/opt/WorkBuddy/workbuddy$'
+  pkill -f 'daemon-app-server-entry'
+  pkill -f 'edge-sync/server/index.cjs'
+  pkill -f '/usr/lib/chatgpt/ChatGPT'   # 误抢 openExternal 登录页的进程
+  nohup gtk-launch workbuddy >/dev/null 2>&1 &
+
+修复后 main.log：
+  01:52:50.097Z info Main bootstrap ready
+  01:52:50.550Z info [WindowManager] Window ready to show (firstPaintMs=1405)
+  01:52:50.555Z info [WorkBuddy Renderer] daemon runtime ready in 27ms
+  [RendererMemWatch] role=visible-window rss=353MB —— 窗口可见健康，修复后零 stuck 告警。
+
+后续：界面若要求登录，在弹出页完成登录即可。deep-link workbuddy:// 注册正常；
+注意 ChatGPT 有抢 URL handler 前科（~/.config/mimeapps.list x-scheme-handler/codex=chatgpt.desktop，
+本次实测 workbuddy 登录页一度被拉进 /usr/lib/chatgpt/ChatGPT），登录页务必确认开在 Firefox。
+
+## 旁路发现（未修，待定夺）
+
+browsereye.service（attack 基建）playwright chromium launch 失败 → 崩溃重启死循环
+（counter 5893→5904+，3744 行/小时刷爆 user journal）。与 WorkBuddy 无关，建议单独排查。
+
+## 关键工具记录
+
+- asar 抽取：npx --yes @electron/asar extract-file <asar> <path-inside>
+- main.log/daemon.log 时间戳为 UTC（01:37Z = 本地 09:37）
+- Wayland 下 wmctrl 无效 / gnome-shell Eval 关：用 app 自身 RendererMemWatch 日志证窗口可见
+- ~/.workbuddy 不在 shell 沙箱 allowlist（rm SingletonLock 被拒）——操作性小障碍，无需修锁（Electron 自愈陈旧锁）

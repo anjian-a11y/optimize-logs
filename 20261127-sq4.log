@@ -1,0 +1,4 @@
+33k    p=38683  pp=469   tg=24.0  acc=0.08418 wall=  85s ok  | 经过多轮深度调优与内核重写，Strata 引擎在 RX 7900 XTX 上的单序列解码性能从基线提升至约 75-79 
+33k    p=38683  pp=465   tg=23.8  acc=0.08418 wall=  86s ok  | 经过多轮深度调优与内核重写，Strata 引擎在 RX 7900 XTX 上的单序列解码性能从基线提升至约 75-79 
+code   p=29     pp=114   tg=124.4 acc=0.55774 wall=   3s ok  | ```python def merge_sorted_lists(list1: list, list2: list) -
+copy   p=92     pp=312   tg=180.5 acc=0.94648 wall=   4s ok  | Aurora-9173 协议规定：每个数据块必须携带 64 位校验码，接收端按字节逆序重组；若校验失败则回退到上一稳定快

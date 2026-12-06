@@ -1,0 +1,55 @@
+# 战报：拉和落——八仓落地全量入库（1014 晚）
+
+## 一、拉线：8 仓全落地 ~/bigdata2/code_src/
+
+| 仓 | 大小 | 内容 | 通道 |
+|---|---|---|---|
+| rea | 45M | 逆向 agent（固件 handoff/binwalk 集成） | git clone（早间） |
+| claude-mem | 301M | claude 记忆生态 | git clone（早间） |
+| esp32-iphone-agent | 7.3M | 手机遥控网关线 | git clone（早间） |
+| ARTEX | 23M | 逆向工程 agent | git clone（早间） |
+| agentmemory | 22M | 29.4k 星 agent 记忆框架 | git clone |
+| kong_re_pip | 516K | 逆向 agent pip 包（kong/agent: analyzer/deobfuscator/signatures） | pip download whl 解包 |
+| MemMachine | 78M | agent 记忆系统（全量快照） | codeload tarball |
+| disrobe | 505M | Rust 静态脱壳/去混淆套件（169 packers，15+ 生态，对逆向线高价值） | codeload tarball |
+
+## 二、网络坑三连与解法（今晚代理出口不稳实录）
+
+1. **agentmemory 首坐标 404**：agentivity-hq/agentmemory 不存在 → GitHub API 搜真坐标 rohitg00/agentmemory（29.4k 星）✓
+2. **git clone HTTP/2 断流 x3**（disrobe 25M 处、MemMachine 12M 处）：
+   - 试 `git -c http.version=HTTP/1.1` → 仍断（GnuTLS recv error，代理出口层问题非协议层）
+   - 定性：大 transfer 经新加坡出口必断
+3. **codeload 不支持断点续传**：range 请求返回 200 非 206 → aria2c -c / curl -C - 全部无效（aria2c 无控制文件还死循环重试，白烧 3 分钟）
+4. **终解：mihomo API 换出口节点**（:9090）：
+   - 测延迟：美国1 388ms < 日本1 492ms < 台湾1 602ms
+   - 切美国1 → **8.7MB/s（原 37KB/s 的 235 倍）**，disrobe 208MB tarball 几秒拉完
+   - 拉完切回新加坡 AA1
+   - **教训入库：大文件拉不动先换节点再换协议，节点间带宽差可达两个数量级**
+
+## 三、入库线：fts 三轮 + emb2 全量
+
+- **fts 增量 x3**：11965 chunks（七仓）+ 700（MemMachine）+ 5202（disrobe）= 17867 新 chunks，70612+ syms
+- **emb2 全量收官**：382445 chunks → emb2_vec.f16（GPU 档 20-25 heads/s）
+- **GPU 切换执行**（用户令"下bonsai上gpu"）：llm stop bonsai → qemb ngl 99 上 GPU → 嵌完 llm start bonsai 拉回 → qemb 回 CPU。编排联动一次过，坑①（bge 保活撞嵌入）未复现——emb2 收尾后才 start，时序正确
+
+### 入库两坑
+1. **半截仓空收标 done**：fts 扫描时 disrobe 第一次 clone 进行中（工作区空、只有 .git）→ 0 chunks 仍被标 done_fts=1 → 重落地后 fts 跳过
+   - 修：`UPDATE repos SET done_fts=0 WHERE repo='disrobe'` + build_fts(repos=['disrobe']) 定向重收 → 5202 chunks ✓
+   - 通用教训：**clone 中的仓目录会被空收**，增量入库前应确认无 git 进程在跑
+2. **sqlite 并发写锁**：emb2 与 fts-disrobe 同时写 code.db → emb2 撞 database is locked 崩
+   - 修：串行化，fts 完成后重跑 emb2（增量断点续，已嵌部分不重算）✓
+
+## 四、检索验证
+
+- `search "disrobe deobfuscate pipeline packer identify"` → 召回 disrobe/corpus 条目 ✓
+- disrobe 5202 chunks / emb2 382445 全量在库 ✓
+
+## 五、落线（本日早段已收官，此处存档）
+
+- ~/bin/rev 逆向快扫工具定型（指纹+资产提取，五轮 URL 清洗迭代），已挂 agent_tools.md 台账
+- downloadIPC 首战闭环：agent 深度报告 + rev 快扫 + 记忆蒸馏三产物
+
+## 六、挂账
+
+- timeout 杀不死 agent（信号 handler 问题，一次实证，两次即升修）
+- disrobe 源码可用（Source-Available 1.1，个人研究免费）；后续可给 rev 工具补 disrobe auto 联动

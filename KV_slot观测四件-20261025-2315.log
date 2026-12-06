@@ -1,0 +1,41 @@
+KV/slot 观测四件施工日志（2026-10-25 22:10-23:15）
+=====================================================
+任务：bonsai_agent.py 加 KV/slot 观测四件（轻施工重观测零行为改动）
+结果：件1/件2/件4 落地验收达标；件3 快验定论判死（用户令砍 S3 全程对照）
+
+一、代码（commit ×3）
+- d458c8a 件1/2/4 初装 +55 行（4594→4649）：_slots_snap/_kv_slot_obs helper、
+  kv_slot fuse_log 新门、cache_line [kv][perf] 段、goal_tok 扩 cr/cc/cn/kr/kn/pms/gms/tmn
+- 9554728 件1 数据源修正 +3 行（4649→4652）：kv_reuse 主源 /slots cache 字段（任务结束
+  即归零，5 轮全 0 vs API 94% 命中实证废）→ timings.cache_n（23=23 双请求 1:1 实证）
+- efad1f6 实验服脚本 llamasrv_bonsai_exp_cr.sh（18097 隔离档）
+- 验收：py_compile RC0 / --help RC0 / 保全闸 S1 RC0 / 真会话 kv_slot 行 7327-7730 全非零
+
+二、验收数据（真会话）
+- 件1：kv_reuse 57029 tok / 8 轮（均 7128），与 API cached_tokens 逐轮 1:1，命中率 96%
+- 件2：[perf] prefill 6.7s : 生成 40.3s = 14%:86% —— 生成侧绝对主导，
+  缓存提速收益封顶 ≈1.16x（全免 prefill 理论值），缓存价值让位生成侧
+- 件4：slot 归属零歧义（ptok 匹配 vague=false），单会话单 slot 粘性；
+  服务端日志互证 LCP 相似度路由（f_sim_best=0.613 > 0.1 阈值，f_keep=0.962）
+
+三、件3 快验定论（S3 对照半程砍除，results.jsonl 零污染）
+- 实验组 --cache-reuse 256 起服：W srv load_model: cache_reuse is not supported
+  by this context, it will be disabled —— q4_0+fa 量化 KV 无 KV shifting 语义，
+  fork 守卫（server-context.cpp:1146）禁用，本配置判死实得 0
+- 0.6% 上限三重压缩链：prefill 占比 14%（件2）× 现有机制未覆盖 ~4%（件1）
+  ≈ 0.6% 理论天花板 × 第三重禁用清零；复活条件 ≥12G 卡（F16 KV 8G 数学无解）
+
+四、池挤兑定论（delegate 波次预算依据）
+- n_slots=4 × n_ctx_slot=45056（kv_unified=true）：并发硬顶 4，第 5 路排队非 OOM
+- 单路业务 prompt 净预算 ~30k token（45k−SYS 8.6k−生成预留 4-8k）
+- 4 路波次 in-flight ≤180k token；VRAM 真顶 7647/8151MiB，余 ~500MiB 勿再抬
+
+五、环境收尾
+- 实验服 18097 已清；常驻引擎 llm start bonsai 拉回（18087 health OK，4 slot，7647MiB）
+- 施工记录：~/lrn/ai/run/kv_slot_obs_施工记录-20261025.md（run/ 按 gitignore 留盘）
+- PK_TABLE §二十五 收口补注已落：~/lrn/out/harness_upgrade/PK_TABLE.md
+
+六、挂账/教训
+- pkill -f "port 18097" 匹配自身 bash -c 命令串自杀（两度踩）——先 pgrep 核 PID 再 kill
+- /slots cache 字段归零是 fork 细节，slot_cache 兜底位已留，换端点自动适配
+- 中转站无 /slots/timings：kv_slot 自动缺席、perf 不打，双端点零反杀已验

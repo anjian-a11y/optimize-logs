@@ -1,0 +1,39 @@
+2026-12-03 21:10  bonsai2.5 全套备份到 Windows C 盘（灾备留底）
+
+## 任务
+把 bonsai 模型/runtime/配置复制一份到 C 盘（nvme0n1p3），~15.5G。
+
+## 分区与挂载
+- C 盘 = /dev/nvme0n1p3，296.9G ntfs3，LABEL=系统
+- 挂载：`sudo mount -t ntfs3 /dev/nvme0n1p3 /mnt/win-c` → rw（无休眠标志，Windows 侧上次为完全关机）
+- 剩余空间 50G，充裕
+- 注意：重启 Linux 后需重新挂载；若 Windows 开快速启动则挂载变 ro（老坑）
+
+## 备份清单 → C:\bonsai-backup\
+models/（15G，5 件 md5 全对）：
+- Ternary-Bonsai-2.5-27B-PQ2_0-mtp-fixed.gguf  7.0G  94ccdea1…（源 ~/bigdata/gguf_dl/，即 bigdata2/bd/gguf_dl 同一实体）
+- Ternary-Bonsai-2.5-27B-PQ2_0.gguf  6.8G  f31238f1…（源 ~/bigdata3/bonsai/models/，原版）
+- Ternary-Bonsai-2.5-27B-mmproj-Q8_0.gguf  601M  16b72170…
+- bonsai2-27b-abliterate-own42-lora.gguf  9.3M  4a59abf8…
+- bonsai2-27b-abliterate-own42-lora-stripped.gguf  8.3M  96d51581…
+
+runtime/（1.2G）：
+- llama-prism-b12232-f702476/  985514688B/78 文件，src/dst 字节数+文件数双一致
+- rocm-runtime.tar.gz  197M  e89d6d3d…（md5 对）
+
+conf/（376K，md5 全对）：
+- llamasrv_bonsai25.sh  d6e46e25…（ctx 262144 + KV q4_0 + MTP 链 n3 终态档）
+- bonsai_agent.py  99c74b84…（含 1203 判官 task 句豁免，commit 6fad728 版）
+
+## 验证
+- 8 件单文件 md5sum 源/目对账全 MATCH（按 basename 排序 diff）
+- runtime 目录 du -sb + find | wc -l 双指标一致
+- 过程坑：对账批跑时 md5sum 一次性报 llamasrv_bonsai25.sh "No such file"（文件实际存在），单跑复验 md5 一致，判定为瞬时怪异非真差异
+
+## 用途定位（用户裁定：Windows 侧不再展开，纯灾备留底）
+- 这份是 Linux 生态的灾备备份：runtime 是 Linux ELF + ROCm Linux 库，Windows 原生跑不了；启动档是 bash
+- agent 侧：提示词内嵌 bonsai_agent.py（含 _JUDGE_SYS 等），纯 stdlib 但 import 了 fcntl/readline（Linux 专属），Windows 原生 import 即挂
+- 模型 gguf/mmproj 跨平台无碍，将来 Windows 侧若有 llama.cpp HIP 构建可直接用模型件
+
+## 复制方式
+rsync -rlt 串行三段（models → runtime → conf），非阻塞发车 + 周期查进度，~3 分钟完成，log /tmp/bonsai_backup.log

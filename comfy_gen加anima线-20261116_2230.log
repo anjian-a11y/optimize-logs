@@ -1,0 +1,38 @@
+# comfy_gen/pxv_gui 加 anima 线（2026-11-16 22:20~22:30）
+
+## 背景
+
+用户问 `llm gui start -comfy` 的生图器（pxv_gui.py → comfy_gen.gen）与新 anima 外挂链是否兼容。
+查证：comfy_gen 硬编码 CheckpointLoaderSimple + 内嵌 VAE → eps/vpred noob 线兼容，anima 线必崩（无内嵌 CLIP）。
+
+## 改动
+
+**~/lrn/ai/comfy_gen.py**（6 笔）：
+- LINES 加 `"anima"` 线：anima-aesthetic-v1.1 + 默认无 LoRA + 832x1216 + (25, 4.0, euler, simple)
+- gen() 装载分支：line=="anima" 时挂 CLIPLoader(qwen_3_06b_base, type=stable_diffusion, 节点"20") + VAELoader(qwen_image_vae_pruned_fp8, 节点"21")，m/c/v_src 三源变量化
+- 节点"1"分流：anima→UNETLoader(unet_name) / 其他→CheckpointLoaderSimple(ckpt_name)
+- VAEDecode 用 v_src
+- NEG["anime"] 认 anima 线
+- LORA_ALIAS 加 `"tpolika": tlipokaV5-step1500.safetensors`（GUI 勾选/粘贴模式 <lora:tpolika:0.8> 可认）
+- CLI 加 `--anima` 开关
+
+**~/lrn/ai/pxv_gui.py**（2 笔）：
+- 生成区加"线"下拉 Combobox（anime/anima，readonly）
+- do_gen 的 gen() 传 line=linev.get()
+
+## 验证
+
+- 两文件 py_compile 过
+- 冒烟：`comfy_gen.py --anima --seed 42 "tpolika…"` → 33s 出图 ~/draws/1116-222548_masterpiece/（装载链实证通；LoRA 挂载链是老代码未动，泳装批已实证同构链路）
+- ComfyUI 已停
+
+## 用法
+
+- 命令行：`llm draw --anima "tpolika, ..."`（或直接 comfy_gen.py --anima）
+- GUI：`llm gui start -comfy` → 线下拉选 anima → 勾 tpolika LoRA + 手写 tpolika 触发词 → 生成
+
+## 注意
+
+- anima 线默认不挂 LoRA（要角色记得勾 tpolika 并在 prompt 写 tpolika）
+- LoraLoader 节点 id 是 10+i，anima 外挂节点固定 20/21，挂 11+ 个 LoRA 才会撞号（实际不可能）
+- vpred 底模在 comfy_gen 仍无 v_prediction 重标定线，别用 --ckpt 切 vpred 出图

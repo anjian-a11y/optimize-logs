@@ -1,0 +1,32 @@
+# rag_code 错误钩子落地 —— 2026-10-06 17:30
+
+## 起因：用户质疑"最近写的代码里真有代码库命中吗"
+- 翻全部 11 个历史会话：rag_code 真实调用 0 次（所有出现处均为 system/user prompt 回显）
+- 库内货色验证：rich/okhttp/retrofit/termux-app/expo-go/AOSP 全在，fts+emb 能命中，但 agent 从不调
+
+## 行为实验（用户拍板"先派任务实测再决定治本"）
+三场碎任务走网关串行，任务描述中性不带检索提示：
+| 任务 | bash 块 | rag_code | 结果 |
+|---|---|---|---|
+| 爬虫 quotes.toscrape.com 存 CSV | 8 | 0 | 一次成功 30 条 |
+| rich 库目录树 CLI | 6 | 0 | 一次成功 |
+| watchdog 目录监控 | 30 | 0 | 完成（撞墙 5 倍） |
+定性：错误驱动迭代型模型，"拿不准时首选检索"的提示词引导 14 场零触发——自评从不失准。
+
+## 治本：错误钩子自动检索（commit 84d06f7）
+- bonsai_agent.py：rag_on_error()——ERR_SIG 谓词表（Traceback/Syntax/Import/ModuleNotFound/Attribute/Name/UnboundLocal）命中时取异常行（倒序首匹配 ^[A-Za-z_.]*(Error|Exception|Interrupt)）截 90 字做 query，跑 rag_code search -k 2，stdout 截 900 附进回灌 user 消息；_rag_seen 会话级去重防重复烧 embedding
+- agent_loop + 网关镜像循环（L161 附近）双点接入：TTY 与网关会话都生效
+- 坑：网关 import bonsai_agent 常驻内存旧模块 + 自己有镜像循环，光改 agent_loop 网关会话不生效——patch 网关循环 + 重启网关进程（kill 2197805 → 新 PID 2605751，默认端口 18092 一致）
+
+## 验证
+- 单元冒烟 3 case：正常输出不误触 / 假 Traceback 命中 requests 源 / 同错误去重空
+- 端到端（网关派单 a9692c95，"pt 库"坑包任务）：会话文件实抓 3 条附注——
+  AttributeError:'list' has no attribute 'get' → cpython；'keys' → werkzeug；ModuleNotFoundError pt → pwntools
+  机制闭环确认；该任务本身坑包已 stop 止损
+
+## agent_bench 产出（~/lrn/agent_bench/）
+spider.py+quotes.csv(30条)、tree.py(rich 85行)、watch.py(watchdog+events.jsonl)、rh.py(requests_html)
+
+## 后续可选
+- 观察钩子附注对失败恢复的真实增益（对比带注/不带注的纠错轮数）
+- 派单预检索（网关收单关键词预查 top3 附 prompt）——未做，看钩子效果再定

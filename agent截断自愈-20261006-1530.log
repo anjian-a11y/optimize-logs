@@ -1,0 +1,43 @@
+# agent 截断自愈落地战报（2026-10-06 15:30）
+
+## 用户拍板
+- 物理层 max_tokens=8000：**否**（怕伤 think 质量）——且实测发现根本不需要：
+  检测截断只需读流尾 finish_reason=="length"（llama.cpp STOP_TYPE_LIMIT），
+  零上限零质量代价，think 自由烧纪律（1003）原封不动
+- 行为层（截断续写）：落 ✓
+- 使用层（纯执行任务开新会话）：落 env_facts.md ✓
+
+## 改动（commit 2674d69）
+1. bonsai_agent.llm 返回第 4 元 truncated：
+   - SSE 每帧读 ch[0].finish_reason，流尾 finish=="length" → True
+   - 只读信号，不设 max_tokens
+2. agent_loop（TTY）+ run_task（网关）镜像截断分支：
+   - trunc 时：半截 assistant 入史 + user 回灌"[上轮被截断，从断点继续，或直接给下一条命令]"
+   - **就地 compact**（不能 continue 依赖循环顶检查——那检查在本轮请求后，
+     不压的话下一轮请求直接再撞 45K 顶）
+   - 网关版顺带推 events {"type":"status","status":"truncated"}
+3. env_facts.md：派活纪律一行 + 修 Bearer 示例错（_auth 只认 X-Token/?token=）
+
+## 事故与教训（重要）
+- **IDE 部分回滚**：chmod u+w → Edit×5 → chmod 444 流程中，llm() 三处改动被 IDE
+  缓冲覆盖丢失（agent_loop 的幸存，混合体解包 4 值/返回 3 值，py_compile 查不出）
+  → 纪律再次验证：444 文件必须走 patch 脚本 + 同目录临时文件 + os.replace 原子换名
+  （/tmp 与 /home 跨设备，os.replace 报 EXDEV，临时文件必须放同目录）
+- 发现途径：真引擎冒烟 ValueError: not enough values to unpack——
+  Edit 工具报成功 ≠ 磁盘最终态，改后必须实测验证（冒烟不是可选项）
+
+## 冒烟证据（真引擎 18087）
+- max_tokens=8 必撞 length：TRUNC: True ✓（8 token 全喂 think，content 空，信号照出）
+- 正常轮：TRUNC: False, content 'ok' ✓
+- 网关端到端（新 PID 1945627）：POST /sessions（X-Token）→ 轮询 result →
+  {"status": "done", "final": "完成"} ✓
+
+## 服务状态
+- 网关 agent_gateway.py：PID 1945627，18092，重启后 3 会话恢复
+- bonsai 引擎 18087 正常；watchdog 轮询中
+
+## 数学闭环（为何就地 compact 必要）
+截断轮 ptok 已 ≈45056 顶 → append 两条后 hist 超 45K →
+若不 compact 直接 continue，下一轮 llm 请求带 45K hist 必再撞顶死循环；
+compact 后起点 ≈29K（摘要请求峰值实测），think 预算完整恢复，续写安全。
+MAX_STEPS=40 兜底防无限续写循环。

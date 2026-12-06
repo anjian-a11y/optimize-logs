@@ -1,0 +1,48 @@
+# 补仓日志：bonsai_agent 通用agent+逆向 扫榜补仓 10 仓
+时间：2026-10-18 23:xx ｜ 执行：sub-agent（星榜扫描→精选→clone→入库→验证一条龙）
+
+## 一、扫榜（14 query，token 通道 + 0dcloud 代理，全部成功）
+agent-skills/agent-memory(新+全量)/mcp-server-tools/mcp/llm-agent-framework/
+llm-re(全量+新)/binary-analysis-llm/ghidra/agent-eval-harness/agent-benchmark/tool-use-bench/hindsight
+
+## 二、机制修正（重要）
+任务原指定 clone 到 ~/lrn/ai/rag_src + rag_code.py build-fts 带仓参数。
+实际：rag_code.py ROOT=~/bigdata2/code_src（code.db 1193 仓体系，codex/goose/nanobot 同列），
+build-fts/emb2 均无仓参数、自动增量扫目录。~/lrn/ai/rag_src 是 rag_vec 安全语料体系。
+→ 按任务授权"按实际来"，clone 落 ~/bigdata2/code_src/，入库链直接生效。
+（首次误发 rag_src 的 cognee 已停止并清理，无残留）
+
+## 三、精选 10 仓（对照现有 1193 仓去重；跳过 vectorize-io/hindsight 786MB>300MB 纪律线、awesome 清单、marketing 仓）
+通用 agent（4）：
+1. topoteretes/cognee      32.5k★ agent memory 平台（graph+RAG 记忆），code.db 大盲区 → topoteretes_cognee 176M
+2. akitaonrails/ai-memory  10.3k★ Rust 长期记忆+agent CLI 间交接 → akitaonrails_ai-memory 45M
+3. llm-as-a-verifier/llm-as-a-verifier 3.3k★ agent 评测细粒度反馈框架 → llm-as-a-verifier_llm-as-a-verifier 502M*
+4. Accenture/mcp-bench      511★ MCP 工具用 LLM agent benchmark（MCP+评测双盲区）→ Accenture_mcp-bench 77M
+LLM 辅助逆向（6）：
+5. albertan017/LLM4Decompile 7.1k★ LLM 反编译头牌+benchmark → albertan017_LLM4Decompile 190M
+6. Integuru-AI/Integuru      4.8k★ 逆向平台内部 API 的 AI agent → Integuru-AI_Integuru 28M
+7. Dryxio/reagent            2.1k★ AI 重建 C/C++ 源码（Ghidra 对拍验证 agent）→ Dryxio_reagent 1.2M
+8. amruth-sn/kong            1.2k★ agentic reverse engineer（Ghidra 写回）→ amruth-sn_kong 4.8M*
+9. Zfinix/eleven              731★ 2026-10 新，ACP agent 二进制读/改名/patch → Zfinix_eleven 20M
+10. symgraph/IDAssist        884★ IDA Pro AI 插件（2026-02 新）→ symgraph_IDAssist 18M
+*注：llm-as-a-verifier API size 84MB 实落 502M（含数据），BIG_REPO_CAP 护住入库侧，磁盘余 40G 保留；
+  amruth-sn/kong 与库中既有 kong/、kong_re_pip 目录同源（前轮已收），org 前缀副本保留无害。
+
+## 四、clone：token 通道 10/10 成功（凭据 sed 抹除，grep 验证 no cred residue）
+
+## 五、入库（单链串行）
+build-fts：15404 chunks + 44731 syms，444s（含 FTS5 全表 optimize）
+build-emb2：+5515 文件头。首跑 CPU 档仅 1/s（bonsai 占 GPU+CPU），ETA 164min 会撞 timeout；
+  实测 bonsai 空闲（0 连接 0 slot）→ llm stop bonsai → qemb GPU 档 20/s 断点续跑 ~5min 满编；
+  完事 llm start bonsai 已拉回（18087 ok），rr4b 已停回原状。
+终态：code.db 1203 repos，446419/446419 文件头满编。
+
+## 六、验证（rag_code.py search 抽查）
+- "agent memory hindsight persistent" → 命中 topoteretes_cognee/modules/agent_memory ✓
+- "LLM decompile binary reverse engineering agent" → 命中 amruth-sn_kong/analyzer.py、Dryxio_reagent/checker.py、LLM4Decompile/run_exe_rate.py ✓
+3+ 新仓可召回，验证通过。
+
+## 七、遗留/建议
+- vectorize-io/hindsight（51k★，Agent Memory That Learns）超 300MB 纪律未收——若要收可考虑浅 clone --filter=blob:none 或未来放宽线上限
+- angr_mcp（5★ angr+MCP 正中盲区但星过低）未收，待涨星
+- mrphrazer/ghidra-headless-mcp（195★）候补未收

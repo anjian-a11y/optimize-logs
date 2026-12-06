@@ -1,0 +1,28 @@
+# bonsai_agent.py 顶点重构卷 施工日志（20261026-0039）
+
+## 任务
+bonsai_agent.py（5008 行 HEAD b2401c1）行为零变化铁律（SYS 文本/fuse_log 行格式/事件流 kind/工具 schema 全冻结）下五件收敛，S 系底片+全桩测做行为对照。
+
+## 战果
+- 件1 a541d7f 原子写单点 _atomic_json(path,obj)：四处收敛（_share_mut :436/_swarm_state_save :510/_fb_add :2867/_ledger_rw :3849），ensure_ascii=False 恒参（后两处原缺参 JSON 语义等价归一）。净 -1。
+- 件2 b31374c jsonl 追加单点 _jappend(path,obj)：三处收敛（_swarm_post/fuse_log/_sj_append），makedirs+json.dumps+换行+expanduser 内收；谓词豁免五处不动（常驻 fd :1127/:1222/双态 append|w :1430/md 追加 :833/:3710）。journal+fuse_log 旧新字节级 diff 一致（fuse_log 行格式冻结实证）。净 -1。
+- 件3 b796b9b ruff 120→4：PLW1510×26（ast 定位插 check=False）/FURB167×18（--fix）/ISC004×8（补括号值不变）/PIE810×2/UP031/RUF059/S110×4+BLE001×10（真边界窄化 7+设计真边界 noqa 3：llm 主循环降级账/工具兜底/closeout 钩子族）/SIM115×44（noqa 豁免 4：_swarm_wlock 持锁 fd 跨域/常驻 fd×2/load_events 误报 + Path 化 37 零行数成本 + Popen 3 处 with 化修父侧 fd 泄漏）。留账 4：I001/F401（import 单行风格+readline 副作用 import 勿删）/EXE001（444 锁无 x 位）/B023（lambda 即时调用误报）。净 +7。
+- 件4 零删除（并入件5 commit）：零调用 helper 4 候选全被桩测消费（swarm_offer/claim/verify 被 3i 桩测直调、_full_hist_condense 被 4E 消费）；isinstance×50 全在 schema 循环/类型表/入口谓词；str() 全在信任边界归一位——保全闸文化下淘汰品历次已清。
+- 件5 a974808 一性 helper 内联 2 处：parse_edittag/norm_out 纯转发 def 删，doc 挪位零丢失（EDIT_RE 上方/调用处注释）；11 候选裁决保留（_sig_* 八件是 schema 声明档数据/_swarm_ok 被桩测直调/安全件/策略链注册/体超 5 行/语义完整）。净 -8。
+- 总账：5008→5005 净 -3 行；ruff 120→4（≤25 达标）。
+
+## 验收（施工方全绿）
+- py_compile/--help/--schema-check RC0
+- keep_abilities 旧新对照 0/0（闸抽 JS 风格组件名对 Python 空转，双保险另做了冻结项字节对照）
+- 全桩测不低于底片：3i base 19/0 + collab 18/0 + smol3 31/0 + 5A 26/0 + 4E 33/0（底片同值）
+- S1 RC0（步数=2 pass闸过/fail闸拦）
+- 冻结项字节级实证：SYS 8682 字符相同/TOOLS_SCHEMA 5 工具逐项 JSON 相同/_tool_doc 输出相同/fuse_log 行+journal 行新旧 diff 一致
+- S2/S3/S4 真会话复跑由验收方错峰执行（引擎占用，施工方不跑）
+
+## patch 脚本
+/tmp/patch_bonsai_vp1.py（5 锚点）/vp2（4）/vp3（ast+18 文本锚）/vp3b（40+）/vp5（4），全 assert 唯一，os.replace 原子换名+chmod 444。
+
+## 教训
+- ruff --fix 的 F401 会删副作用 import（readline 给 input() 行编辑），安全档不等于零行为变化——import 区复原为单行原样，I001/F401 留账 2 条在 ≤25 预算内
+- 锚点超集包含（fb = ... if / _arr = ...）须先长后短；for 迭代两处同文本用单行 n=2 锚
+- import 拆行尾逗号是语法错（import a, b, 非法），单行风格仓加 from pathlib import Path 独立行

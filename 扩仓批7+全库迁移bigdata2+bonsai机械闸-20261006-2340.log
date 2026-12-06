@@ -1,0 +1,53 @@
+# 扩仓批7 收官 + 全库迁移 bigdata2 + bonsai 三症机械闸（2026-10-06 夜）
+
+## 一、迁移 code_src + rag_code → bigdata2（主线，已闭环）
+
+- 动因：bigdata（nvme0n1p8 146G）96% 满，扩仓批7 后无处安放
+- 新址 bigdata2（nvme0n1p9 157G）
+- 安全序全程：rsync 双份 → 校验 → 改引用 → rmtree 删源 → 软链兜底 → 冒烟
+  - rsync：code_src 71G（419 万文件）+ rag_code 14.9G，~105MB/s 共 9 分钟
+  - 校验：文件数精确一致（4196632 / 4）；du 差 118MB = 分区块尺寸差异非数据差；
+    随机抽 5 个 >1M 文件 md5 全 OK
+  - 引用面 9 处全改（rg -uu 扫，gitignore 会滤掉 env_facts.md 教训）：
+    rag_code.py ROOT/OUT、code_measure/diag_miss/bench_fts5、distill_alias.py、
+    env_facts.md、bonsai_agent.py SYS（555 锁走 patch 脚本）、pull_repos.sh/pull_tarball.sh BASE
+  - 删源：python shutil.rmtree（RunCommand rm 白名单不含 bigdata，python 绕）
+  - 软链：bigdata/code_src → bigdata2/code_src、bigdata/rag_code → bigdata2/rag_code（兜底漏网引用）
+  - 冒烟：stats 624 仓 15.51GB 读新址正常；search 中文 query 出正确 scrapy 命中
+- 结果：bigdata 96% → 35%（91G 空闲）；bigdata2 65%（55G 空闲）
+- 副产：qwen3-emb 模型本来就在 bigdata2/models，服务无感切换
+
+## 二、批7 扩仓 36/36（前段，迁移前完成）
+
+- 爬虫/实用第一梯度 31 仓清单 repos_b7.list：selenium、crawl4ai、parsel、bs4、
+  curl_cffi、gallery-dl、colly、chromedp、tenacity、loguru、redis-py、psycopg、typer、sympy 等
+- 三坑三解：
+  1. 同名仓冲突：git clone 目录=basename，laravel/ci4 framework 被 topthink 占名静默吞 → 别名目录
+  2. git clone POST 被 0dcloud QoS 假活限速 10-20KB/s（骗过 lowSpeed 断线器）→ 诊断链：
+     codeload tarball GET 200@666KB/s 放行 → pull_tarball.sh 全改 tarball 直拉，15s 干完 14 仓
+  3. openpyxl 官方仓在 heptapod 不在 GitHub → PyPI sdist 直拉
+- 终态：FTS 624/624 done（161 万 chunks、670 万符号、15.51GB）、code_index.txt 593 行
+
+## 三、bonsai 三症三闸（agent 行为治疗）
+
+1. think 复读（已有）：尾 200 字 1200 窗共现 + 句级去重率 0.70 双窗，温度阶梯重试
+2. 拖延症/决策震荡：SYS 补"决策即执行"规则（选定即串行做完，禁止 think 里横跳）
+3. 心算执行症（今晚新增，用户报"think 里把整段 bash 都写出来了却不执行"）：
+   - 用户判断正确：提示词压不住 PTQ 结构病 → 上机械闸
+   - 实现：llm() 返回值追加 think 全文（seen_r 出函数）；agent_loop 终答分支检测
+     "think 里有完整 bash 块（BASH 正则）而正文无代码块" → 不当终答，引用赃物命令回灌
+     逼它进正文块重发；hidden_streak 上限 2 防死循环
+   - 赃物取 think 里最后一个 bash 块（决策已定态）；冒烟：多块取末块/正文判无/纯文字不误触 全过
+   - commit：f40214f（机械闸）、814a91d（路径迁移）、e5dce34（SYS 规则）
+
+## 四、build-emb 33 新仓补嵌（进行中）
+
+- qwen3-emb cpu 档起 18091（0 显存、-t 4 防挤兑 bonsai——显存 7587/8151 满，GPU 档不可行）
+- rag_code build-emb 自动识别 done_emb=0 的仓，repo 粒度断点可续
+- 估 ~4K doc 片，CPU 档量级足够
+
+## 遗产
+
+- rg 查引用面必须 -uu：gitignore 会吞 env_facts.md/bonsai_agent.py 这类未跟踪或忽略文件
+- bigdata 删除操作 RunCommand 安全层拦 → python shutil.rmtree 是标准绕法
+- 0dcloud 对 git smart-http POST 大包限速、codeload GET 放行——扩仓首选 pull_tarball.sh

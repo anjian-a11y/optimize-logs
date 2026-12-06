@@ -1,0 +1,4 @@
+33k    p=37421  pp=489   tg=26.9  acc=0.08969 wall=  79s ok  | 经过多轮深入排查与优化，Strata 引擎在 gfx1100 上的性能瓶颈被确认为 GPU 阶段调度开销（而非带宽或 C
+33k    p=37421  pp=483   tg=25.8  acc=0.13333 wall=  80s ok  | 经过多轮深入排查与优化，Strata 引擎在 gfx1100 上的性能瓶颈被确认为 GPU 阶段调度开销（而非带宽或 C
+code   p=29     pp=119   tg=131.0 acc=0.55037 wall=   3s ok  | ```python def merge_sorted_lists(list1: list, list2: list) -
+copy   p=92     pp=315   tg=205.4 acc=0.94648 wall=   3s ok  | Aurora-9173 协议规定：每个数据块必须携带 64 位校验码，接收端按字节逆序重组；若校验失败则回退到上一稳定快

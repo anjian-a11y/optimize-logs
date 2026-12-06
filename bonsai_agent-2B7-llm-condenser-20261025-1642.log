@@ -1,0 +1,38 @@
+# 2B-7 condenser 二级升级日志（mech→llm→截半三级链）
+时间：2026-10-25 · 施工：zcode · commit a842514 · patch /tmp/patch_bonsai_2b7.py 9/9 锚点
+源参照：~/lrn/out/harness_upgrade/digest_oh_condenser.md（OH llm_summarizing/pipeline 通读）
+
+## 改动清单（净 +97/-15，3143→3225 行）
+1. compact 三级链：mech (800,300) 两轮不动 → stalled（mech 失效）或压完仍超窗
+   （chars/2>COMPACT_AT）→ llm 摘要层 → 5 败降原截半梯子（硬保底代码原样保留）
+2. _llm_condense()：池内段交端点蒸馏四节摘要（## 任务目标/## 最近动作/## 关键文件/
+   ## 未决事项）；成功判定=四节头齐+正文非空（机械拦 1011"97 条换 0 字"红线病）；
+   失败 ×0.8 缩输入重试 ≤5；首截 60k 保尾；走 _llm_once 裸通道防递归 compact
+3. _apply_llm_condense()：池内整段换单条「[前段已压缩]」user 消息；_eids 平行表
+   同步重排；被换段全部 id 入 _ev_forgotten（tombstone 语义不变）
+4. condense 事件去全量快照（1.5C P2 挂账清账）；project 新增 llm-condense
+   tombstone 重建分支（kf/tail_from 机械重建，OH Condensation.apply 同构）
+5. SYS_CORE 教学行（2B-4 追加制）
+6. CONDENSER["kind"] 升 ("mech","llm") 档位序列；llm 层判定收口
+   `_STRONG and "llm" in CONDENSER["kind"]`，weak 档短路零变化
+
+## 验收（~/lrn/out/harness_upgrade/test_2b7_llm_condenser.py stub 18/18 过）
+- S1 weak 零变化（硬条件）：git HEAD 旧版 vs 新版同输入三场景（mech 达标 break/
+  mech 摸鱼进梯子/全短池）compact 输出 hist 逐条+熔断计数全一致
+- S2 strong stub：池 16 条→15 条换单条/投影形态/eids 对齐/tombstone 登记/
+  condense 事件 summary 无快照/SYS 教学行/recall_forgotten 反查回灌原文（回取链路通）
+- S3 失败分层：6 连挂→降截半且真截到；前两败第三成→摘要落位（×0.8 重试有效）
+- S4 project 重放 llm-condense 重建 ✓
+- S5 体积对比：旧 mech 快照 ≈6KB（30 条场景；真实 40+ 条会话 ~40KB）→
+  llm summary 1.0KB / 新 mech 增量 0.7KB（均 <5KB ✓）
+- 三连验：py_compile ✓ / keep_abilities 0/0 ✓ / --help ✓
+- 引擎在线 weak 档冒烟 ✓（BONSAI_LAST=/tmp 隔离，工具循环+纯文本收尾正常）
+
+## 施工记录
+PK_TABLE.md §十四（追加制落盘）
+
+## 挂账/边界
+- strong 档真端点摘要质量未实弹（本地 bonsai=PTQ weak 模型，1011 红线不实弹）；
+  真 strong 端点接入后观察 fuse_log compact_llm 行
+- digest_oh_condenser §6.1 [P1] 熔断放行 hard 救场路径（1.5C 微调1）：本批未做
+  （非本 goal 范围，挂账仍在）

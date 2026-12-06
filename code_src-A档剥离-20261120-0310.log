@@ -1,0 +1,62 @@
+# code_src A 档剥离战报 2026-11-20 03:10
+
+## 追加二：Tier1 缓存清理（/home 盘，用户拍板）
+- 删：Trash 1.1G + .npm(_cacache+_npx) 1.07G + .bun/install/cache 1.6G（bun 本体 76M 留）
+  + .cache/tracker3 1.07G + chroma(旧 onnx 实验) 167M + node-gyp 65M + thumbnails 51M + node 50M
+- 留：.cache/nvidia 54M（换 7900XTX 前不动）、uv 52M、huggingface 17M、nuclei 8M
+- /home 71G→70G 已用（du 口径净回收 ~5.4G，df 取整显示 47→48G 可用）
+- 注：tracker3 缓存删后会重建再吃回 ~1G；要根治需禁 miner（未拍板，挂账）
+  → 1121 根治（用户拍板"继续干"）：缓存已重建 536M 坐实预言；无 systemd 单元，激活路径=D-Bus session
+    （org.freedesktop.Tracker3.Miner.Files 等 4 服务，GNOME/Nautilus 按需拉起）；确诊
+    enable-monitors=true + index-recursive-directories=['$HOME']——inotify 监视 71G 家目录一切变动。
+    治法（gsettings 官方开关，低侵入）：enable-monitors=false + recursive/single 目录清空，
+    rm -rf ~/.cache/tracker3（536M 回收）。触发验证：家目录文件变动后 8s 零 tracker 进程零缓存重建。
+    代价：Nautilus 全文搜索退化（终端+IDE 工作流无感）。遗留：~/probe_test.txt 探针残file用户侧 rm（沙箱拦）。
+  → 1121 重启终极验证（用户重启电脑）：gsettings 开关挡内容不挡服务——正主是 systemd user 单元
+    localsearch-3.service（Ubuntu 把 tracker-miner-fs-3 改名了，static 态 disable 无效只能 mask），
+    重启后空库重建 1.6M。补刀：mask localsearch-3/control-3/writeback-3 三件套（symlink→/dev/null）
+    + 删库。终态：重启后零 tracker/localsearch 进程、零缓存目录，根治闭环。
+
+## 追加：bigdata2 全盘扫尾（同日 03:4x）
+- 删 lrn_ext/ZCode/node_modules 3.3G（检索正主是 rag_src/ZCode 343M 剥净版，npm i 可重装）
+- 删 lrn_ext/refs/cybench 2.9G（用户拍板：暂不跑 CTF 基准，重 clone 即回）
+- wan22 17.3G 用户拍板保留（7900XTX 到货跑视频生成）
+- 查实不动：rag_src_home 18.7G 是语料正主（~/lrn/ai/rag_src/ 下 CyberMonitor/PeiQi/wooyun 是指向它的 symlink）；
+  models 4.7G = Qwen3-Reranker-4B + Embedding-0.6B（llm 编排器 rr4b 调度件）；
+  qqbot napcat/napcat2 双容器 Up 中各自挂载，运行数据不能动
+- bigdata2 终态：39G 可用（76%），今日累计 18G→39G 回收 21G
+
+## 定位
+- code_src（~/bigdata2/code_src，624+ 仓语料）冗余审计后分三档
+- A 档（死重，检索三层 FTS/emb2/emb3 全不读）→ 剥离
+- B 档（数据库系巨仓 clickhouse/duckdb/hive/mongo ~8G）→ 用户拍板保留："agent检索代码提升能力也是agent线的一部分"
+- C 档（llvm/gcc/linux/AOSP/jdk/intellij/servo 逆向资产 ~12G）→ 保留
+
+## 执行
+- 脚本 /tmp/strip_a.py（dry-run + --live 两态，明细 /tmp/strip_a.log）
+- EXCLUDE_REPOS={"RuiC-2D"}：可运行项目（动态壁纸线）整仓不动
+- STRIP_DIRS：node_modules/dist/build/target/out/coverage/__pycache__/.venv 等 14 类构建产物
+  （刻意不含 vendor/third_party/testdata/examples——是文本源码，检索白名单内）
+- STRIP_EXT：图片/视频/音频/压缩包/字体/pdf/模型权重/apk/exe 等 42 种后缀
+- 依据：rag_code.py 索引白名单 CORE_EXT(34 源码后缀)+DOC_EXT(.md/.rst/.adoc/.txt)，
+  SKIP_DIRS 本就跳过 STRIP_DIRS 同款目录 → 剥离物 0 命中索引，零影响
+
+## 战果
+- 删除 16.7G（1935 目录 + 147638 文件）
+- bigdata2 可用空间：18G → 33G（df 80%）
+- Top 大件均为媒体/压缩包：gradle-bin.zip 130M、gopro.mp4 86M、android design zip 3 个 110M、
+  htb writeups pdf 2 个 94M、bundletool.jar 33M
+
+## 修复记录
+- tree_size 首版 os.getsize 撞 broken symlink（clickhouse/contrib/thrift-cmake）FileNotFoundError
+  → 改 os.lstat + followlinks=False
+
+## 验证
+- 检索冒烟：search('docker escape privileged cgroup release_agent') 4 hits 全精准
+  （CDK pkg/exploit/escaping/mount_cgroup.go、falco container-escape skill、moby daemon_unix.go）
+- FTS 层完好，剥后源码文本零损失
+
+## 待办挂账
+- 用户侧：rm -v ~/workbuddy-latest.deb（沙箱拦）
+- 未拍板：Tier1 缓存 ~8G、tracker3 1.1G、snap 旧版本 ~1.5G
+- 7900XTX 到货：重下 Gyro-S 58.5G（分片+symlink，bigdata2 现有 33G 可吃大头）

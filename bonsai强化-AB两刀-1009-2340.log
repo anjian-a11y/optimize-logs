@@ -1,0 +1,43 @@
+bonsai 强化 A+B 战报（2026-10-09 23:40）
+
+# 拍板
+用户质疑视觉外挂（vl）真价值：vl→文字→bonsai 是有损二手信息，高频 UI 场景
+DOM 检查（browsereye）更准，生图调参场景低频可用"问用户"兜底——C 撤回。
+拍板做 A（env_facts 防膨胀）+ B（fedit anchor 编辑）。
+
+# B：fedit anchor 唯一替换工具（~/bin/fedit，agent/人通用）
+- 动机：27B 用 sed/echo 改文件在多行/特殊字符上高频翻车
+- 用法：fedit <file> <<'FEDIT'，节内 === OLD ===（原文带上下文保唯一）
+  / === NEW ===（新文）/ FEDIT 收尾
+- 语义：OLD 恰好 1 处→替换；0 处/多处→rc=1 拦截报错
+- 三例全过：正常替换 1 处 / 出现 2 次拦 / 不存在拦
+- 首战吃狗粮：本战报两次 agent.py patch 均用 fedit 完成
+- SYS 已插条目：改已有文件首选 fedit，新建文件才用 cat > / tee
+
+# A：env_facts 超阈值自动防膨胀（agent.py，commit a87408f→96b15ef）
+- 痛点：env_facts append-only（W18 复盘回写 + 手写沉淀），每任务第一步
+  全文 cat 烧 ctx；现状 7.5KB 还好，无限涨必爆
+- 方案迭代（四轮 dry-run 实证驱动）：
+  1. llm 快答蒸馏（no_think）：5035→3956（79%），压不到位；膨胀态 91%——
+     命令密度高的技术事实模型不敢删，诚实但无用
+  2. 加"压到 50% 以内"目标 + max_tokens 3000 + finish=length 残稿弃用：
+     99% 拒压（阈值检查正确保原文不动=失败安全）
+  3. llm think 蒸馏：think 6033 字符烧光 3000 max_tokens，正文 0 字符，
+     64s 白烧——think 对编辑题有害
+  4. 定论：27B 蒸馏高密度技术事实不靠谱，弃 llm 路线
+- 终版：机械碎条搬迁——膨胀源就是 '- [日期]' 头的复盘碎条（机械可识别），
+  超 12k 字节时把最旧一半碎条搬到 env_archive.md（原文无损可找回），
+  手写主题节不碰；碎条 <8 条不触发（手写涨的机械不动）
+- 单测 4 断言全过：30 条搬最旧 15（01-15 走）、最新留（30 在）、
+  手写节无损（0dcloud 命令在）、文件回落（13570→12853）
+- 触发点：main() ensure_engine() 后 distill_env_facts()（旁路优化失败不挡会话）
+
+# 顺带（本段前情）
+- PSB 解析路已通：psd-tools 1.24 + pytoshop 装好，60.7MB Malfoy free.psb
+  秒拆 6 层 PNG + 合成图，env_facts 已沉淀
+- see-through 模型后台拉取中（layerdiff3d 23/24，剩 unet 主件）
+- 显存死锁解法沉淀 env_facts：agent 跑 GPU 工具单条闭合
+  llm stop; <GPU命令>; llm start（分号连，失败也复活脑子）
+
+# 提醒
+跑中的 agent 是旧版，重启生效。

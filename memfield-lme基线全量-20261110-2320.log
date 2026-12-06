@@ -1,0 +1,47 @@
+================================================================
+memfield LongMemEval 全量基线（M 档 / 规则版）
+时间：2026-11-10 19:00 ~ 23:16（含中断恢复）
+================================================================
+
+【环境】
+- 断点档：memfield/data/lme_rows_m_rule.jsonl（跨片去重续跑）
+- 分片：p00~p09 每片 50 题，共 499 题有效（abstention 30 题）
+- 嵌入：qwen3-emb-0.6B（18091，GPU 档）
+- 检索：规则版 rerank（qwen030 配置）
+
+【中断与恢复】
+- 22:44 系统重启（磁盘满事故善后），断点档最后一行被截断（f0e564bc）
+- 处置：该题在档内有完整版本，原子重写修掉坏行，零损失续跑
+- 18:36~22:44 期间服务中断，恢复后 qemb 从 CPU 档切回 GPU 档继续
+
+【最终成绩（n=499）】
+题型                            n     R@5   R@10   R@20
+knowledge-update               78   1.000  1.000  1.000
+single-session-assistant       55   1.000  1.000  1.000
+single-session-user            70   0.843  0.957  0.986
+multi-session                 133   0.910  0.955  0.977
+temporal-reasoning            133   0.827  0.902  0.955
+single-session-preference      30   0.667  0.733  0.867
+ALL                           499   0.888  0.940  0.972
+
+【abstention 分组核算】
+- _abs 题 30：R@5 0.867 / R@10 0.933 / R@20 0.933
+- 正常题 469：R@5 0.889 / R@10 0.940 / R@20 0.974
+- 结论：abs 题不拉低整体，剔除后全量不变（0.940）
+
+【核心结论】
+1. 全量 R@10 = 0.940
+2. 最短板是 single-session-preference（R@10 0.733 / R@5 0.667），
+   比 temporal 低 17 个点 —— 强化优先级应从 temporal 修正为 preference
+3. knowledge-update 与 single-session-assistant 双满分（1.000），
+   覆盖式写入 + 长对话检索机制有效
+
+【强化优先级（修正后）】
+P0 single-session-preference 0.733 —— 偏好陈述表述多样，语义/关键词错位
+P1 temporal-reasoning        0.902 —— 时间维度未进入检索特征
+P2 multi-session R@5         0.910 —— 跨会话证据分散，单会话占满 top-k
+
+【日志】
+- 跑批日志：memfield/lme_t5_m_resume_1110.log
+- 断点档：memfield/data/lme_rows_m_rule.jsonl（511 行）
+================================================================

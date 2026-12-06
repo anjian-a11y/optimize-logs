@@ -1,0 +1,65 @@
+# 7900XTX Q2 收官 + Strata/Gyro-M MTP 对拍战报
+时间：2026-11-22 19:00-20:00 | 接续：7900XTX迁移-HIP收官-20261122-1815.log
+
+## 一、Q2 主线收官（HIP PTQ1_0 开闸 + perm 硬件化）
+
+战果：tg 63.87 → 68.61 tok/s（+7.4%），pp512 794 持平（大 batch 走 cuBLAS 不经此路，符合预判）
+
+- 根因链：垃圾输出 ← rebuild3 半修版（Edit 并行写竞态，L888/L920 两处 0x07030501 漏改）
+  → 串行修复后 rebuild4 五处全部 0x07050301 → 输出语义正确（17×23=391 ✓，三句话通顺）
+- perm 映射定版：__byte_perm(w_lo,w_hi,0x7531) ≡ __builtin_amdgcn_perm(w_hi,w_lo,0x07050301)
+  （amdgcn sel byte bit2=1 选第一参数，参数选择与 CUDA 反向）
+- 已 commit b54cbc48（+后续串行修复一并入库，工作区净，五处 grep 实锤）
+- CUDA Graphs 确认在跑：server log "graphs reused = 198"（fork 默认开，launch 开销已消）
+
+## 二、Strata/Gyro-M（125B MoE @ 7900XTX）
+
+测速（preset gyro-m-fast，VRAM 22.5G/24G）：
+- 数数（专家路由单一）：冷 54 → 热 68 tok/s
+- 散文（真实混合）：DFlash2 43.3 / MTP 46.8 tok/s
+- 首 token 0.09s；39°C、风扇 40%、功率 253W/402W TBP（63%）
+
+MTP 对拍终表：
+| drafter | 接受率 | 散文 tg | 备注 |
+|---|---|---|---|
+| DFlash2 | 46% | 43.3 | 1.2G，锁单请求 |
+| MTP | 53% | 46.8 | 5.2G，支持多并发，定档用此 |
+
+瓶颈诊断（三链证据）：
+- strata-host 单进程 80% CPU——MoE host 侧路由调度饱和，GPU 等活
+- 带宽需求 ~108-114GB/s（激活 6B×2.24bit 推算下限）/ 960GB/s = ~11-12%，远未饱和
+- 专家缓存热度是第一变量：同一数数任务冷 30 → 热 68（2.3 倍），PLE staging 主导 tg
+- 结论：非 GPU 瓶颈；96MB L3 的带宽加成在带宽不饱和时增益为零（挤不出来）
+
+下载坑：MTP draft 层 5.2G 走 HF（0dcloud 对 us.aws.cdn.hf.co 断流 0KB/s；
+hf-mirror 死在 cas-bridge.xethub.hf.co 不被代理）→ 解法 STRATA_SOURCE=modelscope
+国内直连 ~27MB/s 三分钟收完。起服预设 --mtp on --drafting mtp。
+
+## 三、OOM 事故复盘 + 救援 SOP（19:27 黑屏那次）
+
+TTY 失效三因：mutter 卡死不让 VT / agetty fork 无内存 / framebuffer 路径被堵。
+救援通道（已部署）：
+- sshd 常开：192.168.x.x（局域网）、100.x.x.x（tailscale，外网可入）
+- 黑屏 SOP：ssh 进 → pgrep -f 'strata|llamasrv' 看准 → pkill -9 strata-host（止血）
+  → sudo systemctl restart gdm3（重启显示管理器，非整机重启）
+- Magic SysRq 不需要（无 PrtSc 键，且 SSH 方案更优：先止血再救桌面）
+
+## 四、换卡价值定档（5060 8G → 7900XTX 24G）
+
+质变：Gyro-M 125B 从"不可能"到日常可用（43-68 tok/s）；bonsai MTP/大ctx/ComfyUI 解锁。
+量变：bonsai tg 63.87→68.61（Q2 攻坚）；CUDA→HIP 换轨成本（本段全部折腾都是阵痛，一次性）。
+带宽效率现状：bonsai 24%（68.61×3.6GB÷960GB/s）——后续增益空间在 kernel 效率与 spec 深度。
+
+## 五、挂账
+
+- bonsai MTP 试跑：mtp.gguf 6.6G 已备（8G 判死解除），draft-mtp server 未试
+- Q2 第二刀：mmvq.cu small_k warp-per-row 段解封（L792）、mmq.cu 三处、convert.cu 四处
+- Strata：--parallel 并发吞吐实验、STRATA_PLE_* 缓存配比调优、tuning 表 gfx1100-hipblaslt
+- 换算修正：402W TBP（非 355W）；AMD 监控用 amd-smi（rocm-smi 不在 PATH，已补装）
+
+## 六、资产坐标
+
+- MTP draft 层：~/strata_data/mtp（5.2G，ModelScope 源）
+- Strata 数据目录：~/strata_data；GGUF 源：~/bigdata/gguf_dl/Gyro-M
+- 日志：/tmp/strata_gyrom_v9.log（MTP 起服）、/tmp/bench_rebuild4.log（Q2 bench）、
+  /tmp/verify_srv3.log（正确性验证）

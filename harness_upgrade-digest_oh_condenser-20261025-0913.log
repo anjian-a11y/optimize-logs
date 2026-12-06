@@ -1,0 +1,8 @@
+[项目] harness_upgrade 1.5C —— OH condenser 源码通读 × bonsai_agent 2B-3 六件校验
+[产物] ~/lrn/out/harness_upgrade/digest_oh_condenser.md（独立文件，与 1.5A/1.5B 的 digest_zcode_src.md 分离）
+[结论] 2B-3 不需要返工。六件判定：keep_first 忠实(OH default_condenser 同为 4)/压缩池有意简化(OH 按目标线动态算尾保留)/minimum_progress+硬重置梯子语义本地化偏差(OH: 0.1·view 分母·抛异常放弃；hard reset=全量 LLM 摘要+×0.8 缩放重试 5 次非截半)/saved 实测+断路器=claudecode 来源补强(OH 无对应件)/forgotten 登记忠实(forgotten_event_ids 是 OH Condensation 核心字段)+回取原创(OH 无模型回灌通道)
+[微调挂账] P1: bonsai_agent.py:1343 熔断不分 hard 一刀切，400 顶爆救场路径被误断——建议 and not hard 放行；P2: condense 事件 40KB/次全量快照换 OH tombstone 式增量(forgotten ids+改动条)
+[增量发现] ①View properties 原子边界(tool call/obs 对不拆散+ManipulationIndices 交集，开原生 tool_calls 时必抄) ②Condensation 增量事件替代全量快照
+[关键语义澄清] condenser 触发=agent 每 step 发 LLM 前必问(agent/utils.py:617)；三原因 REQUEST/TOKENS/EVENTS→HARD/SOFT 分级；Condensation 生效=本步不发请求、事件入流下一步 View apply
+[验证] file:line 抽查 7 处 sed 机械复核全过；LLM 摘要件通读 ~1500 字(§3 含将来开 kind=llm 的六件清单，1011 红线重实证为硬闸)
+[纪律] 源仓只读/bonsai_agent.py 只读零改码/中文/追加制独立文件

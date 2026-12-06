@@ -1,0 +1,31 @@
+# dsh-memfield 插件收官战报（2026-11-06 夜）
+
+## 战果
+
+**dsh-memfield 插件端到端验收全通**——memfield 场记忆正式接入 dsh 生态（第二条 agent 线，前一条是 bonsai_agent）。
+
+三链路铁证（headless + bonsai 车道，EXIT=0）：
+1. **mem_put 工具**：模型主动调用 → 写入原子 [555]（who=冒烟二号）
+2. **mem_recall 工具**：模型主动调用 → verbatim 命中 [555]（刚写入）+ [554]（任务句）
+3. **会话钩子**：[554] 即钩子自动 put 的任务句（who=user, where=dsh:session-*）；runtime context/skills 注入消息被正确过滤未写入
+fieldd 551→557 atoms；会话日志 mem_put×5 / mem_recall×5 引用；commit `aa59bbb`（三件套 140 行）
+
+## 插件形态（~/lrn/memfield/dsh-plugin/）
+
+- package.json：`dsh.bundle.patch` manifest + engines.dsh SemVer + peerDeps
+- cordis.patch.yml：一行 insert 挂 Host 半身
+- index.js：defineTool 两工具（输出格式对齐 bonsai_agent 版）+ session/event 钩子（真人消息判 source.kind==='user'、subagent 过滤、8000 字截断、fire-and-forget 不阻塞循环）
+
+## 本段破案三件
+
+1. **headless 默认模型路由**（MISSING_CREDENTIAL 根因）：agentDefaultModel 是 volatile 配置，经 configEditor 存 profile 的 cordis.patch.yml。修法：headless profile patch 覆写 `id: agent-default-model` 的 provider/model。
+2. **opencode 匿名车道全灭**（RATE_LIMIT）：our-free-model 十个 -free 模型全部 throttled，换出口 IP（mihomo 切日本 203.10.99.75）无效——限流绑客户端指纹身份非 IP，死磕不值。
+3. **bonsai 接入 dsh**（本战报最大增益）：`dsh-llm-pi-ai` 支持手声明 provider route——openai-completions 协议 + baseURL + apiKeyEnv 即可挂本地 llama-server。headless patch 加 `providers.bonsai`（baseURL :18087/v1，model id=gguf 路径），跑时带 `BONSAI_API_KEY=local`。本地免费无限流车道，dsh headless 从此可用。
+
+headless patch 现配置（~/.dsh/profiles/headless/cordis.patch.yml）：llm-pi-ai providers.bonsai + agent-default-model 指 bonsai——留用。
+
+## 遗留
+
+- web profile 默认模型仍 our-free-model（Web UI 手选）；若 opencode 限流持续，web 也可切 bonsai（同款 patch）
+- 根目录垃圾 /package.json（ai-pipeline-video）npx 探测仍命中（日志 `npm notice run ai-pipeline-video@1.0.0`）——待用户裁决全删
+- dsh 插件三坑记录（pnpm.cjs/inotify/required-DSL）在前一份战报：~/Desktop/logs/dsh安装-memfield收官-20261106-2245.log

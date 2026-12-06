@@ -1,0 +1,51 @@
+# F-5 KV/slot 考证立项 + 3D-5 销账（2026-10-25 21:05）
+
+## 一、45k 悬案定谳（源码三链）
+
+用户悬案："当时测出来每个 slot 都是 45k，但不知道为什么单 slot 也是 45k"
+
+1. fork server 默认 n_parallel = -1（auto）——arg.cpp:1400（上游 llama.cpp 默认 1）
+2. auto → n_parallel = 4 + kv_unified = true 双发——server.cpp:152-157
+   （ps 无 -np 却 /slots 报 4 之源）
+3. kv_unified=true → n_ctx_seq = n_ctx 全额 45056——llama-context.cpp:380-394
+   （否则 n_ctx/n_seq_max = 45056/4 = 11264 硬分片）
+
+语义要点：
+- 4 slot 共享一个 45056 cell 物理 KV 池（4×45k ≠ 180k 总量）
+  证据：fit.cpp:194-196 n_streams = kv_unified ? 1 : n_seq_max
+- 单 session 可吃满 45k，代价挤占其他 slot
+- staged delegate 并发波次总 KV 预算仍 45k，多路长 prompt 并发互挤
+- "单 slot 也是 45k" = unified 全额 与 np=1 除 1 殊途同归
+- 日志出处 = server-context.cpp:1184-1185 SRV_INF "initializing, n_slots=4, n_ctx_slot=45056, kv_unified='true'"
+- 45k 顶即 8G 显存上限的底层原因：池子本身就 45056 cell
+
+附带发现：
+- slot_prompt_similarity 默认 0.1 已开（arg.cpp:3766）——跨请求相似度路由一直在跑，无观测
+- --cache-reuse（n_cache_reuse）fork 支持（server-context.cpp:1146 有不可 shift 则禁用守卫），bonsai q4_0+fa 下是否生效未实测
+- fuse_log.jsonl 无任何 cached_tokens 行——本地缓存观测空白
+
+## 二、F-5 立项（PHASE3F.md 追加，用户批准"追加到f"）
+
+Goal F-5 KV/slot 观测件（轻施工重观测，四件零行为改动）：
+- 件1 缓存命中观测落地（+25 行）：每轮采 /slots cache_toks，cache_line 新增 kv_reuse 键
+- 件2 prefill/生成占比统计（+15 行）：fuse_log timings 会话级汇总，判定缓存提速油水
+- 件3 --cache-reuse 实验（不改码）：带参跑 S3 对照，生效与否都有结论
+- 件4 跨 slot 路由复用观测（+10 行）：fuse_log 记 slot 路由+原 cache_toks
+
+发车顺序更新：F-1→F-2→F-4→F-3→F-5（可穿插空档）
+考证结论随 F-5 首件落 PK_TABLE。
+
+## 三、3D-5 销账（PHASE3D.md 两处）
+
+用户拍板"没必要做"：
+- ②判官信封 → 已并入 F-1 件1（信度 100% 已验），本体单独发车=重复施工
+- ①dream 快照 → 闸不放行（3D-5P 件2 堆积不成立），挂账不排期
+- 节标题加销账注记；:88 免 S 队列清掉 3D-5②
+- 夜战队列收敛为：3D-2（施工中）→3D-4
+
+## 状态
+
+- bonsai_agent.py HEAD 29eaaa7（3D-1 已 commit）
+- 3D-2 施工中（journal 断点重放+goal 三振）
+- PK_TABLE 至 §十八，§十九（3D-1）待落
+- F 批发车用户 2 点自定

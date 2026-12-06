@@ -1,0 +1,17 @@
+# pixiv 作品简介爬取（2026-10-18）
+
+## 结论
+- 用户 123402889（Momilk）5 件作品简介全部拿到，落盘 ~/lrn/out/pixiv_123402889_简介.md + 桌面副本
+- **关键破案：pixiv ajax 端点简介字段是 `description`，不是 `caption`**——caption 恒为 None（疑似 R18 标记专用），description 无登录即可拿全
+- 新旧 PHPSESSID 均试过，与登录态无关，纯字段名乌龙
+
+## 管线（无 cookie 可用）
+1. 作品 ID 全表：GET https://www.pixiv.net/ajax/user/{uid}/profile/all → body.illusts keys
+2. 逐件详情：GET https://www.pixiv.net/ajax/illust/{iid} → body.title / body.description
+3. description 清洗：`<br />`→\n、剥其余标签、html.unescape（`&#44;`→逗号）
+4. 挂 0dcloud 代理 127.0.0.1:17891 + Firefox UA，限速 1.5s/件
+5. 图床 i.pximg.net 需 Referer: https://www.pixiv.net/
+
+## 副产物
+- 该作者简介全是 A1111 生成信息原文——与 comfy_gen.py 粘贴模式完美对接，直接贴进 `llm draw` 即可复刻
+- 端点知识已可补 env_facts.md

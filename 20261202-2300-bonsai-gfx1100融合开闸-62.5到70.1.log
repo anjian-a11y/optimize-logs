@@ -1,0 +1,82 @@
+2026-12-02 23:00  bonsai PQ2_0 / gfx1100  decode 提速：62.5 → 70.1 tok/s（+12.2%）
+==========================================================================================
+
+【一句话】
+prism fork 里 5 处图级融合被硬编码成只对 NVIDIA 生效，gfx1100 上一个都不走；
+放开这些门限后 tan128/256 从 62.5 提到 70.1 tok/s，生成文本逐位不变。
+
+【最终数据】（llama-bench，-p 0 -n 256 -r 5 -ngl 99 -fa 1 -t 8）
+  基线（未改）          62.0 ~ 62.5 tok/s
+  最终                  70.10 ± 1.13 tok/s      +12.2%
+  同二进制 A/B（非跨会话，避免环境漂移）
+    FWHT+q8_1 融合      67.40  vs  关闭 63.77    +5.7%
+    GDN conv 链融合     70.72  vs  关闭 67.59    +4.6%
+    norm+FWHT           69.98 / 69.68 vs 68.86 / 69.66    中性
+    arf/rf              69.03 / 69.36 vs 68.88 / 68.73    +0.5%
+
+【改了什么】全部在 ggml/src/ggml-cuda/ggml-cuda.cu（+48 / -7 行，5 处门限 + 4 个 env 开关，默认开）
+  3223  FWHT+q8_1 融合      原 `!GGML_CUDA_CC_IS_NVIDIA(cc) || cc < TURING` → NV 保持，RDNA3/4 放行
+        效果：Hadamard 变换直接写出 q8_1 行，matvec 跳过自己的 quantize launch
+        Bonsai 2 上每 step 少约 290 次 fwht + 290 次 quantize
+  3663  GDN conv 链          GET_ROWS+CONCAT+CPY+SSM_CONV+SILU+L2_NORM 七合一成一次 launch
+        每 token 少约 324 个 2~3us 的小 kernel
+  4996  norm+FWHT            rms_norm 折进变换，中性（留着，逐位一致无副作用）
+  5274  arf                  ADD+RMS_NORM+MUL+MUL+RESHAPE+MUL_MAT（每个 FFN 的输入）三合一
+  5330  rf                   每层 attention 输入的 norm+变换一次 launch
+  新增  ggml_cuda_norm_fwht_arch_ok() 统一门限
+  开关  GGML_CUDA_FWHT_FUSION_AMD / GGML_CUDA_GDN_FUSION_AMD /
+        GGML_CUDA_NORM_FWHT_Q8_AMD / GGML_CUDA_NORM_FWHT_FUSION_AMD   （=0 可逐项回退）
+
+【为什么能放行】
+融合 kernel 本身与架构无关：只用 WARP_SIZE 宏、shared memory、elementwise + block_reduce，
+注释里也写明 "uses no architecture-specific instructions"。放行前后用 temp=0 生成 96 token
+逐字节 diff 验证：文本完全相同（只有速度统计行不同）。GDN 融合还额外影响循环状态，
+单独验证过——逐位一致。
+
+【实测画像】（rocprofv3 kernel-trace，8 token，16066 kernel，132.9ms）
+  PQ2_0 matvec 三个变体   91.7ms  69%   期间 652 GB/s（峰值 859 的 76%）
+  fwht                    0.71ms  (290 次/token)
+  quantize_q8_1           0.67ms  (379 次/token)
+  rms_norm_f32            0.83ms  (235 次/token)
+  gated_delta_net         0.53ms
+  mul_mat_vec_f (fp32)    0.52ms
+  cpy_scalar              0.33ms  (126 次/token)
+  采样：GPU busy 90.7%，MEM busy 44.6%（全 token 平均）
+  注：matvec 期间 652 GB/s = 76% 峰值，非 matvec 仍占约 4ms
+
+【已否定，不要重复踩】
+  1) 34 字节 AoS 块布局不是瓶颈
+     重排成 SoA（每行 [codes][scales]）+ 8B int2 向量读 → 63.88，仅 +2%
+     且破坏 token_embd 的 get_rows 与 mmq 预填：输出直接变 "3333..."
+     microbench 的 AoS 537 vs SoA 915 GB/s 是访问模式假象（NOLOAD 时整段计算被折叠）
+  2) kbx 循环 #pragma unroll 4 → 62.88，无变化，不是每线程 MLP 不足
+  3) 关闭 HIP graph → 57.36，说明 graph 生效且值 9%
+  4) 上一轮的 launch_bounds / rpb / nwarps / 预取 / 各种 FORCE_* 开关 全部已排除
+
+【天花板】
+  纯流式 7.48GB ÷ 859 GB/s = 8.7ms，加非 matvec 开销 → 理论上限约 100 tok/s
+  110 不现实（需要零开销且 100% 峰值）。下一步真正有油水的是 matvec 那 24% 带宽差距：
+  PQ2_0 在 RDNA3 上用的是上游默认 nwarps/rps 表，fork 只针对 NVIDIA 调过。
+
+【今晚的环境事故，必须记】
+  1) 22:13 黑屏 / tty 反复闪烁：
+     我留了一个没写 timeout 的 llama-bench，卡死 75 分钟占满命令队列
+     → 内核 `amdgpu: Not enough memory for command submission!`
+     → gnome-shell 在 libgallium 里连续 segfault 6 次，session 反复重启
+     处置：run_host.sh kill -9（进程属 root，普通用户 kill 无效；第一枪因为把 stderr 丢弃了没看见失败）
+     现在所有 GPU 任务走 ~/lrn/ai/safe_gpu.sh：硬超时 + 显存门禁(>3G 拒启) + 只清理本次新起的进程
+  2) 误杀 18088 的 CPU 向量服务（llama-server -ngl 0）：已按原参数重启，正在听
+     它会占约 470MB 显存（Vulkan 上下文），跑满显存的大引擎前记得先停它
+  3) 编译报 `amdgcn-link: No space left on device`：
+     不是磁盘满，是沙箱 /tmp 只有 10MB tmpfs。必须 TMPDIR=~/tmp 且经 run_host.sh（root）
+     另：git checkout 后直接 cmake --build 会因 root 属主 configure_file 失败，也要走 run_host.sh
+  4) rocprofv3 偶发挂死（今晚两次），必须后台跑 + 超时
+
+【文件】
+  改动        ~/lrn/llama-prism-src/ggml/src/ggml-cuda/ggml-cuda.cu
+  diff 备份   ~/bigdata3/backup_soa/amd_fusion_final.diff
+  SoA 全量    ~/bigdata3/backup_soa/（含 soa_experiment.diff，已回退，勿再启用）
+  SoA 模型    ~/bigdata2/Ternary-Bonsai-2.5-27B-PQ2_0-soa.gguf（7.5GB，实验残留，可删）
+  工具        ~/lrn/ai/safe_gpu.sh       带门禁的 GPU 执行器
+              ~/lrn/ai/ab_bitwise.sh     temp=0 逐位一致性比对
+              ~/lrn/ai/run_host.sh       宿主命名空间执行器（GPU 只能从这里进）

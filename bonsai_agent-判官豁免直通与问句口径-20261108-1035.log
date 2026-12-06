@@ -1,0 +1,52 @@
+# 判官双修战报（1108 10:10-10:35）
+
+## 病灶（1108 会话 s1108-092248 实证，slot 223fd5893b）
+
+用户问 agent"你能挂载d盘吗"。agent 探测后正确终答（D 盘=p5"软件"已挂
+/run/media/anjian/软件 rw，无需手动 mount）——与我独立查证一致。但被判官**连否 2 次**：
+
+- **冤否①（问句当施工令）**：判官理由"未见 mount 命令、无新增挂载项"——D 盘本来就
+  处于已挂载状态，"无新增"恰是正确状态；建议还把 p3（296.9G"系统"=C 盘）当 D 盘让挂
+  /mnt/win-d，照做=挂错盘。根因：_JUDGE_SYS 只有施工令证据口径（关键动作+产物），
+  问句类目标被逼造状态变更证据，且 seq 57 pending 显示 agent 被逼准备"写 completion
+  marker 文件"——机械口径诱导表演性产物。
+- **冤否②（豁免语当 goal）**：用户回"没事，我允许你过关"，TTY 循环每条输入刷新
+  _TTY["task"]（bonsai_agent.py:6014），判卷 goal=(lu).content（:4336）→ 豁免句被当
+  任务送判，判官拿它找"过关的可验证证据"必否。人工豁免无直通设计。
+
+归因（1103 纪律）：闸缺口（goal 语义两类盲区），非模型能力——agent 两次终答都是对的。
+
+## 修法（commit 8c84eac，~/lrn/ai/main）
+
+1. **_PARDON_RE 豁免词表直通**（:_CHAT_RE 后 + 判官调用点分支）：TTY 最新纯用户句
+   整句 fullmatch 放行语（没事/好了/算了 + 允许/准许/放 + 过关/通过/收工/行；就这样/
+   到此为止/到这吧；不用/别/无需 + 验/判/查/弄/做/测/继续/管）→ 判官免判直通收程，
+   fuse_log("tty_judge_pardon") 留痕。裸 ack（行/可以/好的）**不收**——可能是对 agent
+   提问的肯定答复（"要挂C盘吗"→"行"=去干），语义歧义不进闸。
+2. **_QGOAL_RE + goal_kind 问句证据口径**（payload 加字段 + _JUDGE_SYS 加一行）：
+   疑问句 goal（尾部 吗/么/呢/?、头部 能否/是否/有没有系）→ goal_kind=question，
+   判卷口径降为"终答事实断言被 actions_tail 命令输出支撑即过，不要求状态变更/新产物，
+   已挂载/已安装类由探测输出直接证明，逼执行变更属误判"。
+
+## 验证
+
+- py_compile OK；ruff 35 错全存量（我行仅 FURB167 re.I 别名，与全仓惯例一致）
+- 词表单测：_PARDON_RE 12 正例 7 反例、_QGOAL_RE 5 正例 4 反例，漏报误报均空
+- **实弹重放**（BONSAI_SESS_DIR 隔离 import，1108 会话真实 lsblk/df/mount 事件灌
+  _events，goal="你能挂载d盘吗"）：goal_kind=question ✓，判官一次通过，理由原文
+  "由 df/mount 输出直接支撑…无需额外状态变更或新产物"，judge_tok=799 单列——
+  修复前同场景连冤 2 次
+- 分支逻辑（豁免直通）走词表单测+代码复核（TTY 全链冒烟需交互终端，未跑）
+
+## 提交纪律
+
+git diff 发现 bonsai_agent.py 混有 1107 夜班未提交遗留（7 hunk：TOOL_DETAIL/
+TOOLS_SCHEMA/_tool_jsmap/_sig_ajobs/mem_warm 系）——hunk 级拆 patch 只提我的
+4 hunk（52+/25-），遗留原样留工作区待原线收口。
+
+## 挂账
+
+- _PARDON_RE/_QGOAL_RE 变体积累：跑批/TTY 后续实证再补行（宁窄勿宽纪律）
+- goal_kind=question 对 goal 跑批线（-A）同样生效（payload 统一计算），未见回归面但
+  未跑批复验
+- 1107 夜班遗留 7 hunk 未提交（非本线，工作区待收）

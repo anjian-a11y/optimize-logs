@@ -1,0 +1,24 @@
+# pixiv 全量爬取 + prompt 细分统计（2026-10-18 收尾）
+
+## 产出（桌面 + ~/lrn/out 双份）
+- pixiv_123402889_全量_简介.md：119 件全量简介（jsonl 断点续传爬齐）
+- pixiv_123402889_作品配置表.md：每件 star lora 挂/没挂 + Steps/Sampler/CFG/Seed/Size/Model 配置 + 正面 tag 清单
+- pixiv_123402889_tag统计.md：859 个 tag 类按次数降序（tag｜次数 两列），文末 star lora 对账 30/89
+- 星铁专集 pixiv_123402889_hsr全量_简介.md：47 件（agent 车跑的，对账 47+72=119 过）
+
+## 工具沉淀
+- ~/lrn/ai/pxv_desc.py：断点续传版（jsonl 逐件落盘+重试3次+续传；--ck cookie；--hsr 星铁过滤）
+- ~/lrn/ai/pxv_prompt_stat.py：prompt 拆词统计（三段拆分：正面/负面/配置；逗号切段精确归一）
+
+## 本轮实证坑
+1. 未登录 profile/all 只回全年龄件（5/119），带 PHPSESSID 才见全量
+2. 远端断连 RemoteDisconnected 会打断长爬——jsonl 续传是正解
+3. agent 内联 bash -c 传长脚本不稳（5 分钟零产出），复杂脚本落盘文件跑
+4. 正则捕获组双层嵌套 dict(findall) 崩——键组用 (?:...) 非捕获
+5. tag 里嵌套逗号（括号内）按逗号硬切会碎段——精确匹配口径下接受
+
+## 追记：tag 中英对照（同日）
+- pxv_tag_xlate.py：859 tag bonsai 快答批译（40/批 索引对齐，22 批 40/40 全中，未译 0）
+- 产物：pixiv_123402889_tag中英对照.md（桌面）——tag|次数|中文
+- 实证：索引对齐（序号. 中文）比 tag 回显稳，零格式漂移；断点备忘 jsonl 防重跑
+

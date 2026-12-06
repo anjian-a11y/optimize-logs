@@ -1,0 +1,130 @@
+# memfield 立项与主场落地战报（1104）
+
+## 项目源起
+
+用户想法：模拟神经元记忆方式——4-5 个小模型分工（put/link/mind/out + 主特殊权重），
+记忆切分成小单位做特殊权重分布，**记忆永不在模型参数里**（外部权重场）。
+拍板：四算子全部从零自造算法（不用 networkx/igraph，纯 stdlib），
+**主场（权重场）最先做**（最核心）。落地 ~/lrn/memfield。
+
+## 认知架构映射（spec.md 接口冻结 v0.1）
+
+- put = 海马编码：事件→原子群+结构边+冲突版本链
+- link = DMN 默认模式网络：远距类比探测（probed/analogical 边，Hebb 三次握手）
+- mind = 睡眠重放巩固：gist 合并、interference 遗忘主责
+- out = 线索提取重构：温度分级（verbatim/gist/ambient）
+- 衰减律：strength 幂律 S(t)=S₀(1+t/τ)^(-α)，α=0.5 τ=7d（中期保留牢）；
+  freshness 指数 τ=1d；**遗忘主责=interference 在 mind，时间只慢退火**
+  （幂律 5 年仅衰至 0.062，Ebbinghaus 渐近线性质——测试实证后设计修正）
+- 强化：ΔS=β/(1+n_reinforced) β=0.3，触摸重置衰减时钟（间隔重复）
+- 束状扩散：a_dst += a_src×conf×mode_w×γ^hop γ=0.6，每跳截 top-beam
+- 双模式：recall{structural:1.0,coactive:0.8,probed:0.3} /
+  create{structural:0.5,coactive:0.7,probed:1.2 且 analogical×1.5}——发散/收敛开关
+
+## 落地进度（spec 顺序：field→put+out→mind→link→评测→LoRA 换芯）
+
+### ① 主场 v0.1（commit 394987b）✅
+core.py 零第三方依赖：Atom（slots/双时间轴/权重向量[strength,freshness,specificity,valence]
+/superseded_by 版本链/n_reinforced）+ Edge（confidence/semantic_distance/analogical）
++ Field（add_atom/add_edge/decay/reinforce/spread/live/visible_strength）
+- decay 批量落袋 shortcut 注记（分步折算幂律偏差，5 万原子升级惰性）
+- test_core.py 10 测全绿：衰减单调/幂律vs指数/强化递减/时钟重置/跳衰减/beam 截断/
+  双模式分歧/版本链/沉睡唤醒/5 年慢退火
+
+### ② put+out 规则版（commit 3c0ff5f）✅ 本次
+ops.py：
+- PutOp.ingest：主事件+子事实各一原子，主事件枢纽建 structural 边 conf=0.9；
+  valence 规则分类器（危险/紧急/崩溃→0.9，定稿/拍板→0.8，灵感/顿悟→0.7，默认 0.5）；
+  冲突裁决：同 who+what 旧原子 specificity×0.4 + superseded_by 挂链不删
+- OutOp.recall：撒种（who 精确 1.0 / what 向量近邻 0.8）→ spread →
+  t = act×strength×specificity 温度分级（≥0.7 verbatim / ≥0.3 gist / <0.3 ambient 截断 40 字）；
+  superseded 沿版本链只出新版
+- **上下文重建**：子事实直命中沿 structural 边拉回未激活的枢纽事件（gist 级，
+  t=a_act×0.9×γ——线索→场景 reinstatement）
+- bge_embed 连 18088（llm 编排保活链），向量只存引用（_EmbedStore 进程内仓），
+  测试可注入假 embed 或 None 纯符号槽
+
+### SEED_COS=0.70 实测定案（质量疑云一例）
+冒烟首发 0.6 阈值出假阳性："今天天气怎么样"cue 把"晚饭吃了牛肉面"撒进 verbatim、
+"显卡配置"cue 全场撒种。六 cue×四原子余弦矩阵实测：
+
+| cue | bonsai速度 | flash98K | 牛肉面 | RTX显卡 |
+|---|---|---|---|---|
+| 本地模型推理速度 | 0.609 | 0.567 | 0.568 | 0.537 |
+| 今天天气怎么样 | 0.559 | 0.600 | 0.650 | 0.557 |
+| 显卡配置 | 0.594 | 0.619 | 0.609 | **0.720** |
+| 吃饭 | 0.592 | 0.639 | **0.820** | 0.591 |
+| 长上下文窗口 | 0.508 | **0.732** | 0.598 | 0.527 |
+| 内存条坏了 | 0.568 | 0.605 | 0.661 | 0.623 |
+
+结论：bge-m3 短中文噪声地板 0.51-0.66，真同义对 0.72+，0.66-0.72 空档。
+0.60 在噪声带内必假阳；定空档中线 **SEED_COS=0.70**（查准优先）。
+代价：弱对齐对（如"本地模型推理速度"→bonsai 0.609）静默——留给 who 通道
+或小模型换芯接手。冒烟复验三行为：
+- "长上下文窗口"→子事实 verbatim + 枢纽 gist 拉回（上下文重建真链路通）✅
+- "吃饭"→牛肉面 verbatim 独中 ✅
+- "今天天气怎么样"→全场静默（假阳性清零）✅
+
+### 测试
+17 测全绿（core 10 + ops 7）：valence 规则/入库结构/冲突版本链/最小闭环/
+温度分级三桶+截断/双模式端到端/阈值闸+上下文重建（三维假向量控余弦 0.65/1.0）
+ruff 干净。
+
+### ③ mind 睡眠重放巩固（commit 8ba1ca2）✅
+MindOp.consolidate 一轮 = 一晚睡眠（spec 冻结四职责全落地）：
+1. freshness→strength 迁移 κ=0.5：巩固窗口收账，折算后清零。
+   端到端数值自洽：隔一天巩固 S=0.9358+0.5×e⁻¹=1.1198（freshness τ=1d
+   指数衰减只剩 36.8% 可折算——"巩固要趁早"语义自然涌现，非刻意设计）
+2. 碎片 gist 合并（interference 遗忘主责）：同 who 桶内 cos≥0.8 近义对
+   → 要点吸收细节：弱者 specificity×0.6 + strength×1e-5 沉睡（对齐 core
+   sleep_and_wake 先例）+ 弱→强 coactive 聚合边 conf 0.7；异 who 不并
+3. 重要性采样重放：P∝strength×valence（情绪记忆优先巩固），锚点 reinforce
+   走间隔重复递减；k=min(n_replay, 池)
+4. 共激活练边（Hebb）：锚点小跳扩散 top-3 邻伴建 coactive 边
+   conf 0.4 起，再共激 +0.2 截 1.0
+参数块：KAPPA/COACTIVE_INIT/COACTIVE_DELTA/MERGE_COS(0.80 严于撒种 0.70)/
+MERGE_SPEC/MERGE_SLEEP/MERGE_EDGE_CONF。
+测试 +4（浮点教训：0.4+0.2≠0.6 需 approx；k=min 池截断断言修正）→ 21 测全绿。
+端到端冒烟（18 原子今日真实事件，bge 真 embed，random seed 42/7 两轮）：
+- 巩固后 verbatim t 0.800→0.895（迁移+重放强化），被重放子事实 t 反超未重放者
+- coactive 边两轮 7 条可见递增（0.4→0.6），二轮 2 新 3 强化
+- merged=[] 两轮零误合并（今日事件两两 cos<0.8，阈值合理性旁证）
+- 牛肉面对照组巩固前后干净独中无污染
+坑：_FixedRng 注入保重放锚点确定性；debug 脚本 round() 掩浮点、测试 == 裸断言挂——单测与复现脚本数值口径要一致
+
+### ④ link 远距类比探测（commit 77489cb + ec65b5f）✅ 本次——四算子收卷
+LinkOp.probe 一轮 = 一夜空闲探测（spec 冻结签名 probe(budget)->list[int]）：
+锚点抽样 → 锚跳撒种（锚 + 同 who 记忆同伴 SIB_SEED=0.7）→ create 模式
+两跳发散 → 候选过滤（act>0.04 地板 / vec 有 / 未 superseded / 与锚无近距关联边）
+→ **中距带 0.45<cos<0.80**（太远=无关，太近=merge 地盘）→ Hebb 三次握手：
+偶遇建 probed 边 conf 0.2，再遇 +0.25 截 1.0（双向查边），conf≥0.7 点亮
+analogical=True 金矿；semantic_distance 存 1-cos。
+- **设计缺口自查擒获**（冒烟前想明白，省一轮空跑）：put 结构边 hub→sub 单向
+  且不跨事件、mind coactive 也只在本事件内成边——跨事件原子永无可达路径，
+  纯 put 图里 probed 边根本建不起来（死代码）。修法即锚跳：想起此事→联想
+  同主体他事→其子事实进候选，恰是 spec"锚点跳跃"的落地形态
+- PROBE_ACT_MIN 实测定 0.04：两跳结构路径地板 0.9²×0.5²×γ³≈0.044，
+  原 0.1 会把全部两跳候选拦死
+- create 模式 probed 权 1.2 + analogical×1.5 早已备好：金矿成线后 create
+  提取把远端类比抬进 verbatim（recall 模式 0.3 权沉底）——发散/收敛开关收口
+测试 +5 → 26 测全绿（core 10 + ops 16）：三次握手 0.2→0.45→0.7 成线+create
+  verbatim 兑现/近义 cos1.0 不建（merge 地盘）/近距关联跳过/budget 控锚/跨事件锚跳
+端到端冒烟（同 18 原子真图，巩固一轮建 5 条 coactive 桥后连探三夜）：
+- probed 累计 18 条，dist 0.30-0.52（cos 全落中距带）
+- 金矿 1 条：「mtp-q4 接受率崩到 41-56%」⇔「思考量与速度线性负相关」——
+  真类比（两个量化负相关发现互认），双向锚各触一次握手四连 0.2→0.45→0.95
+  点亮→1.0 截顶（互认加速成线，合理）
+- 兑现验证：recall 模式 dst 不进 verbatim，create 模式进（t=0.99）——
+  双模式分歧在真数据上闭合
+- 牛肉面对照组三夜零 probed（全场 cos<0.45 太远）——负对照干净
+坑：同文件并行两笔 SearchReplace 互相覆盖丢改动（sample 方法/PROBE_ACT_MIN
+两次重打）——同文件编辑必须串行；生成器内 c 与循环体 cand 混用两次 NameError
+
+## 下一步（spec 顺序）
+- LongMemEval 评测锚（四算子已齐，第 5 步挂评测防自证循环）
+- 小模型换芯：0.5-1.5B 底座 + 四 LoRA，8G 卡纪律（接口已冻结可直接换）
+
+## 挂起继承（非本项目）
+bonsai_agent llm() 读超时修复、bonsai 264105 崩因深挖、flash vs bonsai SWE 对拍、
+anjiancode 图标全家福；引擎注意：flash 仍 serving @8080 未切回 bonsai 主力位；
+家目录水位 113G/124G。

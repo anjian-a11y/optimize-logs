@@ -1,0 +1,54 @@
+# 双小工具交付 + tool_call 格式漂移保险丝（run10/run11）
+时间：2026-10-07 08:00 ~ 08:35
+任务：让 bonsai_agent 写两个小工具（战报日志全文检索 + mihomo 出口保镖）
+
+## 一、run10 翻车：tool_call XML 格式漂移（bonsai_agent 第 10 败）
+
+现象：run10 首轮 agent 就把命令写成 `<tool_call><function=cat>` XML 格式输出
+（chat 模板的工具调用语法裸吐），而非 ```bash``` 块。两头不沾：
+- 零正文保险丝不中（正文有内容）
+- 心算执行症保险丝不中（think 里无 bash 块）
+→ 被误判终答，loop 结束读 'exit' 退出。run9 正常 run10 翻，纯采样漂移，
+PTQ 模型行为不稳是常态，机械闸必须兜。
+
+修复（commit ff0616a）：BASH.search 无命中时先查 reply 含 "<tool_call"
+→ 回灌"本环境不解析该格式，改写成 ```bash``` 块重发"，复用 hidden_streak
+计数（与心算执行症同族：命令没进正文块）。
+
+## 二、run11 交付（全链成功，18 步）
+
+### 工具一 ~/lrn/ai/loggrep.py（118 行）
+战报日志全文检索：
+- db：~/Desktop/logs/.loggrep.db（2.2MB，FTS5 trigram + files 表记 mtime）
+- 子命令：build（增量：mtime 变化才重索引，先删旧行）/ search Q / list
+- <3 字查询自动落 LIKE 兜底（trigram 3 字下限）
+- 验收实测：37 文件全量索引；search "compact 空摘要" 命中今日 pixiv 战报
+  3 行；search "打靶"（2 字）LIKE 兜底命中 2 文件；list 正常
+- 事后我修一处小瑕疵（build 尾部打印误用 list: 前缀）
+- 用法：python3 ~/lrn/ai/loggrep.py build|search "Q"|list
+- 注意：战报写完后跑一次 build 才能被检索到（增量秒级）
+
+### 工具二 ~/lrn/ai/proxy_guard.py（96 行）
+mihomo 出口保镖：
+- 逻辑：批量测 71 节点延迟（gstatic 204 探针）→ 当前节点 >800ms 或不在
+  存活集 → PUT 切最快存活节点；每次运行落一行日志
+- 验收实测：3 次真实运行，存活 69-71、最快 AA5美国3 IPLC 151ms、当前
+  A美国1 180ms 未超阈值故 切换=False（输出能解释为什么）
+- 用法：python3 ~/lrn/ai/proxy_guard.py [--threshold 800] [--probe URL]
+- 建议用法：打靶前跑一次；或 cron 定时跑
+
+## 三、run11 过程观察
+
+- 任务指令里加了一句执行纪律提醒（"命令必须放 bash 块"）后全程 0 漂移
+- agent 风格：先内联 heredoc 验证方案（FTS external-content 不同步坑、
+  trigram 3 字边界、整数列存储）再落盘成文件——慢（~25 分钟）但稳
+- 尾部终答阶段混入 `</invoke>` XML 残体噪音，bash 块已正常抓到不影响执行
+- rag 钩子本 run 未触发（无错误输出）
+
+## 四、bonsai_agent 今日累计修复（3 commit）
+
+1. 5c15c82：compact 空摘要防线 + 超线压缩不丢 reply（run7：97 条换 0 字）
+2. a28ef69：run_cmd 解码 errors=replace（run8：GBK 节点名炸进程）
+3. ff0616a：tool_call XML 格式漂移保险丝（run10：裸吐模板语法被误判终答）
+
+三症机械闸（1006）+ 今日三修，agent 基础设施渐稳。

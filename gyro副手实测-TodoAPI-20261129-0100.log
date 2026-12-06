@@ -1,0 +1,40 @@
+# Gyro-M coder（8082/strata）副手实测 —— 2026-11-29 00:35-00:52
+
+## 任务
+Todo REST API（纯 stdlib http.server+json，todos.json 落盘，GET/POST/DELETE :8919，
+起服务→curl 自测三端点→DELETE 落盘验证→停服务）。对拍基线：Qwen3.8-27B 火柴人会话（同 agent harness）。
+
+## 结论：能当副手（带条件）
+
+| 维度 | 结果 |
+|---|---|
+| A 路原生 function calling | **完美**：30 轮全走结构化通道，零方言零 drift 零 xlate 需求（探针一次过） |
+| agent 循环质量 | **高**：写→起服务→自测抓真 bug（DELETE 落盘 save(items) 应 save(kept)）→sed 定位→修→复测全过→停服务收尾，完整闭环 |
+| 生成质量 | 合格：stdlib 实现干净（路径剥 query/body 容错/DELETE 双式取 id）。扣一分：id int/str 混比（query 式 `?id=2` 静默不删，body 式才删得掉） |
+| 生成烂流 | **实锤**：file 工具内容多次吐乱码（`PF "/todos"`、`SToreaRE`、`[1 shp]`），模型 think 里自认 "generation glitch" 并自救成功（重写覆盖+最小实现）——TQ2_0 量化代价 |
+| 速度 | 30 轮约 14 分钟（含烂流重试损耗；timeout 900 收割时已在收尾步） |
+| ctx 稳定性 | 12.8k/37k cache 98%，小任务未触 KV 爆风险区（长会话风险未探到） |
+
+## 与 qwen38 对拍（同 harness）
+- qwen38 病：吐 Qwen 参数式 file 方言（三闸全漏→drift 循环退回重写，1128v/w 已闸）
+- gyrocoder 病：原生通道纪律好，但生成流随机烂 token
+- gyrocoder 的病**模型能自愈**（重写即过），qwen38 的病靠闸兜——副手场景 gyrocoder 更省心
+
+## 事故记录
+1. 双发车事故：首发命令 wrapper `cd` 失败但 `;` 后 mkdir 链继续 → 两个 agent 同目录踩脚
+   （agent1 留 935B 烂尾 todo_srv.py）→ StopCommand 杀首发留续发。教训：cd 失败的报错
+   不代表整链没跑，发车前 mkdir 先行。
+2. timeout 900 把 agent 收割在最后收尾轮（无 EXIT 事件），任务实质已完成（产物/自测/停服全验证过）。
+
+## 产物
+~/gyro_test/todo_srv.py（完整可跑）+ todos.json（DELETE 后正确只剩 id=1）
+事件流：~/.bonsai_agent/sessions/slots/173beda492/gyrotest2.events.jsonl（151 行 30 轮）
+
+## 顺带：8082 速度实测（修正版）
+- 单路 decode（热态）：代码任务 ~110-120 tok/s（与用户实测 100 吻合）；数数任务 ~203
+- 压测首行 48.9 = 冷态首跑假数据（MoE 专家冷加载），弃
+- 并发负增益：4 路总吞吐 113.8 ≈ 单路 115，8/16 路反降（MoE 混批 expert cache 命中崩）
+- MTP 投机速度强依赖任务可预测性（数数 203 vs 代码 115，4 倍差）
+
+## 实操建议
+副手可用；长文件任务留意烂流重试损耗（多烧 3-5 轮）；一实例别堆并发（要吞吐多实例换挡）。

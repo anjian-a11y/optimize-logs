@@ -1,0 +1,47 @@
+# REA（Reverse Engineer Anything）收编战报 2026-10-11
+
+## 背景
+- morluto/rea：3 天 9k→~80k 星，GitHub Trending 榜首。MIT，CLI+MCP server
+- 能力：Ghidra/Hopper/IDA 反编译、APK(JADX)、固件(Binwalk/Unblob)、EVM 字节码、ELF 崩溃(pwntools)、LLDB 追踪
+- 定位：逆向工具桥（胶水层），Evidence bundle 协议，全本地分析
+
+## 收编过程（全程 ~15min）
+1. clone：0dcloud 代理 depth1，45M，2190 文件（ts/js/md）→ ~/bigdata2/code_src/rea
+2. build-fts：5328 chunks，29212 syms，8.4MB，2s
+3. build-emb：GPU 档 170 片 11s（16.1/s），vec 81166×1024
+4. 冒烟：emb 层搜 "Ghidra headless decompile" 命中 rea/README_it.md + ghidra/radare2/pwndbg/capstone/ROPgadget 全家桶
+
+## GPU 舞步实录
+- llm stop bonsai → 编排器自动 promote qemb GPU(18091) + 拉起 rr4b(18090)
+- emb 完成后 llm start bonsai → CUDA OOM！
+- 根因：rr4b 半死（"cleaning up before exit"卡住，SIGTERM 不吃）占 126 MiB，
+  8G 卡差这口气 bonsai 加载失败
+- 处置：kill -9 清僵尸 → GPU 空 → llm start bonsai 就绪（页缓存热，秒起）
+- 终态：bonsai 18087（7581MiB）/ bge 18088 CPU / qemb 18091 CPU，rag 检索满血
+
+## 教训
+- llm 编排器 stop 链会连拉 rr4b，rr4b 的 CUDA 清理路径会卡死（SIGTERM 无效）
+- 大模型起载前 compute-apps 应为空，半死进程 126MiB 也够 OOM 一票
+
+## 对比结论（用户问：能有我这一大套强吗）
+- 不同物种：REA=逆向工具桥（借 Ghidra/IDA 引擎的胶水）；自有栈=作战系统
+  （attack.py 打靶闭环+rag 677仓语料复利+bonsai harness+harvest 战报回灌）
+- 单点逆向 REA 强（引擎是白嫖来的几十年积累）；系统自治自有栈强
+- 工程节奏：REA 5 天 4.0→6.3 连发 breaking（热点节奏）；自有栈两月实战打磨
+- 正确关系：互补不替代——REA 入库当第三类弹药（同 cloudscraper），要用时 bash 调 CLI
+
+## 实测段（20:00-20:05，狗粮测试：rea 分析 rea 自己）
+- 安装：npm -g 走 0dcloud 秒装，rea 6.4.0（Node 22.22.1 达标）
+- doctor：JS 通道零依赖可用；原生引擎缺（Ghidra/Hopper/IDA 未装）→ 二进制分析暂不可用
+- 命令：rea analyze-javascript-application ~/bigdata2/code_src/rea --json
+- 耗时 ~2.5min / 2427 文件 / 17MB 文本 / 119MB Evidence JSON（/tmp/rea_selftest.json）
+- 产出：
+  - 双图：应用图 7711 节点/7927 边 + 语义图 27581 节点/22181 关系
+  - 16478 findings / 0 解析失败 / 200 万 AST 节点
+  - Electron 边界全中：2 windows、1 preload、2 contextBridge、3 exposed APIs、
+    19 条 IPC sender validation 观察（攻击面枚举直接可用）
+  - 诚实性：4642 limitations + 36067 unknowns + coverage=partial/truncated 明示预算
+  - 函数指纹内容寻址（rea.javascript-semantic-function）→ compare-application-versions 版本 diff 可用
+- 结论：JS/Electron 静态重建真材实料，Evidence bundle 审计链完整（integrity_contradictions=0）
+  打靶价值：Electron 壳的 IPC 面/contextBridge 暴露/preload 入口枚举 = 现成攻击面清单
+  原生二进制待需要时再装 Ghidra（免费开源，GHIDRA_INSTALL_DIR 即可）

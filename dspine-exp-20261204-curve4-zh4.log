@@ -1,0 +1,15 @@
+--- target=4000 actual_tokens=4000
+prefix4000 p=4034   pp=23    tg=36.8  acc=0.1676  meanlen=1.52  gen=800   draft=525  wall=   22s
+--- target=8000 actual_tokens=8000
+prefix8000 p=8034   pp=537   tg=33.7  acc=0.1417  meanlen=3.33  gen=800   draft=240  wall=   32s
+--- target=9000 actual_tokens=9000
+prefix9000 p=9033   pp=448   tg=33.4  acc=0.1531  meanlen=1.98  gen=800   draft=405  wall=   27s
+--- target=16000 actual_tokens=16000
+prefix16000 p=16034  pp=497   tg=32.4  acc=0.1667  meanlen=1.90  gen=800   draft=420  wall=   39s
+--- target=33000 actual_tokens=33000
+prefix33000 p=33034  pp=438   tg=26.9  acc=0.1240  meanlen=3.10  gen=800   draft=258  wall=   69s
+===== ZH4 =====
+zh-code    p=49     pp=87    tg=113.6 acc=0.4218  meanlen=0.49  gen=500   draft=1017 wall=    5s
+zh-list    p=32     pp=133   tg=35.3  acc=0.0833  meanlen=2.82  gen=338   draft=120  wall=   10s
+zh-prose   p=59     pp=217   tg=36.0  acc=0.1515  meanlen=3.03  gen=500   draft=165  wall=   14s
+en-prose   p=57     pp=212   tg=35.7  acc=0.1278  meanlen=2.78  gen=500   draft=180  wall=   14s

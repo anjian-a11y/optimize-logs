@@ -1,0 +1,50 @@
+# p6+p7 分区合并战报 2026-11-20 23:10
+
+## 目标与结果
+
+- 目标：空间汇集单盘，Gyro-S 58.5G 单盘放下，不再 symlink 拼装
+- 结果：**bigdata2 172G → 304G（+160G 吃掉 p7），可用 103G**
+- bigdata → symlink → ~/bigdata2/bd，全部旧路径无感兼容
+
+## 分区手术（0 停机数据层面，1 小时服务停机）
+
+1. 停服务：fieldd/mem-proxy/agent-server + socat×4 + docker(napcat×2)；cron 注释 4 条防干扰（术后已恢复）
+2. 预清 p7 死重 12G：out/ 的 node_modules×4+remotion 迭代视频 1.7G（特莉波卡素材确认不在 out，Desktop/Tlipoca素材集 29G 未动）、comfyui 配套 5.5G（留 CHECKPOINTS_URLS.txt 直链可重下）、extracted 1.3G
+3. rsync 分流三段（-aHAXS）：
+   - rag_code 31.7G + code_mine/models → p6 直收 bigdata2/bd/
+   - lrn_ext 23.9G + memfield_cache 9.2G + containerd 7.8G + gguf_dl 6.1G + ollama + docker + 杂 → home 中转区 → 回搬 bd/
+   - 全程对账一致，rc=0
+4. p7 umount → fstab 注释 p7 行（备份 /etc/fstab.bak.1120）
+5. 分区表手术：parted rm 7 成功但内核通报 EBUSY（partprobe/partx -d 全拒）→ partx -d 实际删掉内核 p7 条目 → **parted resizepart 对挂载中分区静默回滚 → 换 sfdisk --force --no-reread 纯写表**（p6 size 335544768→648044992 扇区，end 精确贴 p8.start-1）→ partx -u --nr 6 内核认 332G → resize2fs 在线扩 304G
+6. 回收：~/bigdata 挂载点目录 → symlink → bigdata2/bd
+7. docker 复活：systemd socket 激活在旧路径重建过空库（已 rm），data-root 经 symlink 读到真库，napcat×2 自动 Up
+
+## 意外与处置
+
+- **napcat 容器 core dump 雷区**：containerd snapshots 里有 3 个表观 1.28T 的稀疏 core 文件，rsync 实写直接打爆 home（No space left）。处置：源头+副本双删，加 -S（--sparse）重发
+- parted 对挂载中分区 resize 静默失败不写表（无报错），靠 parted print 核表发现；sfdisk 是正解
+- sfdisk/mkdir 前置检查：/home 挂载根目录 root 属主，anjian 建目录被拒 → 临时区放 ~/tmp_merge
+
+## 冒烟验证
+
+- rag_code 检索 'docker escape cgroup release_agent' → 8 hits ✓（FTS 经 symlink 正常）
+- fieldd 18095 / agent-server 18090 响应正常 ✓
+- comfyui_venv torch 2.14.0+cu130 import ✓（venv 零重建存活）
+- docker napcat×2 Up ✓
+
+## 战后磁盘
+
+| 分区 | 大小 | 可用 |
+|---|---|---|
+| p6 bigdata2（合并后） | 304G | 103G |
+| p8 home | 124G | 50G |
+| p9 / | 60G | 18G（估） |
+
+- p7 已从分区表移除，fstab 已注释对应行（/etc/fstab.bak.1120 备份）
+- Gyro-S 58.5G 落 bigdata2 单盘富余（103G 可用），无需分片
+
+## 待办
+
+- 用户侧：`rm -v ~/workbuddy-latest.deb`（沙箱拦的）
+- snap 旧版本 ~1.5G 未清（未拍板）
+- 7900XTX 到货：重下 Gyro-S 直落 bigdata2 + strata 24G 配方

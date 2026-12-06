@@ -1,0 +1,92 @@
+# RTX 5060 超频实测战报 —— 2026-10-06 18:00（v3 终版修订 19:40：黑屏事故复盘 + XWayland 正解 + 双通道架构定案）
+
+## 结论一句话（v3）
+**"无增益"作废 → P-state 塌陷实锤 → 核心锁 `-lgc 2775,3090` 全主力（+43%）+ 显存 offset +6000 增补（+7%），server tg 32.7→55.5（+70%）。X9 headless Xorg 方案已判死刑（黑屏事故元凶），正解 = XWayland NV-CONTROL 直写。双通道开机自启已落地。**
+
+## ⚠️ 黑屏事故复盘（18:12-18:50，本日最大教训）
+- **元凶**：gpu-oc.sh 里带 X9 起守逻辑（setsid Xorg :9 + Coolbits 配置），systemd multi-user 阶段开机自启 → 与 GDM/GNOME 抢 nvidia DRM → 主会话崩，用户 rescue 模式救回
+- **误判根源**：当时以为 offset 必须走 headless Xorg 的 Coolbits 通道。实际 unit 的 root 环境没 DISPLAY/XAUTHORITY 连不上 X 而已，**不是没有通道**
+- **正解实锤**：root + `DISPLAY=:0 XAUTHORITY=/run/user/1000/.mutter-Xwaylandauth.*` 直连 XWayland 写 NV-CONTROL，offset +6000 一次成功。XWayland 本身就是通道，零额外进程，绝无图形栈冲突
+- 涉案文件清理：旧 unit 用户已删；/usr/local/sbin/gpu-oc.sh 已被安全版覆盖；~/.config/autostart/gpu-oc.desktop（nvidia-settings 旧版，Win Afterburner 迁移遗产）已删；危险版留档 /root/gpu-oc.service、~/lrn/gpu-oc.*
+
+## 最终架构（v3 定案，已全量落地）
+```
+开机 → systemd gpu-oc.service → nvidia-smi -pm 1 + -lgc 2775,3090   # 核心锁，纯 nvidia-smi 无 X
+登录 → autostart gpu-mem-oc.desktop → sudo -n /usr/local/sbin/gpu-mem-oc.sh
+     → 探测 .mutter-Xwaylandauth.*（最多 60s）→ XWayland 写 offset +6000  # mem 16801
+```
+- sudoers 免密只放行 gpu-mem-oc.sh 一条：/etc/sudoers.d/gpu-mem-oc（visudo parsed OK）
+- offset 不持久（NVCtrl 属性重启丢 + XWayland 登录后才存在）→ 必须 autostart 登录后补挂
+- 手动补挂：`sudo -n /usr/local/sbin/gpu-mem-oc.sh`
+- 桌面互斥提醒：gnome-remote-desktop 占 114MiB 显存会挤爆 45k ctx server（7618MiB 红线），**21:30 已永久禁用**（systemctl --user disable --now + rdp.enable=false，重启验证不再自启）
+
+## 证据链（llama-bench 纯解码 -p 0 -n 256 -b 256，全程时钟采样）——数据仍有效
+| 配置 | 解码态实测时钟 | tg tok/s | 备注 |
+|---|---|---|---|
+| 默认 | mem 14001 / sm 低档 | 34.87±0.20（bench）/ 32.7（server） | 基线 |
+| offset+6000 无锁 | mem 14001（解码态全 14001） | 35.24±0.11 | **offset 不进解码态** |
+| offset+6000 + 双锁(-lgc+-lmc) | mem 16801 / sm 2790 | 53.91±0.29 | +53%，功耗仅 32W |
+| 仅 -lgc（offset 挂着） | mem 16801 / sm 2790 | 53.87±0.23 | **核心锁是全主力** |
+| offset 0 + 仅 -lgc | sm 2790 | 46.75-46.83（server） | 核心锁单独 +43% |
+| offset+6000 + 仅 -lgc | mem 16801 | 50.08（server） | offset 增补 +7% |
+| 去 -lmc 对照 | — | 46.75 vs 46.83 | **-lmc 零贡献** |
+
+X9 时代 vs XWayland 通道终验（同 offset 值，通道等价）：bench 53.91 vs 53.30（热态噪声内）、server 长生成 49.90 vs 49.76 持平。
+
+## 带宽画像终裁（v4 补，dmon 采样 + 理论账交叉验证）
+**带宽只用一半，不是配置漏了，是架构本质**：
+- 需求侧：50 tok/s × 5.9GB（PTQ1_0 权重）= 295 GB/s = 537 可用的 **55%**
+- 实测侧：浅 ctx 解码中 mem%（显存控制器活动时间）**45-53%** 与理论账自洽；深档 21-32%（KV q4_0 扫描不吃带宽）
+- sm% 93-99 满转 → **真瓶颈 = SM 串行 kernel 时序**（launch/attention 计算段），非带宽
+- 由此解释全部数字：offset +20% 带宽只兑现 +7%（仅 ~35% 时段带宽受限）；核心锁 +43%（对症）；本卡已到架构极限
+- 测法遗产：nvidia-smi dmon -s u 采样窗口对齐解码（ctxbench v2 内置 DmonCollector）
+- 伪词复读坑：温度 0 下模型顽固复读伪词串（draft=32~554 命中，decode 虚至 63-220），指令措辞防不住，深 ctx 干净数据以第一轮 draft=0 为准（41.3/34.6/31.2）
+- slot cache 坑：固定 seed 同词串命中 llama-server prompt cache → prompt_n 只剩增量（256=ub），必须 seed 随机化
+
+
+## 核心超频判死档（v5 补，干净 draft=0 五轮中位）
+GPUGraphicsClockOffset（-1000~+1000，XWayland 通道同显存）：0→49.72 / +200→49.75 / +400→49.13 / +600→**47.80（-4% 时序重试负增益）**。
+频率实测抬到 2835-3000 MHz 速度纹丝不动 → **解码瓶颈 = kernel 串行调度/launch 延迟，非 SM 频率**（修正 v4"SM 时序"表述：是调度延迟不是频率）。
+修正认知：核心锁 +43% 的功劳是"防塌陷到低档"（2715+ 足矣），非"频率越高越快"。offset 已复位 0。
+**超频手段全矩阵终局：核心锁 +43%（唯一真神）/ 显存 offset +7% / 显存锁 0% / 核心 offset 0%（判死）。本卡榨干，无剩余空间。**
+
+## CPU 侧判死（v6 补）
+- CPU 不参与计算（-ngl 99 全 offload），仅承担 kernel launch 调度
+- governor powersave→performance 实测：49.72 vs 48.68，零增益（intel_pstate active 的 powersave 本来就升频 3.5-4.1GHz）
+- 已复位 powersave。**至此全维度探索完毕：GPU 四手段 + CPU 两手段全测，本卡终局 32.7→55.5（+70%），无剩余空间**
+
+## 单位与机制实锤（v3 补）
+- **TransferRateOffset 单位是 MT/s，对 clocks.mem（MHz）效果减半**：+6000 offset → mem 实际 +2800（14001→16801，200 被 GDDR7 档位量化吃掉）
+- 旧 autostart 脚本 GPUMemoryTransferRateOffset=1000 ≈ Afterburner 语义 +500MHz；+6000 ≈ Afterburner +3000MHz
+- 驱动允许范围：-2000 ~ +6000，6000 是硬顶
+- mem 时钟双档行为：无请求回中档 13801（10801+3000，offset 生效中），请求一来即时切 16801（8 点负载采样零漏档），-lmc 钉死零贡献不用上
+- idle 的 13801 ≠ 异常：offset 已挂到全档，负载态满血
+
+## 深 ctx 衰减实测（v3 新增，spec 零命中纯速，随机伪词防 ngram 虚高）
+| ctx | prefill t/s | decode tok/s | vs 浅 ctx |
+|---|---|---|---|
+| 空（bench） | 800(4k)→642(40k) | 53.3-53.9 | 基准 |
+| 空（server 600-1024 tok 长生成） | — | **49.8-49.9 稳态** | 真实常态 |
+| 13.4k | 717 | 41.3 | -25% |
+| 16.6k | 620 | 34.6 | -37% |
+| 38.5k | 653 | **31.2** | -44% |
+- 深 ctx 掉速 = KV 扫描线性变重的架构税，超频救不了；prefill 增益显著（带宽型）
+- **56.2 历史战果判明**：测于 10-05 旧 gpu-oc.service（-lgc 2700 + -lmc 14001 双锁）加持期，非裸卡；且含 ngram spec 命中，不作基准
+
+## 根因复盘（为什么之前测错）
+1. **P-state 塌陷**：解码 util 6-9% 驱动判轻载全降档，offset 的 boost 表只挂高 P-state → "惰性"真身
+2. **读钟时机坑**：warm 读钟掐在高负载瞬间，实际生成跑 14001
+3. **bench 假确认**：混跑 bench 的 tg 段也在 14001，四档 offset 全零增益是"真测了 14001 四遍"
+
+## 遗产（v3 修订）
+- ~~headless X 通道~~ **作废**。XWayland 直写通道：`sudo env DISPLAY=:0 XAUTHORITY=$(ls /run/user/1000/.mutter-Xwaylandauth.*) nvidia-settings -a "GPUMemoryTransferRateOffsetAllPerformanceLevels=6000"`
+- /etc/X11/xorg.conf.d/10-coolbits.conf（Coolbits 31，全局，XWayland 写权限的根基）——留着，别动
+- llama-bench 纯解码姿势：`-p 0 -n 256 -b 256 -ub 256 -fa 1 -ctk q4_0 -ctv q4_0 -ngl 99`，fork 必须 `unset GGML_BACKEND_PATH` + LD_LIBRARY_PATH=build/bin；模型真身 ~/bigdata/gguf_dl/
+- server timings 直读：timings.predicted_per_second / prompt_n / draft_n_accepted（fork 自带）
+- ctxbench 工具：/tmp/ctxbench.py（伪词深 ctx 测速，重启即清；核心逻辑可复刻）
+
+## 待办
+- [x] 双通道持久化落地（systemd 核心锁 + autostart offset）
+- [x] 黑屏事故复盘入档
+- [x] 重启实战验证通过（21:21 boot）：journal "gpu-oc done: lgc locked" ✓ + offset 回读 6000 ✓ + idle mem 7001=4001+3000（offset 生效档位证据）✓
+- [x] 深 ctx 复测结案：伪词方案因温度 0 复读本性废弃，深档真值以第一轮 draft=0 数据定案（13.4k→41.3 / 16.6k→34.6 / 38.5k→31.2）

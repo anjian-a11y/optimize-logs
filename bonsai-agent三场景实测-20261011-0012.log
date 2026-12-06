@@ -1,0 +1,37 @@
+# bonsai agent 三场景实测 + -a 模式两根修（2026-10-10 ~ 10-11）
+
+## 战果
+- 场景1 md链接提取器：~6min / 28命令 / rag_code 8处 → ~/lrn/out/md_links_task/md_link_extractor.py
+- 场景2 CLI模板：~6min / 12命令 / rag_code 0处（自主改 rg 直搜 code_src，对比 numpy/metasploit/zeppelin）→ ~/lrn/out/cli_template.py
+- 场景3 日志监控+桌面通知：~11min 首跑卡死 + ~12min 续跑 / rag_code 4处（moby journald read.go + systemd path.c）→ ~/lrn/out/logwatch.py
+  - 亮点：发现本机 inotify 配额被 VS Code 耗尽 → 自动降级轮询双模式；端到端 5 项验证全过
+
+## -a 模式两根修（~/lrn/ai/bonsai_agent.py，555 锁 patch 纪律）
+- commit 3cfe106：parse_toolcall 收编函数式变体 <function=bash><parameter=command>（原只认 JSON 式 → 回灌死循环 600s）
+- commit 2a86d88：危险闸无人值守机械决策 rm_scratch_safe（stdin 非 TTY 时 rm 目标全落 /tmp、~/lrn/out 自动放行，其余自动拒）；8/8 单测 PASS
+
+## 机械闸实战（fuse_log）
+- 修复后 4 条：3 次 danger_gate 全部正确拦截（覆盖 monitor.out、写 /proc/sys、覆盖 app.log），1 次 empty_turn streak=1 未熔断自恢复
+- 遗留观察点：终答前模型把用法示例代码块当 tool_call 发了一次被执行（/path/to/app.log 空转监控），无害，已清场
+
+## 教训沉淀
+- 双实例并发挤兑：用户手跑旧代码实例卡闸 input，与我的新实例并发挤兑单 slot server → 发车前 pgrep -af bonsai_agent 确认无残留
+- 发车姿势：nohup ... < /dev/null 强制 isatty false 走无人值守分支
+
+## 追记（1011 00:40）：三场景复盘的 harness 侧三刀 commit 4530740
+1. 占位符闸：danger_check 收编 /path/to 字面判定（终答示例误执行实证），回灌文案加"用法示例写进终答"指引
+2. goal_accept 审计行：run_goal 验收闸补 fuse_log
+3. rag_hint：rag_code 零结果或向量线最高分<0.35（bge余弦）回灌换路提示（rg 直搜 code_src）；fts/sym bm25 量级不判
+- 单测 9/9 PASS（占位符 4 + rag_hint 5）；-A 验收闭环本体已在（run_goal 3 程×MAX_STEPS），往后 -a 发车应携 -A 对拍
+
+## 续：compact 去 LLM 化（ebc6e5d，1011 用户拍板）
+- 动机：LLM 压缩两度空烧（run7 0字摘要 / think 吃光 2560）；多轮 TTY 37k 线是常态路径非保险丝
+- 改法：机械截断——SYS+尾10条user回显全保；老回显截 rc行+尾2行+回取指引；老assistant截800/尾2000；纯聊天场景靠assistant截断兜底
+- 审计：fuse_log compact_mech 条目；单测 9 项 PASS + 幂等复验（第二轮零动作零打印）
+- 权限：555 锁已回
+
+## 续2：think 幸存草稿机械回贴（5e5d294，1011 用户拍板）
+- 认知修正（用户两连击）：SYS 提示词路线压不住（自家 danger_check 注释已验）；think 不入 ctx 是假象——轮内 KV 照涨，COMPACT_AT=37000 就是给 think 租的房（8G 显存墙）
+- think_salvage 判幸存不判对错：尾段原则（推翻版在前段）+ 最后完整 fence 块（未闭合=中断版）+ 共现垃圾检测（尾段重复弃贴，code 不陪葬）
+- 三分支接入：empty_turn（烧干≠白烧，推演直贴落正文）/ trunc / fuse_break（原尾600直贴升垃圾过滤版）
+- 单测 8/8 PASS（含语言标签污染修复：正则捕获组替换 [3:] 切片）；555 锁已回

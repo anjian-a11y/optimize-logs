@@ -1,0 +1,66 @@
+# pixiv 爬虫 agent 续跑 + bonsai_agent 双 bug 修复战报
+时间：2026-10-07 07:10 ~ 08:05
+任务：续昨天 bonsai_agent 驱动的 pixiv 爬虫优化（兼验证 think-bash 提取功能）
+
+## 一、run7 败因：compact 空摘要清空全史（bonsai_agent 第 8 败）
+
+现象：agent_run7.log 135 行 `[compact] 97 条 → 摘要 0 字`——历史涨到 97 条触发
+压缩，压缩请求的回复 think 烧干正文为空，空摘要被照单全收 → 全史替换成
+"[此前会话摘要]\n"（连占位摘要内容都没有）→ 任务上下文全丢，agent 游荡两步
+（读 env_facts.md → 纯文本求任务）后正常退出。副作用：~/.bonsai_agent/sessions/
+last.json 会话被清零，昨天 72 条历史蒸发（原始记录尚存 agent_run6.log）。
+
+次生 bug：agent_loop 超线压缩（ptok > COMPACT_AT）后直接重问 llm，把已产出的
+reply（含写好待执行的 bash）整个丢弃——run7 的延迟探针写了没跑全因这。
+
+修复（commit 5c15c82，patch 脚本 os.replace 打 555 锁）：
+1. compact() 空摘要防线：no_think 关思考重试一次，仍空则放弃压缩保原史
+   （宁走截断续写兜底不清零）
+2. 超线压缩带 reply 入史再压，压完落常规执行路径，工作成果不蒸发
+
+## 二、run8 败因：GBK 节点名炸穿解码（bonsai_agent 第 9 败）
+
+现象：run_cmd 的 subprocess.run(text=True) 严格 UTF-8 解码，mihomo 延迟 API
+返回的节点名含非 UTF-8 字节（0xe7，订阅节点名 GBK 编码），UnicodeDecodeError
+直接把整个 agent 进程炸死（traceback 穿 main()）。
+
+修复（commit a28ef69）：encoding="utf-8", errors="replace"。
+崩溃点在 save_sess 之后，会话无损，-c 续跑。
+
+## 三、根因反转（本线最大认知修正）
+
+昨天结论"i.pximg.net 全超时"被推翻：
+- 批量延迟实测：63/71 节点对图床全通（251-600ms），存活列表 0 个日本节点
+- 当前出口美国1：curl 实测 200 OK / 880KB / 1.5s / 580KB/s
+- 昨天超时 = 当时出口（日本1）单点死路，不是普遍问题
+- 旧探针 URL（143722793 的 2026/04/19 路径）本身已 404
+- 143722793 是 R-18（xRestrict=1）：无 cookie 时 pages API 返回空、
+  detail urls 为 null——测试改用全年龄 148006452/135012095/137301425
+
+## 四、run9 战果（全链成功）
+
+pixiv_dl.py 341→427 行，改动最小化：
+- 常量区：MIDHOMO_API/PROXY_GROUP/CDN_PROBE_URL/CDN_FAIL_THRESHOLD/_CDN_FAIL_COUNT
+- 新增 4 函数：_direct_opener（9090 直连）/ switch_to_fastest_node（批量测延迟
+  →扁平 JSON 取 min→PUT /proxies/Proxy）/ cdn_alive（探活）/ self_check（自检+换节点重试）
+- download() 改造：while 重试环 + 连续网络类失败≥2 次自动换节点；
+  HTTPError（404 等）不算网络故障
+- main() 启动自检 1 行
+
+验证：
+- py_compile 过；真实下载 3 作品（1 页静态 + 81 帧 ugoira GIF + 4 页多图）
+  全部落盘 ~/lrn/pixiv/test_run9/，失败 0，PIL verify() 全过
+- mock 三路径：真调用 switch（切到美国2 264ms）/ 图床不通触发换节点 /
+  download 连续失败触发换节点，全过
+- 真实 PUT 换节点经 GET /proxies/Proxy 的 now 字段确认生效
+
+## 五、think-bash 提取功能验证结论（用户原始诉求）
+
+run9 全程 15 步 bash 提取执行正常，无心算执行症触发、无 think 烧干。
+昨日担忧的"think 里写 bash 不执行"在修复后的跑法中未复现。两个新雷
+（compact 空摘要、GBK 解码）均为外围设施 bug，已修已提交。
+
+## 遗留
+- 常量名 MIDHOMO_API 系拼写瑕疵（应 MIHOMO），纯内部命名不影响功能，不值一轮折腾
+- 当前无死节点可真实触发换节点路径，该路径仅 mock 验证（agent 已诚实标注）
+- R-18 作品下载需 --cookie（脚本已有该参数）

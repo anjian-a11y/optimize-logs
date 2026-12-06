@@ -1,0 +1,57 @@
+# harness_upgrade · digest_claudecode 挖掘日志
+时间：2026-10-25
+产出：~/lrn/out/harness_upgrade/digest_claudecode.md（26748 字符，中文 7781 字）
+
+## 任务
+深读 ~/lrn/claude-code-best-v5（Claude Code TS 逆向重建仓）src/ 源码，
+产出《机制移植清单》服务 bonsai_agent.py（2193 行）harness 升级。只读纪律全程遵守。
+
+## 成果（8 条机制 + TOP3）
+1. 原生 tool schema 协议 —— zod 单源/zodToJsonSchema 下发/safeParse 五连校验/
+   formatZodValidationError 三分类错误回灌/buildTool fail-closed 默认值/semantic 宽容预处理
+   （Tool.ts、toolExecution.ts、toolErrors.ts、api.ts、BashTool.tsx）
+2. auto-compact —— 三层减法阈值（窗-20K摘要预留-分档buffer13/30/50K）+预测性触发+
+   断路器3连败+微压缩先行闸序+九段式摘要prompt（全部用户消息必保/安全约束verbatim/
+   下一步引原文防漂移）+最近读文件回填+transcript可回取（autoCompact.ts、compact.ts、prompt.ts）
+3. Task/AgentTool 子 agent —— 运行时委派原语/三层工具裁剪（全局禁令-异步白名单-agent自定义）/
+   sidechain 独立转录/fork 消息继承/Explore不带CLAUDE.md(省5-15Gtok/周实证)/
+   AgentToolResult 强schema回传只给结论不给过程/finally 僵尸清理
+   （Task.ts、AgentTool.tsx、runAgent.ts、agentToolUtils.ts、constants/tools.ts）
+4. CLAUDE.md 四级分层 —— Managed→User→Project→Local 反序优先/cwd↔root 双向走查/
+   @include 递归展开(深5/文本白名单/防环)/40K建议上限不硬截/
+   子目录按需注入(touch文件触发沿途规则,loadedNestedMemoryPaths去重)
+   （claudemd.ts、attachments.ts、Tool.ts:219、context.ts）
+5. 工具循环并行 —— StreamingToolExecutor 流中执行+canExecuteTool 六行互斥闸(安全可并行/非安全独占)/
+   partitionToolCalls 连续段分批(并发上限10)/兄弟错误联动合成错误/per-input isConcurrencySafe
+   （query.ts:460、StreamingToolExecutor.ts、toolOrchestration.ts、QueryEngine.ts）
+6. 三型命令系统 —— prompt/local/jsx 分治/懒加载/paths glob门控(与nested memory同思想)/
+   context inline|fork/命令级 allowedTools/availability与isEnabled分离
+   （types/command.ts、commands.ts）
+7. 工具结果超限落盘 —— 30K-50K阈值/2000B预览/wx flag防重放重写/Infinity豁免Read防自引用循环
+   （toolResultStorage.ts、Tool.ts:467、toolLimits.ts）
+8. defer 工具延迟加载 —— defer_loading+SearchExtraTools发现/10%窗口自动闸/alwaysLoad逃生门/
+   校验失败错误附"先发现再调"步骤（searchExtraTools.ts、api.ts、toolExecution.ts:601）
+
+## TOP3 移植优先级（详见 digest 末尾）
+1. 工具 schema 协议（砍 5 层剥洗补丁，~150 行，当天可验）
+2. auto-compact（先机械三件阈值+微压缩+transcript指针 ~150 行，九段式摘要第二步）
+3. CLAUDE.md 分层+按需注入（SYS 减负 ~15% 窗口，~100 行零依赖）
+（Task 子 agent 收益大但 300 行+4-slot 闸控，列第二批；落盘 25 行性价比王可与第 1 位同批）
+
+## 验收
+- 文件存在 26748 字符 ≥6000 ✓
+- 8 条机制，file:line 抽查 9 处全对（toolExecution.ts:657 safeParse/autoCompact.ts:99 断路器/
+  StreamingToolExecutor.ts:156 闸/claudemd.ts:91=40000/api.ts:552/query.ts:460 while(true) 等）✓
+- 三大深挖节 3337/4065/4530 字符均 ≥800 ✓
+- TOP3+理由在末尾 ✓
+
+## 过程事故与处置
+- 追加制锚点事故：第①节首次插入后，后续一次 Edit 用错锚点把该节挤到文件尾形成重复；
+  终验发现 9 节，定位 351 行起重复段，head -350 截断去重，复验 8 节通过。
+  教训：追加制应统一用"文件末行"锚，不用中间行锚。
+
+## 源仓关键坐标备忘（下次续挖用）
+- compact 全家桶 src/services/compact/（15 文件 4513 行：reactive/snip/cachedMicrocompact/sessionMemory）
+- AgentTool packages/builtin-tools/src/tools/AgentTool/（forkSubagent/resumeAgent/loadAgentsDir 756行）
+- 权限体系 src/utils/permissions/（本轮未深挖，yoloClassifier 值得单独一轮）
+- hooks 体系 src/utils/hooks.ts（pre/post compact、SubagentStart 等已见引用）

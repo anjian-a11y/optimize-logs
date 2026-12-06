@@ -1,0 +1,4 @@
+Traceback (most recent call last):
+  File "~/lrn/ai/mtp_tune/train_head.py", line 17, in <module>
+    import numpy as np
+ModuleNotFoundError: No module named 'numpy'

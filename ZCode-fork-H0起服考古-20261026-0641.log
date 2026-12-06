@@ -1,0 +1,33 @@
+# ZCode fork H-0 起服考古 — 段一晨班战报
+时间: 2026-10-26 06:20-06:41 | 施工位: ~/lrn/ZCode | 截止 08:35 提前完成
+
+## 步骤结果
+1. mise 安装: OK (2026.10.19, 走 0dcloud 代理, ~/.local/bin/mise, rc=0)
+2. mise install: OK (node 24.14.0 + pnpm 10.33.2, 38.6s, rc=0)
+3. pnpm bootstrap: OK (BOOTSTRAP_RC=0, 一次过无重试, ~6min, 日志 /tmp/zcode_bootstrap.log)
+4. dev:desktop 起服: OK (第 3 次发车成功, 日志 /tmp/zcode_dev_desktop.log)
+5. provider_config.json: 发车前已存在 (~/.zcode/v2/provider_config.json, 535B, 10-25 14:57), 无需等待
+
+## 排障过程 (2 个环境坑, 均已修)
+坑1: vite ENOSPC file watchers (fs.inotify.max_user_watches=65536 不够 monorepo)
+  修: sudo sysctl -w fs.inotify.max_user_watches=524288 fs.inotify.max_user_instances=512 (非持久, 重启失效)
+坑2: Electron 主进程崩 "App version is not a valid semver version: 0.0"
+  根因: packages/desktop/package.json 无 version 字段 (官方语料仓同款), electron-updater 6.8.3 顶层解构硬校验 semver, 无环境逃逸口
+  修: 最小侵入补 1 行 "version": "3.16.2" (与 root package.json / arms 运行时身份一致)
+  还原: git -C ~/lrn/ZCode checkout -- packages/desktop/package.json (备份 /tmp/desktop.package.json.bak)
+坑2.5: 首次崩溃后 concurrently 未退净, vite 占 5174 导致重发端口冲突 → 按进程组清理后干净发车
+
+## 验收三证据
+① fatal/uncaught/unhandled: grep 零命中 (clean)
+② 窗口: 日志 "[primary-window] creating main window (app-ready)" + "[createWindow] dom-ready fired (local-1)" + app.windows=1
+   截图: /tmp/zcode_window.png (1200x748, CDP Page.captureScreenshot 经 9229; Wayland 会话下 gnome-screenshot/import/D-Bus Screenshot 均被环境禁止)
+③ vite: VITE v8.0.8 ready, http://localhost:5174/ (pid 3994124 监听)
+
+## 进程树 (保持运行勿杀)
+3991688 mise-run → 3991711 pnpm dev:desktop → 3994114 concurrently → {3994122 tsup watch / 3994124 vite / 3994126 dev.mjs → 3994753 "ZCode Dev" Electron 主进程 → 3995257 host}
+数据目录: production (~/.zcode/v2), setting.json 正常读取
+
+## 遗留问题
+- task-index-repo 读取部分旧 session meta_json zod 校验失败 (schema 漂移, warning 级, 不影响运行)
+- sysctl inotify 上限未持久化 (如需持久可写 /etc/sysctl.d/)
+- packages/desktop/package.json +1 行未提交 (还原命令见上)

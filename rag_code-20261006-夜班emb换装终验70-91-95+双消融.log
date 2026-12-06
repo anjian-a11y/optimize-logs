@@ -1,0 +1,48 @@
+# 夜班日志：emb 换装 Qwen3-Embedding-0.6B 终验 + 两项消融实验（2026-10-06 01:42-03:20）
+
+## 判决数字（76 题口径，功能描述型为主）
+
+| 配置 | top1 | top3 | top5 |
+|---|---|---|---|
+| bge-m3 时代基线 | 61% | 79% | 84% |
+| qwen3emb 裸query+无精排（夜班链 v4 内） | 51% | 70% | 76% |
+| **qwen3emb + instruct前缀 + 修尺27处 + 4B精排（终态）** | **70%** | **91%** | **95%** |
+
+净赚 +9/+12/+11。旧 20 题（符号直给型）子集 20/20 满贯无回退（换前 17/20/20）。
+
+## 换装链路（全跑通）
+1. rag_code.py patch A：doc_chunk_rows md 选片优先级（README=0 / docs=1 / 本体=2 / .github 等=3），emb 层字典序截断病根除——README 零覆盖仓 67→29，duckdb/netty/skywalking/keycloak/next.js 各 2-3 片 README 进池
+2. Qwen3-Embedding-0.6B-Q8_0.gguf（HF 官方 639MB 校验全对）18088 换装，三踩坑：
+   - 漏 `--embeddings` flag → /v1/embeddings 501
+   - -c 32768 CUDA OOM（compute buffer 10.5G）；-c 8192 巨片 500 → 终值 **-c 16384 -b 16384 -ub 4096** 跑通重嵌
+3. 全量重嵌 61679 片（断点续嵌，done_emb 仓粒度跳过）
+4. patch B：query 侧加 `_EMB_INSTR` 前缀（官方非对称设计，文档侧裸）——快测 9 题实锤：裸 2/9 vs instruct 3/9，storybook 噪音满贯翻身
+5. 测尺 want 修宽 27 处（react/v8/whisper/PowerShell 等语义正解本体仓补录）+ graphql 题 query 口径污染修复
+
+## 两项消融实验（均负优化，已回滚，代码终态=最优配置）
+- **池扩容**（div80→120/emb40→60/池100→150）：64/86/92（-4/-5/-3）。扩池放进来的噪音片带偏精排，aes/calcite/skywalking/反序列化 4 题新翻车。**结论：池 100 是甜点，精排质量才是天花板**——直接证伪"召回窗越大越好"
+- **融合分**（rerank 0.85~0.9 + RRF 归一 0.1~0.15）：top1 微涨但 top3 -2~-3（RRF 托底把 druid/soar 抬进 sql parser 题 top3）。**结论：rerank 单票独裁在此数据分布就是最优**
+- rerank 边界抖动实测：同配置两轮差 1 题（calcite vs druid 分数咬合，双 slot 并发非完全确定）——91 vs 89 是噪声不是回归
+
+## 终态 7 MISS 归因（diag 三层：bm400席/div80席/emb40席/精排名）
+- 召回缺席：duckdb（0/0/0 双失，"olap" 词法在 duckdb 代码 0 命中+emb 也不近，真硬骨）、netty（bm 50 席但 @62+ 深、emb 0）、llvm（bm 15 席全 @129+、emb 4 席）
+- 精排边界：spring（精排 4，drupal×3 刷屏——drupal services 确实是 DI 实现）、dubbo（4，seata/hive 近邻）、keycloak（4，bm@0,1,2 却被 argo 压）、hadoop（12）
+- 共性：功能描述型 query 的"第一名近邻"本就模糊（timescaledb 对 olap columnar 就是正解级），长尾 7 题见好就收
+
+## 服务终态（明早直接可用）
+- 18088 = Qwen3-Emb-0.6B（**-c 4096 小 ctx 查询版，仅占 2.1G**——若要增量重嵌大文档片需换回 -c 16384）
+- 18090 = Qwen3-Reranker-4B（18088 小 ctx 化后两者共存 7622/8151 MiB）
+- 双服务共存方案：重嵌用大 ctx 独占跑完 → 重起 emb 为 -c 4096 → 拉 rr4b
+
+## 改动文件
+- ~/lrn/ai_rag_tool/rag_code.py（444 锁内，4 次 patch：md选片/instruct/池扩+回滚/融合+回滚，py_compile 全验）
+- /tmp/eval_rag70.py（76 题测集+want 修宽）/ /tmp/diag_miss2.py（三层归因台）
+- 关键代码位：L504 instruct query、L477 div80、L506 emb40、L521 池100、L553 纯 rerank 分
+
+## 夜班三中断教训（复用价值）
+1. emb 服务必须 `--embeddings --pooling last`（裸起 501）
+2. ctx×显存平衡：0.6B emb 重嵌 -c 16384 是 8G 卡上限；查询态可砍 -c 4096 腾 3.3G 给 reranker 共存
+3. eval 前先 curl 两个服务 health——夜班链 v4 内 rr4b OOM 起失败但链照跑（rerank except 降级 RRF 原序），差点把 51/70/76 当成换装真实水平
+
+## 主结论（回应用户睡前问题"算法在这个量级是最优解吗"）
+hybrid(bm25+emb RRF) + cross-encoder 精排在 6.2 万片量级就是工程最优——今晚全部增益来自**换模型(Qwen3-Emb 代差+8) + 用对模型(instruct 非对称) + 修内容(md 选片) + 调配精排(rr4b 4B)**，零来自换算法。池扩容和融合分两个"算法级"调参全部负优化实证。

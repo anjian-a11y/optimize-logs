@@ -1,0 +1,28 @@
+# bonsai agent think 尾段回灌（2026-10-09，commit 8eacc42）
+
+## 问题
+用户打断(Ctrl+C)或保险丝掐断后，think 全丢——模型"从头重新思考"，
+上轮 think 里已写好的代码/已推进的论证全部重演（用户报：白跑一小时）。
+根因：think 从不入 hist（reasoning_content 只 print），打断时 llm() 帧内
+seen_r 局部变量随帧销毁。
+
+## 修法（9 刀 patch，22899→24564 字节）
+1. tee 三度加回：think 逐 chunk 落 /tmp/agent_think_<pid>.log（轮分隔头
+   ====== turn @ts temp=N =====，agent 可自己 tail/sed 回取）
+2. _cur_think 流内实时镜像 + llm 正常返回即清空——KI 落在 llm 流内=尾段
+   新鲜可续想；落在 run_cmd=已清空不误灌陈旧尾段。此设计免 try 包裹
+   70 行重缩进（回滚高危区）
+3. fuse 路（fuse_tail/sent/meta 掐断）：纯禁令回灌 → 带 think[-600:]
+   断点续想（"从这里换个角度继续，严禁从头重新思考"）
+4. main KI 路：暂存尾段→下条用户消息自动前缀注入续想；clear 丢暂存
+
+## 验证
+- py_compile 过；555 锁回（r-xr-xr-x）
+- 单元测试：tee 分节 2 turn 正确、尾节尾段截取正确、镜像 600 字截取、
+  前缀注入总长 650 字符
+- 实战待验证：下次打断后续想效果
+
+## 遗留
+- toolcall XML 入口翻译闸（已提议未拍板）
+- 闸提示去元认知化（"别想白熊"效应，已提议未拍板）
+- 655 仓入库未跑；goal 模式未实现

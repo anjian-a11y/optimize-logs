@@ -1,0 +1,37 @@
+# 手机接 bonsai 聊天落地日志（2026-10-11 23:40）
+
+需求：手机上用现成 app 和 bonsai 聊天（类似 DeepSeek app 的形态）。
+
+## 现状盘点
+
+- 手机 Redmi K80 已在 tailscale 组网（100.92.143.106，尾在线 4d 前）——外网通道现成
+- bonsai 18087 只绑 127.0.0.1（不能也不必重启改绑定）
+- 12393 已有 Open-LLM-VTuber（VTuber 形态 web 聊天，浏览器可开，非 dsh 简洁形态）
+
+## 服务端落地（零重启 bonsai）
+
+socat 把 18087 转发绑到 tailscale IP（100.x.x.x）独占——
+不碰 0.0.0.0（局域网/公网不可达），tailnet 内设备=天然鉴权白名单。
+
+- systemd user 服务：~/.config/systemd/user/bonsai-tail.service
+  ExecStart=socat TCP-LISTEN:18087,bind=100.x.x.x,fork,reuseaddr TCP:127.0.0.1:18087
+- enable --now + Linger=yes（开机自启、崩了 3s 自动拉起）
+- 验证：/v1/models 经 tailscale IP HTTP 200（0.7ms）；
+  chat completion 端到端 PASS（enable_thinking:false 快答，15 tok）
+
+## 手机端三步（待用户操作）
+
+1. 装 ChatterUI（Android 开源，GitHub Vali-98/ChatterUI releases 下 apk）
+2. 手机连 tailscale app
+3. ChatterUI → Remote/API 添加 OpenAI 兼容：
+   - Base URL: http://100.x.x.x:18087/v1
+   - API key: 随便填（llama-server 未设鉴权，tailscale 即门禁）
+   - 模型名: ~/bigdata/gguf_dl/Ternary-Bonsai-2-27B-PTQ1_0.gguf
+     （model 字段填错也行，llama-server 单模型自动路由，实测 "Ternary-Bonsai" 也通）
+
+## 边界说明
+
+- 这是纯聊天（dsh 形态）；bonsai_agent 的工具执行能力（bash 干活）不在内，
+  要手机上指挥 agent 干活是另一档（需把 bonsai_agent 包 HTTP 服务）
+- 备选 app：PocketPal AI（也支持自定义 OpenAI 端点）
+- 备选形态：浏览器开 http://100.x.x.x:12393（VTuber，带语音形象）

@@ -1,0 +1,48 @@
+# bonsai_agent TTY 判官接入（件1 判官信封补全 TTY 路径）
+
+时间：2026-10-27 00:43
+commit：112e2c6（前置 decl_gate f9f0c0e 同夜）
+战场：~/lrn/ai/bonsai_agent.py（5033 行）
+
+## 用户三点指令与兑现
+
+1. "接上"（判官接进 TTY）→ TTY 收程前接入块落地（:3425-3451）
+2. "判官也要看他作出的文件的吧" → _judge_payload 本就含产物 mtime 表
+   （fresh=晚于发车时刻/stale 尾 8 供识破冒充），TTY 路径只需参数化 goal/t0
+3. "判官的 token 不应该不算在里面吗" → 原实现只转记增量进 judge_tok 但主账
+   _tok["p"]/["c"] 未回退（判卷 tok 混进任务曲线）；改 p0/c0 快照回退
+
+## 四处 patch（os.replace 原子换名过 444 锁 + py_compile doraise）
+
+1. _judge_payload(hist, cwd, goal="", t0=0.0)：goal/t0 显式传=TTY；
+   空则回退 _GOAL 默认（跑批语义不变）
+2. _goal_judge(hist, cwd, goal="", t0=0.0)：短路条件 `(_GOAL["on"] or goal)
+   and _STRONG`——TTY 传 goal 即激活；主账回退 in finally（异常路径也回退）
+3. TTY 接入块（decl_gate 之后、2B-6 直删注释前）：
+   - 激活条件 did_work and _STRONG and tty_judge_n < 1（1 次/收程，
+     再终答放行——宣告形态由 decl_gate 词表兜，防判官反复否决永动）
+   - goal 提取=hist 逆找最后一条非 harness 注入的 user 消息
+     （content.startswith("[") = 机械判定 harness 注入）
+   - t0 提取=_events 逆找同判据 user 事件 ts
+   - 否决：fuse_log("tty_judge_veto") + 回灌"[判官否决] {reason}——补齐差距
+     一条可执行命令直接推进；确无下一步改写真终答" + continue
+   - impossible：放行转人工（打印灰字）
+4. tty_judge_n = 0 局部计数（decl_n 旁，:3108）
+
+## TTY 收程四道闸顺次（最终形态）
+
+验收 rc 裁决（有 -A goal）→ decl_gate 前瞻宣告词表 → 件1 判官独立判卷
+→ 纯文字收程 done
+
+## 验证
+
+- patch 内置 assert src.count(anchor)==1 四处全过 + py_compile ok
+- import 冒烟 + inspect.signature 两函数签名断言过
+- 结构 grep：tty_judge_n/tty_judge_veto/主账回退行全落位
+
+## 预期行为
+
+TTY 下次假终答（干了活但断言与产物不符）：灰字 [agent] 判官否决终答（假完成），
+回灌逼续；判卷 ~2-3s（独立 slot，主会话 KV 安全），judge_tok 单列不进任务曲线。
+decl_gate 与判官互补：词表管"宣告形态"（计划当终答），判官管"内容真假"
+（断言 vs 产物 mtime 证据）。

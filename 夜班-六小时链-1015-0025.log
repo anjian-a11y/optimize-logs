@@ -1,0 +1,53 @@
+# 夜班战报：六小时链全收官（rev×disrobe / VMP 第二战 / 1014e 闸 / 评测回归 / emb3）
+
+时间：1014 深夜 ~ 1015 00:25 · 六项计划全清，零挂账遗漏
+
+## ① rev×disrobe 进程联动 + strings 正则化
+
+- **联动设计**：disrobe 的 169 packer 检测是 Packer enum + chain_detector 结构检测（非字符串表），抄不进 rev SIGS——正解是 rev scan() 末尾自动调 `disrobe identify` 原文透传（机械闸哲学：rev 不判语义，结构固定）。rev 报告新增"disrobe 深探"节。
+- **strings 正则化 800x**：纯 Python 逐字节循环（群扫第一跑 100% CPU 4.3G RSS 卡死 4 分钟）→ `re.findall(rb"[\x20-\x7e]{6,}")` C 级扫描。新旧 2699 strs 全等验证，34M 文件端到端 1.16s。
+- 端到端：rev 单文件 1.9s（含 disrobe identify 透传）。
+
+## ② D 盘群扫 + 逆向第二战（BaiduNetdisk VMP）
+
+- **群扫**：/tmp/rev_sweep.py ThreadPoolExecutor(8) 扫 /mnt/soft 427 样本 >100KB exe 零错。tech 分布：MSVC 328/.NET 126/gRPC 30/Rust 21/CEF 20/Go 15/Qt 14/Electron 6/PyInstaller 3/UPX 2/**VMP×1**（BaiduNetdisk.exe）。
+- **VMP 第二战**（/tmp/rev_vmp/analysis.md 已收口）：
+  - disrobe identify：VMProtect 95%（.vmp0 段+熵 7.73）、MSVC VS2017 14.1.24215（rich header）、OpenSSL banner、PDB 泄露 `H:\baidu\netdisk\pc-yunbrowser\output\pdb\YunUi.pdb`
+  - 段表（struct 手工解析）：9 段，入口 RVA 0x111068 在 .text（VMP 入口 stub 混入原段手法）；.text 2.45M 熵 6.60=选择性虚拟化非全加密；.vmp0 1.42M X 段；.rsrc 3.03M 熵 7.34=内嵌 MSIX 容器
+  - IAT 40+ DLL 全明文（bcrypt/CRYPT32/WINTRUST/WININET/Ws2_32/urlmon/dbghelp/ntdll）——导入面完整未销毁
+  - UTF-16 出土子进程矩阵：BaiduNetdiskRender.exe/ImageViewer.exe/Service + BaiduNetdisk.msix/AI.msix——**子 exe/MSIX 大概率无壳，比啃 .vmp0 划算的第一突破口**
+  - 静态脱壳死路实证（disrobe DR-NATIVE-0044 grey-zone 诚实拒绝）→ 三路线：外围包/动态 dump/版本对照
+- **agent 两败教训**：两次 goal 模式均 3 程上限 rc=1 退出，共性=自采数据过度（反复 IAT 解析不落盘）——1014e 闸管"写了截断"管不了"不写"。数据面人工收口 40 分钟闭环。
+
+## ③ agent_eval 六卡回归
+
+- 6/6 PASS 1871s：code-rev 58s / bug-fix 170s / rag-search 51s / **log-parse 61s（基线 213s，3.5x 改善）** / json-tool 34s / **sqlite-pipe 1497s（基线 180s 大回归挂账**——43 步 tok_p 121k，agent 把 out.db 写到 ~/lrn/out/ 而验收在 /tmp/ae/sqlite-pipe/）
+- 下次回归重点复现 sqlite-pipe。
+
+## ④ 新仓消化（架构定性）
+
+- **rea**：MCP 形态逆向 agent（Node）——亮点 MCP tool catalog 自动生成契约，bonsai MCP 化时抄
+- **kong_re_pip**：纯 Python 逆向 agent，ghidra 无头桥现成参考
+- **ARTEX**：Go+Next.js AI 渗透平台（会话/资产图/人在环路），工程参考
+- **disrobe 源码**：54 crates 按生态 pass（pyinstaller/pyarmor/dotnet/jvm/go/lua），packer 特征在 crates/disrobe-pass-native/src/packers/mod.rs Packer enum + chain_detector；含 disrobe-mcp
+
+## ⑤ 1014e 机械闸诞生记
+
+- 病灶：`<file path=...>` 开标签生成截断无闭合 → FILE_RE 不匹配 → 没落盘没 bash → 空烧一轮还骗走 goal 验收。1010 tool_call 漂移同族=二次实证 → 升闸
+- 实现：FILE_OPEN_RE 检测 + 回灌要求重发（bonsai_agent.py 主循环，commit e60f984）
+- patch 三次 anchor 教训：完整 FILE_RE 文本匹配挂/双引号转义 SyntaxError/r''' 玄学 count=0 → 换唯一短锚 `"\ndef parse_filetag(reply):"` 一次成
+- 边界：闸救"写了截断"，救不了"自采数据不写"（VMP 两败实证）——后者待 SYS 教学行或 VMP 评测卡
+- git 坐标修正：bonsai_agent.py 仓库在 ~/lrn/ai（~/lrn 非仓库）
+
+## ⑥ emb3 收官 + 台账
+
+- emb3 重跑：崩前增量已落大部分，重跑补 69 片，**132674 片全量建库 rag_vec.npz 1547MB（49s）**，检索冒烟 0.684 命中正常
+- 坑②变体实证：发车即崩（TimeoutError 读嵌入端点）=双 agent 并发挤兑窗口；本轮独占窗口 timeout 1800 无事
+- 台账 agent_tools.md 增补：disrobe 节（169 packers/grey-zone 拒绝语义/外围路线）+ rev 节联动与正则化战果
+
+## 挂账
+
+1. sqlite-pipe 评测卡回归复现（180→1497s）
+2. agent 自采数据过度不落盘：SYS 教学行试一轮，无效升闸
+3. VMP 后续：MSIX 解包 + 子 exe 无壳验证（外围包路线首验）
+4. rev datetime deprecation 警告顺手修

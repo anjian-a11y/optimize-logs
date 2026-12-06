@@ -1,0 +1,25 @@
+# agent 操控手机方案 + ADB 暂缓决策 —— 2026-10-06 17:10
+
+## 诉求澄清链（三轮）
+1. "手机上干 agent 的活" → 实为反向：bonsai agent（电脑）操控手机
+2. "不止，还有手机跟 agent 对话让 agent 控制手机" → 完整闭环：手机 APK 对话发任务 → 电脑 agent 执行 → agent 经 adb 反控手机执行
+3. "这样危险吗" → 风险评估后用户拍板"暂时不装了"
+
+## 已落地部分
+- 电脑端 adb 34.0.5 已装（apt，支持无线 pair）
+- agent 操控手册已入 env_facts.md（uiautomator dump XML 树定位控件 → input tap 纯文本闭环、input text/keyevent/swipe、am start/monkey 开 app、screencap、pm list packages、dumpsys 查前台）
+  - 后修正标注"未配对暂缓"，防 agent 误以为可直连
+- 架论：手机既是遥控器（对话入口）又是被控端（adb 执行），链路：
+  手机 bonsai-remote → 网关 18092 → bonsai agent → bash → adb 无线 → 手机
+
+## 风险评估结论（用户问"这样危险吗"）
+- 手机侧闸门硬：配对一次性 6 位码 + 未配对连接弹授权框 + 端口随机；局域网他人连不上
+- 真实风险在电脑：adb 密钥 ~/.android/adbkey 落电脑，电脑沦陷=手机连带；本机跑攻击工具箱+攻击语料属高价值目标；LLM 注入风险（让 agent 解析外部内容藏 adb 指令）
+- 最后闸：支付密码不落电脑/不告知（安全键盘 adb text 打不进，tap 逐点可点但需知密码）；生物认证 adb 模拟不了
+- 纪律：随用随开无线调试，用完关；随时可撤销授权
+
+## ADB 暂缓（用户拍板 2026-10-06）
+- 不配对、不开无线调试；启用时用户给 IP:配对端口+6 位码，一次 adb pair 即成
+
+## 回归主线
+用户指示回归 bonsai 和代码库问题（待展开）

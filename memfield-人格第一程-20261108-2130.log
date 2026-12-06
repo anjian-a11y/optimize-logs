@@ -1,0 +1,65 @@
+# memfield 人格第一程 p7 战报（1108 深夜收口）
+
+## 一、LME 0.350 暴跌案全破 → 修复重跑 0.968 定案
+
+### 案情
+500 题全量收分 0.350/0.352/0.352（R@5/10/20），基线 .984/.992/1.000（9cd06a3 早上换芯 qwen3-emb 定案）。63 点暴跌。
+
+### 根因（九条证据链闭环）
+**重发 env 抄了 fieldd 三件套（含 MEMFIELD_QINSTR），query=QINSTR 字面前缀现嵌 × atom=cache 早上 3800-key 裸嵌旧值 = 跨空间配对**
+
+- ①断点档首 57 题 57/57 全 cand（健康），58+ 仅 121/443 穿插——57/58 分界=qemb -c 4096→8192 重启时点
+- ②58+ 每题 2-3.4s vs 单题全嵌 148s ⟹ atom 全 cache 命中、仅 query 现嵌（QINSTR 前缀新 key miss）
+- ③cand cos min=0.300 精确贴 SEED_COS=0.30 门 ⟹ env 在位（否证"env 漏带默认 0.70"）
+- ④cache vs live 对拍同族第三位小数漂移 ⟹ -c 重启浮点扰动 ~1%，非塌因（否证"混芯"）
+- ⑤58 题抽样：query 带 Instruct 前缀过 0.30 线 21/200→6/200，种子面塌 3.5 倍
+- ⑥MEMFIELD_RULE=1 时全 head=None（ops.py:46-49）⟹ 否证 head 档乱判
+- ⑦有 cand 的题 ~98% 命中 ⟹ 有种子就中，塌的是种子召回面
+- ⑧单题复现（query+atom 全现嵌同空间）rank=1 健康 ⟹ QINSTR 本身无害，跨空间配对才致命
+- ⑨llama-server /v1/embeddings 不走 chat template，"Instruct: ...\nQuery: " 字面前缀=噪声前缀（且 systemd Environment 不解 \n，fieldd 拿到的是字面反斜杠+n）
+
+### 用户记忆验证（cache 清理史）
+0700 战报实锤：/home 满（117G/124G）收官 dump 6.3G tmp 炸 → 删可再生 bge cache 6.8G 腾位 → qwen cache 24 万 doc 独立档 embed_cache_lme_qwen.json 7.28G 落 bigdata + data/ 软链。用户记忆正确——但该事件是背景（腾位+迁址），非直接死因；直接死因=重发抄 env。
+
+### 修复三连
+1. eval_lme.py MAXLEN 恢复 LME_MAXLEN 参数化（fc079fb 丢失重打，commit 0827076）：qemb 档 3800 命中早上 cache key，6000 默认留 bge 档
+2. 清断点档 58+ 脏行（head -57 保健康段）
+3. 重发**无 MEMFIELD_QINSTR**（MEMFIELD_RULE=1 BGE_PORTS=18091 LME_CACHE=…qwen.json MEMFIELD_SEED_COS=0.30 LME_MAXLEN=3800）
+
+### 定案（lme_full2.log）
+| qtype | 塌案 R@5 | 修复 R@5 |
+|---|---|---|
+| knowledge-update | 0.462 | 1.000 |
+| multi-session | 0.188 | 0.977 |
+| single-session-assistant | 0.714 | 1.000 |
+| single-session-preference | 0.167 | 0.867 |
+| single-session-user | 0.814 | 0.971 |
+| temporal-reasoning | 0.090 | 0.947 |
+| **ALL n=500** | **0.350** | **0.968 / 0.986 / 0.994** |
+
+与早上 .984/.992/1.000 同水位（首 57 题沿用断点档健康段口径差异 1.6 点内）。**qwen3-emb 裸嵌无前缀 = 本案正解；QINSTR 进 eval 是抄 env 的锅。**
+
+### 途中新死法：systemd-oomd 静默击杀
+修复重跑 403/500 处无声死亡（log 干净无 traceback，RAM 29G+swap 13.4G 满）。oomd swap 压力整 cgroup 击杀，零遗言。续跑策略：RAM 释放后（16.5G free）断点续 403 剩 97 题，峰值 ~16G 放下，顺利收官。**教训：15G 级大进程 + swap 满军刀随时落，swap 压力是 oomd 触发器。**
+
+## 二、strata 重装三假死 + 弃用定案
+
+### 假死链
+install.sh 发车三次"Running"零输出：首装=脚本内层 curl 无代理连不上 github + `| tail -15` 缓冲；后两次=RAM 耗尽 fork 困难（eval 独占 15G，free 1.7G，sh 根本没起来，log 0 字节）。真相：RAM 释放后同步阻塞跑 20 秒装完（Terminal 0.1.58，校验+签名过）。**教训：长跑期间发新进程先看 free -m；`| tail` 管道吃掉一切中间输出，日志落盘才透明。**
+
+### 弃用定案
+- `models import Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf --plan` → **引擎不认该 model type**
+- strata 自家目录：qwen 家族=Qwen3.8-Flash-Next（111G UD-Q4_K_XL，"does not fit this computer"），可行档只剩 Q2_0/IQ2_XS/IQ3_XXS/IQ3_S 极限档
+- **qwen3.6 落地改走裸 llama-server**：~/lrn/ai/llmasrv_qwen36.sh @18092（cpu-moe 8G 显存路线，20.8G UD-Q4_K_XL，与 qemb 共存 bonsai 互斥），commit 1760234
+
+## 三、人格第一程（前段战果收口）
+
+- traits 账本落地（ops consolidate 折算 TRAIT_BETA 0.3 + core decay 拨钟 + fieldd /traits 端点），commit 3dbfb1d
+- spec.md "追加原子"→"mind 式账本调整"表述更新挂账未做
+- fieldd live 档 QINSTR 利弊未在 LME 大盘验证（概念盒 probe +4.6 AUC 小样本；live 全链同空间无跨代问题）
+
+## 四、账目
+
+- memfield 0827076（LME_MAXLEN 参数化恢复）
+- ai 1760234（llmasrv_qwen36.sh 侧翼档）
+- cache 写回完成：embed_cache_lme_qwen.json 7.28G @21:25（bigdata 档 + data/ 软链，realpath 防 os.replace 覆盖软链）

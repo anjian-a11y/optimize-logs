@@ -1,0 +1,34 @@
+特莉波卡 LoRA 多平台扫描战报（2026-11-17）
+==============================================
+背景：用户要求确认"不止 civitai"的其他平台是否还有该角色 LoRA。
+
+渠道与结果（全部扫完）：
+1. HuggingFace API：search=tlipoca/teliboka/tpolika/Tebolika 四拼法 → 全部 0 结果
+2. liblib.art：站内搜索页（SPA 默认流）+ site: 搜索 → 0 收录
+3. tensorart.me：站内搜索页（keyword 未生效，返回推荐流）+ site: → 0 收录
+4. seaart.ai：URL 跳训练营销页 + site: → 0 收录
+5. pixai.art：site: → 0 收录
+6. moescape.ai / yodayo.com：site: → 0 收录
+7. tusiart.com（吐司，国内大站）：site: 中英文 → 0 收录
+8. aieasypic.com：site: → 0 收录（此前见过同游戏霞露零 SD1.5 LoRA，无特莉波卡）
+
+旁证（Danbooru）：
+- 角色标准 tag = tlipoca，全站仅 57 张图；作品 tag yog-sothoth's yard 仅 46 张
+- 角色生态本身小众 → LoRA 产出天花板低，与"仅 civitai 有货"相互印证
+
+结论：
+- civitai 即该角色 LoRA 主战场（全球 XL 系全在此），其他平台零独立增量
+- 本地已有 5 件 = 全部 XL 系（noob-e05 / il / anima V2 / V5-step1500 / 4in1）
+- 唯一未拉的仍是 civitai 3050052（Krea 2 架构，触发词 tlipoka_ori，需 ~20G Krea 2 底模）——挂账未点头
+- 另 4 个 SD1.5 老版本属代差货，不拉
+
+本地资产：~/lrn/comfyui/models/loras/（软链 5 件）+ GUI LORA_ALIAS 已按实存过滤
+
+--- 追加（$ts）：GitHub 扫描 ---
+渠道：repo 搜索（tlipoca/teliboka/toripoka/Tebolika）+ code search + HF datasets
+结果：
+- repo 搜 6 仓全无关（个人主页/Java gradle/Codex 桌宠/dsh 插件皮肤）
+- code search 11936 条命中全是 Tezcatlipoca（阿兹特克神名）子串噪音，零 SD/LoRA
+- LucenteOff/tlipoca-codex-pet = ChatGPT 桌宠精灵图（角色特征对但非 SD 模型）
+- HF datasets 三拼法全空
+结论：GitHub 无特莉波卡模型。全网终态 = civitai 独家 6 包（本地 5 件 XL 全覆盖）。

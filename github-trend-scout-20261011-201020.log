@@ -1,0 +1,37 @@
+# GitHub 2026-09/10 热门项目调研（攻击agent / 通用agent / 逆向）
+时间：2026-10-11 20:10 | 方式：WebSearch 多轮（3 轮 12 查询）| 只调研不落地
+
+## 方向1 攻击自动化/安全 agent
+- usestrix/strix：41k(7月)→60.1k(9/11)→67.4k(10/9)，+7k/周，Python，自主渗透 agent（recon/exploit/PoC 验证、Caido 代理、多 agent 编排）。对标 attack.py。
+- KeygraphHQ/shannon：47.6k(9/11)，TypeScript，Web/API 白盒自主渗透。
+- vxcontrol/pentagi：22.2k(9/11)→25.3k(10/5 v2.2.0)，Go。adviser/mentor 监督：小模型(<32B)质量 2x——直接命中 bonsai 27B 场景。
+- GitHubSecurityLab/seclab-taskflow-agent + seclab-taskflows-fuzzing：官方，9 月底连发（Android 审计挖 24 洞 + AFL++ 全自动 fuzz）。设计：agent 管决策 / MCP 工具管执行 / SQLite 存状态——与用户机械闸哲学同构。
+- verialabs/ctf-agent：~400 星，BSidesSF 2026 52/52 夺冠。多模型赛跑（谁先出 flag 谁赢）+ CTFd 轮询 + Docker 沙箱 + coordinator 广播 insight。
+- stuxlabs/AWE：20 星但 NDSS LAST-X 2026 论文。漏洞类专用 pipeline 打通用 agent：XSS 87%(+30.5%)、盲注 66.7%(+33.3%)、token 省 98%。
+- 0x4m4/hexstrike-ai：11.5k，MCP server 封装 150+ 安全工具给 agent 用。
+- （老将翻新）GreyDGL/PentestGPT 15.2k 出 agentic v1.0 端到端自主化；aliasrobotics/cai 9.8k 已于 8/28 归档。
+
+## 方向2 通用 agent 框架/工具
+- vectorize-io/hindsight：22.4k(9/4)→40k(9/28)→43.9k(9/30)，9/21-28 周涨 11k 登顶全站。agent 记忆 retain/recall/reflect + mental model，LongMemEval SOTA（VT 独立复现），25+ provider 含 llama.cpp/任意 OpenAI 兼容端点。
+- mksglu/context-mode：24.4k，月涨 4k。工具输出沙箱化（宣称省 98% ctx）+ 会话记忆 + 17 平台路由。harness 结构化处理同路人。
+- affaan-m/ECC：270k 总星月涨 26.8k——Claude Code skills 大合集（68 agent/292 skill/AgentShield），流量型热度，方法论参考价值中等。
+- Yeti-791/Awesome-Offensive-AI-Agentic-Landscape：46 项目+116 论文+13 benchmark+32 商业方案全景清单，腾讯 tsecbench 页面直接同步它（10/11 仍在更新）。语料宝库。
+- Panniantong/Agent-Reach：91.3k，一个 CLI 让 agent 读 Twitter/Reddit/GitHub/B站，零 API 费。
+
+## 方向3 逆向工程
+- morluto/rea：12.9k(10/8)→58.9k(10/9)→媒体报 70-80k(10/10)，Trendshift 榜单运营痕迹明显（watchers=stars 异常），但迭代极猛：4.1.0(10/6 JADX APK+Binwalk 固件)、5.0(10/7 Wakaru+浏览器网络追踪)、6.0-6.3(10/8-9 EVM+pwntools/pwndbg+LLDB)，每版都有 breaking change。编排层非自研引擎；Evidence bundle（结论带证据/置信度/局限）设计可借鉴。
+- pionxzh/wakaru：Rust JS 反编译/bundle 拆包器（webpack4/5、esbuild、Bun 单文件可执行、Turbopack chunk；反转 Babel/TS/SWC/Terser；62k+ Test262 回归），npm 1.14.0 当日仍在发版，REA 5.0 已集成，自带 SKILL.md。
+- kong-re (Kong, PyPI)：PyGhidra 进程内 Ghidra + LLM 符号恢复，调用图依赖序分析 + xref 富上下文 + agentic 去混淆（控制流平坦化/字符串加密/VM 保护）。需 API LLM，主要是方法论借鉴。
+
+## TOP3 收编建议
+1. usestrix/strix —— 同赛道标杆：源码全量进 rag_src + 设计对标（PoC 验证式发现、多 agent 分工）
+2. Yeti-791/Awesome-Offensive-AI-Agentic-Landscape —— 一仓顶一打，直接进 rag_src
+3. pionxzh/wakaru —— attack.py 直接工具：打 web 靶拆生产 JS bundle 找端点/密钥（npx 即用）
+
+## 数据源
+- 腾讯 tsecbench 进攻型 AI 全景（同步 awesome-landscape，2026-10-11）：https://tsecbench.zc.tencent.com/resources
+- andrew.ooo strix 评测（仓库事实核验 2026-10-09）
+- github.blog seclab taskflow 两篇（9/24 fuzzing、9/28 Android 24 漏洞）
+- toolsnetwork.ai REA 6 release 追踪（10/8，58,879 星）
+- juejin 9/21-28 周榜复盘（hindsight 周涨 11,089）
+- git-trending-rank 2026 年 9 月月榜

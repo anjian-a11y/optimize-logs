@@ -1,0 +1,25 @@
+[2026-10-25 17:40] gemini 预算分配层三件移植 完成（commit 204464f，~/lrn/ai）
+
+目标：bonsai_agent.py condenser 补 gemini-cli chatCompressionService 预算分配层三件。
+
+交付：
+1. 件1 倒序预算截断 _budget_truncate（compact 入口，~70 行）：新→旧倒序遍历工具输出，
+   预算内全保真；超预算旧大输出截尾 30 行+全文落盘 SESS_DIR/bt_<pid>_<n>.txt+
+   自解释尾巴 [Tool output collapsed: N bytes omitted, full at <path>]。幂等+落盘
+   失败不截（永不丢数据）。预算 9000 tok（chars//3 现有口径，COMPACT_AT 1/4）。
+2. 件2 检索豁免+保护轮（~25 行+双层条件）：_RETRIEVAL_CMDS 9 件（cat/head/tail/
+   grep/rg/ag/find/fd/ls+endsWith 变体），_is_retrieval_out 判产出命令（前一
+   assistant 首个 bash 块任一管道段首词）；mech/microcompact 折叠双豁免；
+   _tool_out_ix 尾 3 条保护轮不进压缩池（mech/microcompact/预算层三处收口）。
+   预算层无豁免（gemini 此层本就无——巨 grep 正是专治对象，豁免折叠≠豁免预算）。
+   截半梯子遵守「已截不重截」第三层（防截半切掉路径尾巴）。
+3. 件3 llm 失败降级（~12 行）：_cond.llm_fail 连败计数，≥2 后非强制压缩纯机械
+   不再调 LLM（1011 红线两次实证同判）；hard 旁路可再试；真成功才复位。
+
+验收：test_gem_budget_layer.py 40/40（含字面"40KB 巨 grep"场景：旧巨 grep 截断
+带尾巴+预算内 grep 双保真）；2B-7 回归 18/18（S1 场景尾补 3 工具输出恢复逐字节
+等可测性——保护轮致 last-3 落池内受保护属有意行为变化）；keep_abilities 0/0；
+--help RC=0；py_compile 过；444 锁全程序走 patch 脚本 os.replace。
+
+施工记录：PK_TABLE §十五。patch：/tmp/patch_bonsai_budget{,2}.py（9+1 锚点）。
+净 +132/-6。挂账：无。

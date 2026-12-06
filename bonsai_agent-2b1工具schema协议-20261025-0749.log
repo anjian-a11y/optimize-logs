@@ -1,0 +1,32 @@
+# bonsai_agent 2B-1 工具 schema 协议 + P1 七件捎带（2026-10-25）
+
+## 探针结论（路线判定）
+18087 bonsai 端点带 tools 请求 → 200 + 结构化 tool_calls（非流式/流式/终答三态全验）→ **A 路（原生 function calling）**
+- 流式分片按 index 累积；带 tools 时纯文本终答通道不受影响
+- 惰性探针 _probe_tools：400→B 路降级；OSError 不落结论防锁死
+
+## A 路落地
+- TOOLS_SCHEMA 单源（bash/file/edit/bg）→ API 下发/SYS 参数表/safe_parse 校验三处消费
+- 翻译执行零旁路：tcs→现有变量形态，危险闸/连击/熔断/file 闸/rag 钩子全量复用
+- 三分类回灌带矫正指引（缺参/错型/未知工具）；semantic 宽容（'5'→5/'true'→True）；strict 多余键=错
+- B 路结构层：_toolcall_json 过同一校验，≤2 次回灌后落剥洗链兜底
+- 零正文判定排除原生轮（content 合法为空）
+
+## 净 diff
+2193 → 2494 行；+333/-32/净+301（含 3 个施工修正：waitpid 僵尸防线/程号回归/native 审计标记）
+
+## 七件捎带
+#13 分类重试谓词表（stub 500 实测两次退避）/ #15 bg defer 验收（修僵尸坑：waitpid 判活兼收尸）/
+#19 预算尽求终答（真引擎 summary_given=1）/ #36 cap 会话目录+2KB 预览+wx 跳写/
+#14 验收 fail-open 分层 / #33 SYS 探索梯行 / #40 闸分族注释
+
+## 验收
+- 三连验：py_compile/keep_abilities/--help 全过
+- S1 专项：缺参 bash 回灌"缺少必填参数：command（string型）。正确参数表：command:string必填。按此修正后重发"——带矫正指引非裸错误
+- S5 冒烟两轮（go 轮次 1-2）：模型 100% 主动原生通道（bash×3+file×1），零剥洗命中，验收 rc=0 RC=0
+- 剥洗层保留待观察（3 go 轮次 toolcall_xlate 持续为零后删）；观察数据源 fuse_log tool_native native 字段
+
+## 坐标
+- 主文件：~/lrn/ai/bonsai_agent.py（444 锁，patch 脚本 /tmp/patch_2b1.py+fix2+fix3+僵尸）
+- 施工记录：~/lrn/out/harness_upgrade/PK_TABLE.md §5
+- 旧版备份：/tmp/bonsai_agent_2b0.py

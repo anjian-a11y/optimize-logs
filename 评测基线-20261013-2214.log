@@ -1,0 +1,40 @@
+[f] 2026年 10月 13日 星期二 22:14:28 CST 发车链起，等收编车 night_1013e 退出（clone→emb3→杀qemb→bge入库）
+[f] 2026年 10月 14日 星期三 01:48:31 CST 收编车退出，保险等 60s 让 code.db 写锁彻底落盘
+[f] 2026年 10月 14日 星期三 01:49:31 CST 起 bonsai 引擎（GPU 接回，bge 自动降级保活）
+bge GPU 版降级 CPU（腾显存给大模型）...
+bge-m3 CPU 版就绪 @ 18088
+rr4b 本来就不在
+拉起 bonsai（加载中，1-2 分钟）...
+bonsai 就绪 @ 18087，日志 /tmp/llm_bonsai.log
+{"status":"ok"}
+[f] 2026年 10月 14日 星期三 01:50:30 CST agent_eval 六卡基线开跑
+[eval] code-rev 开跑 01:50:30
+[eval] code-rev PASS  38s  10 步  tok p13998/c1522  final_rc=0
+[eval] bug-fix 开跑 01:51:08
+[eval] bug-fix PASS  141s  12 步  tok p17106/c2087  final_rc=0
+[eval] rag-search 开跑 01:53:29
+[eval] rag-search PASS  63s  20 步  tok p41608/c2532  final_rc=0
+[eval] log-parse 开跑 01:54:32
+[eval] log-parse PASS  213s  14 步  tok p52671/c8072  final_rc=0
+[eval] sqlite-pipe 开跑 01:58:05
+[eval] sqlite-pipe PASS  180s  14 步  tok p48917/c4568  final_rc=0
+[eval] json-tool 开跑 02:01:05
+[eval] json-tool PASS  37s  12 步  tok p16093/c1394  final_rc=0
+
+[eval] 记分板 6/6  总耗时 672s  总 tok_c 20175
+[eval] 明细日志 /tmp/ae/logs/  历史 ~/lrn/out/agent_eval.jsonl
+卡               次数    过/总   最新    最新s    首次s   最新tok_c    首→末tok_c
+bug-fix          11/  1 PASS    141    141      20872087->      2087
+code-rev         11/  1 PASS     38     38      15221522->      1522
+json-tool        11/  1 PASS     37     37      13941394->      1394
+log-parse        11/  1 PASS    213    213      80728072->      8072
+rag-search       11/  1 PASS     63     63      25322532->      2532
+sqlite-pipe      11/  1 PASS    180    180      45684568->      4568
+[f] 2026年 10月 14日 星期三 02:01:41 CST EVAL-DONE —— 记分板与明细 /tmp/ae/logs/，历史 ~/lrn/out/agent_eval.jsonl
+
+===== 1014 白天收尾（emb2 补账）=====
+- 根因：收编车杀 qemb 时序撞上 build-emb2（Connection refused），19 新仓 +4112 头表进了向量没算
+- 补算：qemb GPU 档 22/s 重跑（CPU 档 1/s 弃），EMB2 done 379677 头，向量按 chunk rowid 稠密落位（文件行数不涨是设计使然非丢失）
+- 验证：serena 200 头在表、search 'serena symbolic edit tool' fts 路命中 serena/src/serena/hooks.py top1
+- 服务归位：bonsai 18087 GPU 主力 / bge 18088 CPU / qemb 18091 CPU 常驻保检索
+- 至此 1013 夜全链闭环：745 仓 × (fts+sym+emb+cemb+e3) 五路 fusion 满编

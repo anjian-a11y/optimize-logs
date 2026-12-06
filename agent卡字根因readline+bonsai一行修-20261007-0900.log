@@ -1,0 +1,42 @@
+# agent> 中文 backspace 卡字：根因反转 + bonsai_agent 修 readline（2026-10-07 早）
+
+## 问题
+bonsai_agent 的 agent> 提示符下打中文任务，打错字用 backspace 删除，
+有时卡在某个字删不掉。裸 python3 -c "input()" 同样复现。
+
+## 排查弯路（均已完成善后，系统已回原样）
+1. 排除 agent 代码 / IDE 终端 / locale（全 UTF-8）/ readline 可用性
+2. 误判 ibus-libpinyin「backspace 撤回上屏」引擎行为 → 走换 fcitx5 路线
+   - im-config -n fcitx5 + 注销重进 → 无效（Ubuntu 26.04 GNOME Wayland 下
+     im-config 钩子整个被上游注释废掉：profile.d 全注释、autostart Exec=true 空转，
+     xinputrc 写了没人读）
+   - 回退 im-config -n default
+3. 注销导致 GNOME 输入源被重置成纯英语、用户无法输中文 →
+   gsettings 恢复 [('xkb','us'),('ibus','libpinyin')] + 手动拉起 ibus-daemon，恢复正常
+
+## 根因（用户实证触发反转）
+用户报告：同一 GNOME 终端里 bash 直接打字删除【不卡】，python input()【卡】。
+→ CPython 的 input() 只有 readline 模块已 import 才走行编辑；未加载时退化裸 tty
+  cooked 模式，ERASE 按【字节】删除，中文 UTF-8 3 字节删到边界即错乱卡死。
+→ bash 永远用自己的 readline（字符级删除），故不卡。ibus 无罪。
+→ bonsai_agent.py 的 import 区没有 readline —— 实锤。
+
+## 修复
+bonsai_agent.py L7：
+  import argparse, json, os, re, readline, subprocess, sys, time, urllib.request
+一行 import readline，agent> 获得与 bash 同级的行编辑（字符级删除），
+附带收益：↑ 翻历史。
+patch 纪律：os.replace 同目录临时文件（/tmp 跨设备 EXDEV 教训：26.04 磁盘调整后
+/tmp 与 /home 不同分区）→ py_compile 过 → 555 保持 → commit 7b90aae。
+
+## 验证法
+- python3 -c "import readline; input()" 打中文删除 → 应不卡
+- llm agent 进 agent> 打中文删除 + 按 ↑ 应可翻回上一条任务
+
+## 记录在案
+- ibus-libpinyin 撤回行为疑点撤销（未证实，本轮未涉）
+- 换 fcitx5 路线搁置：26.04 GNOME Wayland 无官方支持路径，如需重启此线
+  走 /etc/environment 三行 IM 变量 + 手动 autostart，风险自担
+
+## 验证（0905 用户确认）
+agent 模式实测打中文删除不卡 —— 修复生效，闭环。

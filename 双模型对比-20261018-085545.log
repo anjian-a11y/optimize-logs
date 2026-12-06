@@ -1,0 +1,146 @@
+# vs_bonsai r31：y 跳根除 + 青紫光柱恢复（2026-10-18 08:4x-08:5x）
+
+## 用户反馈两个问题
+1. 卡片仍在上下跳闪现（前两轮修复无效）
+2. 没有光柱（r30 特征效果丢失）
+
+## 根因定位
+### y 向上下跳（三层根因，全部清除）
+- fall spring 旧参数 damping:8/stiffness:140 欠阻尼 → age=0 猛冲过冲（上轮已改 damping:26/stiffness:160 临界阻尼）
+- bob 在 fall>0.95 处阶跃启用（上轮已改 clamp01((age-14)/10) 连续渐入）
+- **本轮新抓真凶：landJitter sin(9·age) / bounce sin(8·age) —— 8/9 rad/帧 的振荡频率远超 30fps 奈奎斯特极限，整帧采样混叠成乱序 ±4px 乱跳**。逐帧数值：
+  旧 bounce 序列 0,+3.5,-0.9,-2.5,+1.3,+1.6,-1.4...（正负乱序跳）
+  处置：两项全删，落地震感由 landPulse 辉光承担
+
+### 光柱缺失 + 第一版光柱右柱隐形
+- r30 源码丢失（夜班 r30 FAIL 回滚覆盖，无 git），光柱按记忆重做：Conveyor 两端竖光柱（左青 34,211,238 / 右紫 167,139,250，blur5 + 呼吸 sin(f/9+side·2.4) + 3 上升光点/柱）
+- 第一版右柱 abs x 1284-1320，被 CodePanel（x≥1300 全高不透明背景）盖掉 28px 只剩 8px 缝 → 像素检测 0 px 实锤
+- 修正：右柱收进带内 BELT_X1-BELT_X0-36（abs 1256-1292），检测 2840/7480 px ✓
+- 注：紫柱呼吸谷值（breathe 0.2）时 alpha≈0.27 近乎隐身属设计内行为，青紫相位差 2.4rad 交替明暗
+
+## 数值验证（remotion spring 逐帧复算 y 轨迹）
+- 下落段：742→790 单调无过冲，峰值速度 7.4px/帧平滑钟形（age 6-20）
+- 落地后：仅 bob ±1.5px 连续正弦，dy ≤1.8px/帧，无符号乱跳
+- 对比旧版：bounce/landJitter 乱序 ±4px + spring 过冲 + 10px 大幅振荡 → 全部归零
+
+## 渲染
+- npx tsc --noEmit ✓
+- npx remotion render src/index.ts MyComposition out/video_yfix_beam.mp4 --codec h264（750 帧，rc=0，7.7MB，两轮：第一轮右柱隐形修正后重渲）
+- 成片：~/lrn/out/vs_bonsai/out/video_yfix_beam.mp4
+- 快照已更新：~/lrn/out/night_snaps/bonsai/last_good.tsx
+
+## 方法论沉淀
+- 帧间差分热像素在横向移动场景全是 x 位移贡献（avg 7703px），不能验 y 跳——y 轨迹验证用 spring 逐帧数值复算
+- 像素检测阈值要考虑呼吸谷值（alpha 摆动 0.18-0.9），单帧检测会误判缺失，需多帧采样
+- z 序遮蔽（CodePanel 全高面板）是隐形元素的经典坑：位置先查同层不透明覆盖
+- sin(k·frame) 装饰振荡 k>π 即混叠（30fps 奈奎斯特 15Hz≈0.5rad/帧）；装饰性振荡一律 k<1.5rad/帧
+
+## 待验收后恢复（r30 其余 3 效果）
+- hue 流转辉光 / 彩色漂浮光点 / 标题三色渐变辉光
+
+## r32 追记：卡片"颤抖"根除（08:5x-09:0x）
+用户复验反馈：上下大跳没了，但代码块仍"类似颤抖"。
+根因：三处高频微振荡（x 每帧走 11px，空间频率×11=时间频率 rad/帧）：
+- tilt 项1 sin(x*0.18)→1.98 rad/帧 = 3 帧周期 ±1.2° 摆动（主犯）
+- bob sin(x*0.12)→1.32 rad/帧 = 5 帧周期 ±1.5px
+- 滚轮转速 48.5°/帧超奈奎斯特辐条乱闪；x 步进 5.5px/帧半像素抖
+修正（全部降到 ≤0.35 rad/帧，变慢速漂浮）：
+- tilt = sin(x*0.025)*1.0 + sin(x*0.014+f*0.04)*0.5
+- bob = sin(x*0.028)*1.0；pickTilt /40→/90 amp 2.5→2.2
+- 滚轮 rot 8°/帧、x 步进 6px 整数
+成片 out/video_smooth.mp4（rc=0, 7.3MB），快照同步。
+教训：同一文件多处 SearchReplace 并发批次会把相邻行写坏（.18OBOT_X2map 拼接垃圾），同文件多编辑必须串行；编辑后必须 tsc 验证。
+
+## r33：三连修——堆叠/同步/炫彩（09:1x-09:2x）
+用户反馈：①卡在机器人下面堆叠 ②卡片内容与面板不一致 ③背景无整体炫彩变色。
+根因与修复：
+① 堆叠：EMIT_GAP=20 时带上净间距 = 机器人间距240 − 11×20 = 20px << 卡宽170 → 4 卡叠摞。
+   改批节奏：BATCH=80、批内错峰 STAG=4 → 净间距 240−44=196px > 170 ✓，N_CARDS=36。
+② 同步：面板打字原为时间驱动（f−(PL0+i×32)），与卡片行内容（i×3 偏移取模）完全无关。
+   重构为事件驱动：CODE 扩到 108 行=36卡×3 行；lineStart(L)=emitAt(⌊L/3⌋)+14+(L%3)×9
+   ——面板行在携带它的卡落地时才开始打；TypingBox 显示当前卡三行（行号与面板一致）；
+   机器人打字窗口=出卡前 46 帧；滚动量 started 平滑插值防跳档。
+③ 炫彩：背景加三团 HSL 色相流转光雾（hue=f×1.1+120b，10s 全色相一轮，blur 30）；
+   圆粒子改 HSL 色轮（i×47+f×1.1）；标题改三色渐变扫过（bg-clip:text + drop-shadow）。
+验证：tsc OK；node 自检 CODE=108=36×3、批内间距 196>170、末行 lineStart=724<750；
+渲染 rc=0 → out/video_sync.mp4（9.9MB）。
+注意：间距校验脚本初版把跨批回绕对(k=3→k=0)算成负距误报 STACK——回绕对新卡在旧卡后方 764px，非堆叠。
+
+===== r34 2026-10-18 09:22 =====
+用户两连反馈：①机箱区过于简陋(网格) ②右边代码框上下抽搐
+抽搐三源根除：
+- CodePanel 滚动 sin(f*2)/sin(f*5) 呼吸+峰值项全删（超 30fps 奈奎斯特混叠）
+- activeIdx 阶梯跳变(+22px/行启动) → 逐行斜坡求和(连续)
+- 斜坡版仍有批脉动：12 行斜坡挤 30 帧窗口峰值 8.8px/帧 vs 批间 0 → 一阶低通 k=0.02 拉平至 4.82px/帧平滑加速，node 自检 maxΔ<5 PASS
+- 行高亮 sin(f*3)/sin(f*5) 频闪同步降频至 0.5/0.8
+机箱区五件套：
+- 机架 LED 流量分色（红告警/绿吞吐/青正常，14 帧换桶）+ 盒顶散热格栅 + 28% 盒子天线信标（慢频 0.15 闪烁红点）
+- 层间景深雾带 ×3
+- 数据光缆 SVG：机架→四工位贝塞尔 ×8 根，dashoffset 恒速 2.2px/帧流光
+- HUD 状态卡 ×3（GPU LOAD/VRAM/THROUGHPUT）：sparkline+慢频 wobble 漂浮
+- 出卡冲击波环（emitAt 后 12 帧椭圆扩散）+ 传送带出口闸门（卡片临近闪光确认）
+顺手：
+- CODE 实测 112 行非 108（r33 补 health 时超编 4 行）→ health 节删+monitor 补 1 行回 108=36卡×3
+- 状态栏加 OUT n/36 计数
+产物：out/video_r34.mp4 11.1MB；快照已同步 last_good.tsx
+教训：一阶低通 k 必须扫参验证（0.07 全跟随无效、0.06 切换处反噬 7.35px 冲段、0.02 恒定最优）；末端滞后 196px 时末行 y=742 仍在视口内无需补偿码
+r34 补刀（同窗口期第二批）：
+- Conveyor 扫光 jitter sin(f*1.8)→0.15 rad/帧（原逐帧跳 25px 乱窜，全文件高频扫描仅剩此一处）
+- 左栏 ActivityBar 大补：迷你 OUTPUT 终端（22 条 pipeline 日志池、22 帧滚一行、最新行 4 帧淡入）+ GIT 状态卡（分支/BUILD/TESTS/files changed 慢变）
+- 重叠自检：HUD 卡底 358 vs TypingBox top 624 无冲突
+最终产物：out/video_r34.mp4 11.3MB（覆盖第一版 11.1MB）；快照已同步
+
+===== r35（bonsai 协作轮，0946 落地）=====
+[备份] r34_good.tsx + video_r34_good.mp4（开工前）
+[ bonsai 两轮 ] 第一轮 10 点子挑 4：进度环/分支树时光机/权重热力图/光缆反冲；第二轮硬约束模板产出 supervisor 代码 4 行 + 运维日志 10 条
+[刀1] CODE monitor 节→supervisor 节（bonsai asyncio 代码，6 行守恒）
+[刀2] LOGS 池换血 22 条：init→warmup→worker×4 online→serve→shard rebalanced→运转→故障自愈链(429重试/LRU驱逐/retry上限/超时改道/租约续期)→flush→gc→queue drained；bonsai 10 条全并入
+[刀3] 四工位批周期进度环：右上 x1136, 4 环 SVG 跟 STAG 错峰相位（80 帧一周），中心 EMIT/TYPE/IDLE 状态词，色=NEON[k]
+[刀4] GIT 卡重做分支树时光机：主干+feat紫弧+fix绿弧，6 commit 点随 f 点亮（40+i*55），HEAD 红三角指针滑向最新（16→148 over 260 帧），BUILD/TESTS 压缩保留
+[刀5] 权重热力图 HUD 第 4 卡：(850,320) 粉边卡，8×12 格 hue 慢变 0.3°/帧 + 静态伪随机亮度 + breath 0.05rad/帧；x 从 860 挪 850 避 VRAM 卡 wobble 叠边
+[刀6] 光缆反冲白脉冲：每缆第二条 path dasharray "5 235"，dashoffset 正向增=反向流 4.4px/帧，白色芯+glow，与正向流光 2.2px/帧 形成 ACK 双向流
+[验证] tsc PASS；CODE=108 精确复检（口径坑：单引号字符串行漏计 104，双引号口径 108 正确）；LOGS=22；滚动斜率 4.35px/帧（优于 r34 4.82）
+[产物] video_r35.mp4 11.9MB 750/750 帧；snaps/r35_9s5.png + r35_16s.png（mpv image vo 截帧，ffmpeg snap 缺 image2 muxer）
+[快照] r35_good.tsx + last_good.tsx 同步 r35 态
+
+===== r36（30 件全落地 + 50s 扩容）2026-10-18 13:40 =====
+- 事故：IDE 旧缓冲区自动保存把集成版覆盖回 r35+基建版，10+ Edit 全丢（r36-3 CODE216 基建幸存）——重放全部 Edit 恢复，完成后立即 chmod 444 src/Composition.tsx + 备份 r36_good.tsx 防再滚
+- 落地 30 件 = A 背景 7（酸雨/tempTint 冷暖 tint/日光束/萤火/bokeh 光斑×3/网格脉冲/全局缓推拉 zoom）+ B 机架 5（RAID 灯阵/风扇×2 修复坐标双算 bug/热浪流沙/网络拓扑/光缆 hue±14°+0.5px 细芯）+ C 机器人 3（白日梦气泡/地面工位光晕/通行小票）+ D 卡片 5（WARN 卡×2 红边 429!+出口坠落 150px+回收站计数 binCount/幽灵残影卡/金火花拖尾/闸门 bounce）+ E HUD 8（ECG 心电/沙漏/UPS 仪表 100→88%轻载/四角框/底部行情条×3 份无缝/光标平滑呼吸/LOGS+2 条 429 叙事）
+- 视频扩容：750→1500 帧（50.0s 实测）、N_CARDS 48→72、CODE 144→216（node 精确数验证，python 正则会漏数单引号行）
+- 混叠纪律复查：全部 sin 振荡系数 ≤0.35；f*0.5/f*0.8 为位移/色相步进合规
+- 渲染提速实证：concurrency 4→8 + --jpeg-quality=85，16 核满载（8 renderer 各 ~70% CPU，load 22），全程约 4 分钟（对比 4 并发 7 分钟未过半）；chrome-headless 参数实证 --disable-gpu-compositing + swiftshader，GPU 对 Remotion 无增益
+- 产物：out/video_r36.mp4（31MB，50.0s，ffprobe 验证）；截帧 6 张像素统计全绿（亮度稳定 24-25、青主调、34s 红像素峰值=WARN 坠落叙事生效）
+- 踩坑：PATH 首位是 Trae 精简 ffmpeg（无 image2/png muxer），抓帧须用 /usr/bin/ffmpeg 全路径
+
+=== r37.1 修复版（14:35）===
+- 病灶：F1 塔楼 zIndex=1 / F2 光帘 zIndex=10 / F3 雨痕 zIndex=5，均盖在主内容（zIndex 0）之上；近景黑塔 h620 塔顶直达 y460 挡机器人/打字区
+- 修复：三层 zIndex 压 -2/-1/-1 垫底；近景塔 h→200-230（塔顶 y≥850）；远塔 h→≤340（塔顶 y≥740）
+- 产物 video_r37.mp4 32.4MB 50s；tsc PASS；r37_good.tsx 已备份 + 444 锁
+=== 鹈鹕测试（Simon Willison Pelican Benchmark）===
+- V1 自由发挥：要素齐（白身/喉囊渐变/蹼足）拓扑崩（头眼分离40px/喙根错位/曲柄装轮心）——27B 空间规划短板
+- V2 结构化坐标：20+ 坐标全命中（眼距头心14px/喙根贴头缘/中轴踏板√）
+- anim V3：SMIL 7 组动画参数零漂移（3轮转绕轮心精确/无缝滚动/喉囊脉动自加）
+- V4 坐标+IK 关键帧表：8 animateTransform + 5 path 逐帧动画全命中（翅膀拍动/腿踩踏4关键帧/坐实车座/车把可见）
+- 结论：bonsai = 概念知识全在、指令遵循极强、自主空间规划弱；用法"要素交给它，布局喂给它"
+- 社区对照：原版 8 词；防背题火烈鸟独轮车；48格网格(8动物×6载具×7模型×3跑=1008SVG)；旗舰通病"两腿同侧车架"与 bonsai 同
+- rag_code 检索：本轮全程 curl 直连未用；后续跨仓参考类任务默认预查 code.db 带料生成
+
+=== r38（14:45）===
+- 用户反馈：r37 塔楼挡画面（已修）→ 用户定夺删楼；"沙"确认为 r36 HeatFlow 流沙层（历史元素）
+- bonsai 出 10 点子 → 筛 7 件落地：BinFall 二进制瀑布/ScanWave 扫描线/ClockShards 破表盘/HoloGrid 透视网格/ErrFlash 错误碎片/RippleZones 章节涟漪/VignettePulse 四角光晕呼吸
+- 全部 zIndex -1~-3 垫底（吸取 r37 挡画面教训，zIndex 纪律写进生成提示）
+- 手修 2 处：ErrFlash 触发公式 bug（(f*137)%1499 散跳 → f%180 每 6s 规律闪）；BinFall 用户嫌不够代码雨 → 升级 Matrix 串状（每列 8 字符头亮尾隐、列速错落 2.2-4.7px/帧）
+- 产物 video_r38.mp4 32.4MB 50s；tsc PASS；r38_good.tsx 备份 + 444 锁
+
+- r38b（14:50）：BinFall 可见度拉满——13px/0.32 缩放后隐身 → 20px 粗体/头 0.9/双 textShadow 光晕/8列×2侧/代码符号集
+
+- r38c（14:55）：BinFall 三改——用户要中央背景整屏列雨 → 30 列×64px 铺满 1920、透明度压到 0.13-0.20 垫底纹理（zIndex -3）、伪随机列速 2.0-4.2；修复 shell sleep 挂死致终端假死（StopCommand 杀挂起进程+新会话恢复）
+
+=== 1018 16:40 civitai 登录下载通道打通 + anime 全栈复刻 ===
+- 401 破局：__Secure-civ-token cookie（用户浏览器 JWT）→ 307 签名 CDN；API token 不算登录（作者级开关）
+- LoRA hash 反查：A1111 短 hash by-hash 半半；查不到改 query+nsfw=true 搜名
+- 齐装：Star_Rail_251013(219M ver2312748) + mixedalens_style(179M ver2638548) + cunnyfunkystyle2(218M ver2043255=Code114 CunnyFunky_style_illu_v2)
+- boleromix 重下 SHA256 验过（旧件多路静默损坏=噪声图根因，铁律：下完必对 hash）
+- comfy_gen.py 升级：多 LoRA 链式挂载 + clip skip 分线 + --ckpt flag；CLI 解析重写（flag 位置无关）
+- 复刻成功：gen_00008 hysilens seed921 三 LoRA 30s 出图
+- 记忆落地：~/lrn/ai/agent_mem/261018-1640-civitai登录下载法与坑.md

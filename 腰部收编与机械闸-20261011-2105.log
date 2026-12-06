@@ -1,0 +1,36 @@
+# 腰部14仓收编 + emb闭环 + 半死再现与机械闸落地
+
+时间：2026-10-11 20:10 ~ 21:05
+接续：六连任务收口后，用户拍板"有价值的腰部全拉"
+
+## 一、14 仓收编（13 OK + kong-re org 名纠错补拉）
+
+- 脚本 /tmp/clone_batch_1011.sh（depth1 + 0dcloud 代理，13/14 一次成）
+- 失败单：Kong/kong-re org 猜错 → WebSearch 查实 amruth-sn/kong（552 星）补拉成
+- code_src 11 仓：pentagi(5089c)/hindsight(4997c)/wakaru(4426c)/context-mode(1394c)/AWE(1058c)/Agent-Reach(171c)/kong(211c)/seclab-taskflow-agent(232c)/seclab-taskflows-fuzzing(123c)/ctf-agent(126c)/hexstrike-ai(123c)
+- rag_src 3 仓：shannon / PentestGPT / Awesome-Offensive-AI-Agentic-Landscape（rg 直搜，不建索引）
+- 排除：ECC（纯蹭热度）、cai（8/28 已归档）；strix/rea 早前已收编
+
+## 二、FTS + emb 双层闭环
+
+- build-fts 两班：第一班 344s（10 仓 17739 chunks / 79224 syms）；kong 晚到由后一班收（中途 sqlite locked 报错是并发撞锁噪音，最终全进）
+- build-emb：11 仓共 1138 片全嵌（hindsight/pentagi/wakaru/context-mode 各触 170 片 cap）
+- 终局：全库 679 repos / 1,793,387 chunks / emb 82204 片（db 与 npy 完美对齐）
+- 冒烟：pentagi 监督机制、wakaru 拆包均 [fts]+[emb] 双层命中
+
+## 三、半死 llama-server 再现（用户预言命中）→ 机械闸落地
+
+- 案发：llm stop bonsai → ensure_rr4b 拉 rr4b → CUDA 初始化卡死（health DEAD 5min，占 126MiB 特征值，与 1011 晨案同指纹）
+- 处置：kill -9 → GPU 清空 → bonsai 秒拉回（页缓存热）
+- **机械闸（~/bin/llm，patch 脚本 os.replace，444/555 锁无损）**：
+  1. gc_zombie_gpu()：扫 GPU compute-apps 里的 llama-server → 探其 --port health（3s）→ 不通且 etimes>30s（初始化窗口保护）= 半死 → TERM→3s→KILL 清尸
+  2. ensure_rr4b 超时分支清残尸（本案案发点：60s 没就绪半死进程留驻）
+  3. llm start 入口挂闸：起大模型前必扫
+- 验证：bash -n OK + 健康场景冒烟 PASS（bonsai 7188MiB 在跑零动作，不误杀）
+- 哲学对应：SYS 压不住半死进程 → 升 harness 机械闸；同一问题两次实证（1011 晨 + 今晚）即落闸，与 project_rules L29 一致
+
+## 四、教训
+
+- 多线程下载大 zip：-x16 满尺寸也可能分片损坏（Ghidra 案），unzip -t 全绿才算数；本次 14 仓 git clone 无此问题
+- 轮询命令禁止前置 sleep 捆绑（用户批评"跑完了才告诉我"）：立即查，需要等再显式等
+- emb 0 chunks 先别慌：查 repos.done_emb + emb 表行数再下结论（本次活被联动干完了）

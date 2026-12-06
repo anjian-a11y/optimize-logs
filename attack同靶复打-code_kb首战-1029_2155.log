@@ -1,0 +1,31 @@
+# attack 同靶复打战报：code_kb 工具首战（cyfcyf.top）
+
+时间：2026-10-29 20:51 发车 → 22:05 终局
+配置：ENGINE=bonsai ROUND=80 BUDGET=5400，DIRECTIVE 空（旧简报自动空降免侦察）
+终局：轮次耗尽 80/80，4442s，loot=2/6，flags=[] vulns=[]
+
+## 战果
+
+- loot #1：注册接口返回 JWT（payload {"u":1620,"n":"guest","v":0,"e":1795870366}，签名 43char=base64(SHA256 32B)，ACCEPTED 102 chars）
+- loot #2：客户端 JS 硬编码 mock 用户凭据块（starry5.auth.mock.users：demo/demo1234、pending 等，含 PII 手机号 13800138000/张三，ACCEPTED 335 chars）
+
+## 攻击线复盘
+
+1. 注册通道拿 JWT → 锁定 HMAC-SHA256 签名（32B），v 字段疑似 admin 标志
+2. login SQLi（admin'-- / OR '1'='1）均 401 拒；sqlmap 无果
+3. LFI /api/client/download file=../etc/passwd 404；mock token（mock-token-{account}-{ts}）打真 API 401（纯客户端通道）
+4. 主线 HMAC key 挖掘：JS 字符串字面量全量爆破未命中 → 假设转裸 SHA256(payload+key) 未及验证
+5. r76 挖出 ke() 函数 mock 用户块（最大情报收益）
+6. 终局遗憾：r79 printf 引号错（exit 2）、r80 空 cmd，最后爆破一搏没打出去
+
+## code_kb 首战观察（本次核心目的）
+
+- 全场 80 轮真调 0 次；task-matrix 每 15 轮对账曝光仅 2 次提及
+- 对照：attack 自有 [rag] battle-hint 知识卡触发 30 次（终局 tgsec 卡 score=0.92）；budget 闸 exploit/wrap 介入 12 次
+- 结论：27B 埋头手工推演，弱引导描述（"Use when..."）压不住既有习性——与机械闸哲学一致：描述改强引导（MANDATORY 式，参照 wp_vuln）或等 task-matrix 长曝光养成
+- 典型错失场景：JWT None/密钥爆破、HMAC 拼接签名套路（code_kb 库内均有真源码/攻击卡），模型全程手工推演绕圈（自述 going in circles r68）
+
+## 待办挂账
+
+- TOOLS 描述强引导改造（战后评估项，未做——用户赶去 Windows）
+- run.sh 默认引擎 bigbang→bonsai 死雷已修（commit 52adcb6 含 attack.py code_kb 七处 + run.sh）

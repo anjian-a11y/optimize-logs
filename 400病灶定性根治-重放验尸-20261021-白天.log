@@ -1,0 +1,53 @@
+# 400 尾部病灶定性+根治（重放验尸法）
+
+时间：2026-10-21 白天 | commit：762f61c | 前情：r43b/r43c 两夜跑同款 400 死，e4a269d 取证埋点等撞
+
+## 一、定性：重放验尸，铁证闭环
+
+不等自然撞——主动复现。死亡现场完好：ddd7c7a 落的 compact .full sidecar（~/.bonsai_agent/sessions/last.json.full，
+515KB，22 条，mtime 03:12 = r43c 断气时刻第一次 compact 前的完整 hist）。
+
+重放脚本（裸调 18087，非 bonsai_agent.llm 防其重试逻辑篡改 messages）：
+
+```
+[全量重放] 400
+{"error":{"code":400,"message":"request (205625 tokens) exceeds the available
+ context size (45056 tokens)","type":"exceed_context_size_error",
+ "n_prompt_tokens":205625,"n_ctx":45056}}
+```
+
+二分定位：毒条 = 第 22 条 user 回显，**482,505 字符**（单条 ≈205k token 直接超 ctx）。
+解剖：单次构造（[验收闸] 头仅 1 次）+ 282 行 Rendered + **尾部 ls -la /usr/local/bin 全列表**（jadx-gui/nsys/ollama 铁证）。
+
+## 二、病灶：_accept_scene 三洞叠加
+
+1. **ls 裸拼无 cap**：_accept_scene（1015a 落的验收失败附现场）机械 ls 相关目录，
+   4 个大目录输出无截断直接拼进验收条目 → 47 万字符灌入
+2. **传参 bug**：调用 `_accept_scene(accept, hist[0]["content"])`——goal 模式 hist[0] 是
+   **SYS 提示词**非任务卡（角色序列 s 开头坐实），SYS 教学行里一堆路径（/usr/local/bin/ollama 等）
+   全被 isdir 验证后 ls
+3. **compact 盲区**：截断谓词只认 "执行结果：" 前缀，[验收闸] 条目永不截——巨条永占史；
+   且毒条是刚 append 的尾条（尾 10 条保护窗内），400 兜底 compact 越压越没用
+
+前晚"ctx 11.5k 排除顶爆"是水位线没算巨兽的误判——ptok 显示的是发前压缩态或水位
+口径漏了该条。三假设排除（no_think/ctx/KV）排了个寂寞，真因就是单条顶爆，只是毒源在
+SYS 扫目录这个犄角旮旯。
+
+## 三、根治三修（762f61c）
+
+| 修 | 位置 | 内容 |
+|---|---|---|
+| ①入口掐毒 | _accept_scene parts.append | `cap(ls)`——ls 输出过 12k 上限（头尾保真+全文落盘 /tmp/cap_out） |
+| ②传参纠偏 | 调用点 | `hist[0]["content"]` → `_GOAL["task"]`（纯任务句 200 字快照，L1543 已有） |
+| ③compact 补盲 | compact 谓词 | startswith 扩 `("[验收闸]",)` + 头行保原样（exit= 信息留驻） |
+
+冒烟：scene 12994 封顶 ✓；[验收闸] 巨条 1100→75 字符（头行+rc+尾 2 行保留）✓；
+py_compile/ruff 过 ✓。首个用例 hist 3 条撞 len<=11 短路直返教训：测 compact 必须垫 >11 条。
+
+## 四、方法论沉淀
+
+- **重放验尸法**：崩溃后 .full sidecar = 完整死亡现场，裸调引擎重放 + 二分定位毒条，
+  比"埋点等下次撞"快一个数量级——下次任何 400/格式异常直接验尸，不猜
+- cap() 设计回看：全文落盘 + sed 定点读回取，截断不丢信息——这次只是 _accept_scene
+  忘了走它（写码六梯②：本仓已有 helper 必须复用，新写通道时同步过闸）
+- 框架强度补记：400 病灶从挂账清单销账，bonsai_agent 已知死法全数根治

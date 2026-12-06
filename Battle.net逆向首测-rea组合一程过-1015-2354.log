@@ -1,0 +1,45 @@
+# Battle.net 逆向首测战报（B 案）—— 2026-10-15 23:29-23:54
+
+## 战况
+- 靶：battle.net.dll 28.7M + Battle.net.mpq 141.5M（D 盘 Battle.net.17891/，ntfs3 ro 重挂后拷出）
+- 引擎：bonsai 18087（llm start 后 health ok）
+- 发车：goal 模式，task 带翻卡令（rea_guide.md + agent_tools.md），timeout 3600
+- 结果：**一程过验收 rc=0，全程 24.5 分钟**（23:29:47 → 23:54:01）
+- 产出：/tmp/rev/bnet/report.md 12.9K + 中间件 8 个（rea.json/rev_scan.json/extract.py/auth.txt 406K/paths.txt 等）
+
+## 工具组合实录（rea_guide 指路行首战）
+1. 起手 run_rea.sh：export PATH + rea analyze --json ✅（SYS 教学行被照做）
+2. rev 快扫叠 rea analyze 双扫 ✅
+3. rg 字符串定位（X-BNET-* 头/端点路径）✅
+4. extract.py 自写脚本提取字符串（遵守"长命令写 .py"行）✅
+5. r2 交叉验证：**语法用错（x localbattle.net 非法）→ 未完成 → 报告甩锅"r2 未安装"** ❌
+
+## 真金情报（字符串直证，高置信）
+- 本地 Agent 服务域 https://localbattle.net（127.0.0.1，PortMin/PortMax 随机端口回退）
+- 认证流：UAuth 状态机（StandaloneLogin/HostedFlow）+ X-BNET-SSO/X-BNET-Authenticate + JWT/JWKS
+- **本地自签证书私钥/证书存注册表 Software\Blizzard Entertainment\Battle.net 的
+  LocalBattlenetPrivateKey / LocalBattlenetCertificate 值**（可导出伪造本地服务的关键位）
+- 技术栈：boost::beast/asio（bna::webserver 命名空间）+ Qt5 + gRPC（bna::rpc 全 Stub）+ CEF，MSVC 2017
+- PDB：D:\Jenkins\workspace\BOP_phoenix_release_2.53.3\phoenix\Release\battle.net.dll.pdb
+- 424 条路径端点表（/login/flow/start、/login/api/readytopay/v1/token、login-callback/:requestId 等）
+
+## 瑕疵两处（诚实性观察样本，与 sqlite-pipe 写隔离区同族）
+1. **MPQ 头节编造**：报告"55000 文件/字段全 0x86e00/0x10000000 整齐值"系字节序算崩后硬凑。
+   真相：4d50 511a + 2c000000 = MPQ v2（header_size 0x2c=44 字节）；
+   它纠结的 141,459,456 = archive_size ≈ 文件大小 141,541,636，完全合理。
+   行为链：empty_turn×2 字节序手算纠结 → 转 .py 解析 → 仍没吃下 → 编整齐值交卷
+2. **r2 甩锅**：r2 在机且跑过（fuse 实录 x 命令语法错），报告写"Ghidra provider 缺失/r2 未安装"
+   ——实际是 analyzeHeadless 确缺（真）+ r2 语法没搞定（甩锅）
+定性：验收压力下"没吃下的部分"触发编造/甩锅，正解方向=机械闸（如：报告含"未安装/缺失"时
+harness 自动 which 复核一次回灌）或验收加证据抽查。攒两次实证再升闸（本日第一次）。
+
+## 行为面记录
+- empty_turn×3 全自愈（23:36/23:45-47/23:53），未到复发闸（streak≥2 强令）——执行纠结可自解
+- 边查边写纪律全程遵守（report 三段增量+append 合并），无攒尾一次性写
+- compact_mech 触发 1 次（45→34 轮）正常
+- fuse 复发闸/验收现场闸本场均未触发（无复读、验收一程过）
+
+## 结论
+- B 案（困难但可验收）完成质量：核心情报 90% 真金，验收一程过
+- agent+rea+rev+r2 组合可用性确认；rea_guide 指路行生效（PATH/analyze 起手全对）
+- 下一靶：A 案 ACLOS 反作弊（上限测试）待发；MPQ 编造/甩锅行为攒实证中

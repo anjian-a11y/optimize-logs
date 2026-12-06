@@ -1,0 +1,63 @@
+# SWE-bench 宿主遥控模式落地 + django×2 补跑 + batch2 发车
+时间：2026-10-31 上午 | 组件：swe_bonsai.py / bonsai_agent.py / 记忆宫殿设计档
+
+## 一、宿主遥控模式（AGT_EXEC_PREFIX）全链落地
+
+架构转向（1031 定）：agent 不再嵌进评测容器（老容器 py3.6/no-UTF8，walrus/Literal/surrogate 三连崩），
+改跑宿主 py3.12/UTF-8 好环境，bash 与 file 通道经前缀转发容器执行。
+
+- bonsai_agent.py（commit 7d73c4f）：
+  - run_cmd 遥控分支：`shlex.split(_XP) + ["bash","-lc", "cd <cwd> && <cmd>"]`
+  - file_write 遥控分支：body 走 stdin 免 heredoc 转义雷；py_compile 同转发容器 python
+  - `_XP = os.environ.get("AGT_EXEC_PREFIX","")` 空值=本地模式照旧（TB 仍嵌入模式）
+- swe_bonsai.py：宿主直调发车 task 全文走 argv（免 `$(cat)` 展开雷）；
+  BONSAI_SESS_DIR 按题隔离防 cwd=/testbed 同哈希串台
+
+## 二、django×2 补跑（遥控模式首战）
+
+| 题号 | 内容 | 耗时 | patch | 结果 |
+|---|---|---|---|---|
+| django-11179 | model.delete() 后 pk 不清空（can_fast_delete 分支） | 292s | 639B deletion.py | **RESOLVED** |
+| django-11490 | union+values 组合查询列错配 | 1168s | 745B compiler.py | unresolved |
+
+- 11179 = 遥控模式首胜（内嵌式时代秒崩题）；两题均 rc=0 零 infra 崩
+- 冒烟总账 5 题：sympy-23950 ✅ / django-11179 ✅ / xarray-3677 ambiguous / pylint-7080 ✗ / django-11490 ✗ = 2/5
+
+## 三、官方评分链三修（rerun3 全通，0 infra failure）
+
+1. HF_HUB_OFFLINE=1 —— 无代理环境拉 HF 元数据垂死重试，强制走 datasets 本地缓存
+2. predictions.json 补 model_name_or_path 字段（run_one 返回值加，commit 51c6e4b）
+3. 官方报告：/tmp/swe_bonsai/bonsai-agent.bonsai-django-rerun3.json
+
+## 四、11490 败因定锤（gold 对拍）
+
+- FAIL_TO_PASS 全过（目标 bug 修中），败在 PASS_TO_PASS 回归：test_combining_multiple_models ERROR
+  （FieldError: Cannot resolve keyword 'num'——Item 模型只有 id/name/order）
+- agent patch：把守卫 `if not compiler.query.values_select and self.query.values_select:` 删宽成
+  `if self.query.values_select:` ——多模型 union 时 clobber 组合查询自己的 values
+- gold patch：守卫不动，仅加一行 `compiler.query = compiler.query.clone()` ——bug 本质是
+  set_values 原地污染共享 query 对象（别名问题），agent 误判成覆盖面问题
+- **可自拦性**：回归用例是 base 就有的存量测试，全量跑 test_qs_combinators.py 模块即可拦住；
+  旧 TASK_TMPL 只让跑"相关单测"且带 -x 提前停 → 已升级第 2 条为
+  "全量跑改动点所在测试模块（勿 -x）——零回归才算完成"（commit 07c9cbc）
+
+## 五、batch2 发车（遥控模式泛化验证，新 repo × 4）
+
+选题原则：每 repo 一题、gold patch 小（314~525B）、题面清晰有复现代码
+
+| 题号 | 题面 | gold |
+|---|---|---|
+| scikit-learn-13439 | Pipeline 应实现 __len__ | 502B |
+| matplotlib-13989 | hist(range=) 在 density=True 时失效 | 505B |
+| astropy-14539 | FITSDiff 自比报差异（VLA 处理） | 481B |
+| sphinx-8621 | kbd role 复合键分隔符 (- + ^) 误判 | 501B |
+
+- 4 镜像并行预拉完成（~4-5.8GB each）；发车 pid 4091208，日志 /tmp/swe_bonsai/batch2.log
+- 结果见后续日志追加/评分报告
+
+## 六、坑位记录
+
+- 终端渲染吞字符：sphinx 镜像真名 `sphinx-doc_1776_` 被吞成 `sphinx_1776_` 拉错——手拉镜像以
+  数据集 image 字段全名为准，别信终端回显中间段
+- 发车终端禁地照旧：终端 3 发车后不再跑新命令，轮询走终端 6
+- ruff swe_bonsai.py 存量 5 风格项（EXE001/RUF100），非新引入未动

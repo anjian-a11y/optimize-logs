@@ -1,0 +1,32 @@
+=== 补仓 skill星榜第二轮 start 2026-10-19 23:34:03 ===
+disk: /dev/nvme0n1p9  157G  119G   37G   77% ~/bigdata2
+## 前置核查 2026-10-19 23:35:21
+- 7 目录为上一轮(212529)clone 成品，本轮验证后复用（bojieli 上轮已重拉完整）
+  - OthmanAdi_planning-with-files | 59M | tracked=757 | dirty=0
+  - titanwings_distilly | 24M | tracked=133 | dirty=0
+  - NevaMind-AI_memU | 121M | tracked=271 | dirty=0
+  - ayghri_i-have-adhd | 1.8M | tracked=74 | dirty=0
+  - eternityspring_shuohao-skills | 22M | tracked=134 | dirty=0
+  - genspark-ai_genoffice | 150M | tracked=4775 | dirty=0
+  - bojieli_ai-agent-book | 1.5G | tracked=11245 | dirty=0
+- 凭据残留: 0 处（0=干净）
+- qemb 探活: {"status":"ok"}
+- DB 现状: 7 仓 done_fts=1 / done_emb=0 / emb2 rows=0 → 本轮任务=补齐 emb2+emb
+[emb2] heads +1677（446419→448096）
+[emb2] 向量文件扩容 3961108→3973921 行
+[emb2] total=448096 已完成=3961103
+  emb2 446675/448096 (20/s, ETA 1min)
+  emb2 446931/448096 (20/s, ETA 1min)
+  emb2 447187/448096 (20/s, ETA 1min)
+  emb2 447443/448096 (20/s, ETA 1min)
+  emb2 447699/448096 (20/s, ETA 0min)
+  emb2 447955/448096 (20/s, ETA 0min)
+  emb2 448096/448096 (20/s, ETA 0min)
+EMB2 build done: 448096 chunks -> ~/bigdata2/rag_code/emb2_vec.f16
+  emb 743 chunks (23.7/s)
+  emb 2763 chunks (19.4/s)
+  emb 2933 chunks (19.1/s)
+  emb 3103 chunks (19.3/s)
+  emb 3273 chunks (19.4/s)
+[5/5] repos | cum 3273 chunks (169s)
+EMB build done: 3273 chunks, vec (187592, 1024)

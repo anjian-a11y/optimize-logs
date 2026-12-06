@@ -1,0 +1,7 @@
+RuiC-2D 拉取入库（2026-11-18 22:32）
+- 仓库：HRuiCcc/RuiC-2D（11-06 建仓，⭐272，MIT，单图→可动2D虚拟形象编辑器）
+- clone：token 通道+0dcloud，103MB pack/5.7MB/s，落 bigdata2/code_src/RuiC-2D（256M），.git 凭据已抹
+- 入库：build-fts 完成 RuiC-2D（423 chunks / 2235 syms / done_fts=1，全库 1262 仓）
+- emb2：按用户指示跳过（done_emb=0），需要时 python3 rag_code.py build-emb2 增量补
+- 附带：build-fts 顺带处理了积压仓（vibe-coding-toolkit 等），中途按用户指示停止，断点仓粒度安全
+- 用途备忘：计划用 RuiC-2D 给特莉波卡 CG 做动态壁纸（导出透明 WebM；Linux 用 xwinwrap+mpv 垫桌面层，手机竖屏 WebM 当 live wallpaper）

@@ -1,0 +1,55 @@
+# 实验室资产接入 agent 战报（1108 白班）
+
+用户令："现在实验室资产接入agent，Q2你列入计划，顺便在~/下专门列一个实验室目录"
+
+## 五步工程（n1~n5 全收官）
+
+### n1 ~/lab 实验室目录 ✅
+- ~/lab/ 挂链三资产：memfield → ~/lrn/memfield、llama-prism-src、hindsight_venv
+
+### n2 存档迁移（承夜班已完）
+- migrate_live_qwen.py 重放 562 源事件 qwen 重嵌；bak 双备份（field_live.bge.bak.json/.npz）
+
+### n3 fieldd systemd 化 ✅（挖出两真 bug）
+- **双源漂移坑**：fieldd.py 在 memfield 根目录 import 根 ops.py——换芯改动全在 box3/ops.py，
+  根版还是老版（SEED_COS 硬码 0.70/无 QINSTR），env 会白设。根=box3 主线 cp 同步收口
+- fieldd.service 三 env：MEMFIELD_EMBED_URL=qemb:18091 / SEED_COS=0.30 / QINSTR（instruction 前缀）
+- 坑：systemd Environment= 值含空格必须双引号 + `\n` C 转义；裸写 QINSTR 在首个空格截断
+- **bug① epoch-0 衰减钟**：迁移档 _last_decay=0（全新 Field 重放从未推进钟），load 后首次
+  decay 一次性收 56 年账——strength 1.0→0.0184，verbatim/gist 全灭只剩 ambient 残余。
+  铁证：t=0.7144(种子)×0.0184(strength)=0.0131 与实测逐位对上。
+  修：fieldd.load `last_decay or time.time()`（钟零即置 now，通用防坑）
+- **bug② verbatim 直通闸**：live 档簇放大——mind 强化枢纽（485/470/460 碎片簇）对任意
+  query 传导 5~7 倍激活（t 冲 7.35），万能霸榜碾压语义相关度，gold cos 0.71 挤到 20 名外。
+  LME 定案（.984/.992/1.000）是纯 put 场零边，没测到这条路径——**评测盲区实证**。
+  修：verbatim 只收直命中种子（`aid in seeds and t>=T_GIST`），传导激活降级 gist——
+  gold 545 回 top1，三档语义排位全正
+- mind 重跑重建共激边 835（0.2s）
+- 验收：put "vtuber 迁 bigdata" → recall "vtuber 迁到哪里了" → verbatim top1 即时命中
+
+### n4 mem_proxy 切换 fieldd ✅
+- MEM_BACKEND=fieldd env 开关（mem-proxy.service 已设）：
+  - recall：fieldd /recall verbatim+gist 拼接注入（原 hindsight results[].text 口径保留）
+  - 入库：/put who=user where=chatbox（"记住"显式 + 空闲 300s 批量两路都走 _retain 分支）
+  - 回滚：unset MEM_BACKEND 即回 hindsight（18089 restart）
+- **端到端验收**：put 换芯定案（atom 563）→ 10 分钟后 recall "换芯定案指标" 注入 top3 →
+  bonsai 答出"LME 500 题 R@20 满分 1.000"——该知识仅存 fieldd（persona/上下文均无）
+  **实验室资产正式服役线上 agent**
+
+### n5 spec + 人格塑造计划 ✅
+- spec.md 接入节六子条定案 + 尾部新增"人格塑造计划"顶级节（Q2 空缺确认）：
+  三层空缺（persona 静态不演化/事实记忆无"我是谁"/无自我叙事一致性层）
+  四路线：特质容器（L1 概念盒）→ 行为回灌特质巩固 → persona 派生视图 → 一致性闸
+  两铁律：人格≠讨好（幂律防摇摆）/价值观锚点人工持有
+- commit bee253d（9 files，含夜班 link_head hold 档遗留 + migrate 脚本 + v1 遗档）
+
+## 服务态（收工时）
+- fieldd.service active+enabled（18095，qwen 换芯档）
+- mem-proxy.service active（18089，MEM_BACKEND=fieldd）
+- bonsai 18087 GPU / bge 18088 CPU / qemb 18091 CPU（llm 编排管）
+- git master bee253d
+
+## 挂账
+- cluster 放大调制（spread 按边型/入度惩罚）→ box3 spread 调优线，需带 eval 复跑验证
+- 直通闸改动 LME 复跑确认（any-hit 口径预期不受大伤：gold cos 高必在 seeds）
+- fieldd put 的 when 空串语义（t_event 收口口径）未深查，能用

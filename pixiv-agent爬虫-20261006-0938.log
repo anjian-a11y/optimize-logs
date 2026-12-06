@@ -1,0 +1,27 @@
+# bonsai agent 写 pixiv 爬虫战报
+时间：2026-10-06 09:14~09:37（约 23 分钟，两段会话）
+任务：参考 Windows 爬虫写 Linux 增强版 + 实测验收（全程 agent 自主完成，人类零代码干预）
+
+## 一、成果
+- [x] pixiv_dl.py（~/lrn/pixiv/，~11.5KB）：按 ID 下载/断点跳过/多页并发/ugoira GIF/--bookmarks 收藏夹分页/--artist 画师全量/代理可覆盖/Range 续传+重试3
+- [x] 实测验收：143722793 全 13 页 original 落盘（6.6s，0 失败），p0=1024×1536 RGBA 1.96MB
+- [x] cookie（PHPSESSID=118105852_...）双通道生效：浏览器登录态（F12 手动）+ 爬虫 API（代码内）
+
+## 二、agent 过程实录（质量亮点）
+- 先环境检查再写码：代理监听/PIL/代理与直连同页对照
+- 接口实证驱动：/profile/all 返回 dict 键=illust_id（397 作品）、pages 返回 13 页 original URL——逐个 curl 验证结构后才写码
+- 自排障链：下载进程 0% CPU → 主动杀掉换 PYTHONUNBUFFERED 定位 → 二分出"API 秒回 vs CDN 超时"=路由问题非代码问题
+- 第二段接手新知识（mihomo API）即用：GET /proxies 列节点 → 切 Proxy 组 → CDN 从 20s 超时变 403 → 自解 403=补 Referer → 6.6s 全量下载通过
+
+## 三、环境级发现（复用资产）
+- **0dcloud 出口节点对 pixiv CDN（i.pximg.net）路由差异巨大**：原节点 HEAD 都 20s 超时，切 `🇺🇲 AA5美国3 IPLC` 后秒回；API 域 www.pixiv.net 各节点均可达
+- i.pximg.net 硬性要求 `Referer: https://www.pixiv.net/`，否则 403
+- mihomo 管理 API http://127.0.0.1:9090 无鉴权可轮换（GET /proxies 查、PUT /proxies/{组} 切）
+- **当前出口已被 agent 切为：Proxy 组 → AA5美国3 IPLC**（GLOBAL → AA1新加坡）——影响全局代理，记档
+- bonsai_agent.py 会话保存时机=任务终答后（agent_loop 返回才 save_sess），任务中途 kill 丢全部轮次历史——本次实操踩到，续作靠状态交接消息弥补，agent 接手无缝（值得改：每轮 bash 回灌后即增量存盘）
+
+## 四、坐标
+- 爬虫：~/lrn/pixiv/pixiv_dl.py；验收产物：~/lrn/pixiv/test/pixiv_143722793_*/
+- agent 运行日志：agent_run.log（第一段）+ agent_run2.log（第二段，同目录）
+- 会话存档：~/.bonsai_agent/sessions/last.json
+- 用法：python3 pixiv_dl.py <id> [-o 目录]；--bookmarks <uid>；--artist <uid>；--proxy 默认 17891

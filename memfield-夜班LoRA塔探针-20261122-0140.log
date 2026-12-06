@@ -1,0 +1,48 @@
+# memfield 夜班收官段：LoRA 塔 zero-shot 探针（双塔保送立项判据）
+2026-11-22 01:3x ~ 02:0x
+
+## 背景
+参数线十维已扫尽收官（.895/.928/.928，见 memfield-夜班11h车队三至七队-20261122-0030.log）。
+miss 结构：153 题 = 30 窗口含金标（22 点名命中 + 8 语义 miss=判官墙）+ 123 窗口不含金标（XCTX 无效区=锚偏墙）。
+夜班下一档弹药按天花板排序选 LoRA 塔 zero-shot 探针：验证「双塔保送值不值得立项」。
+
+## 探针设计
+- 供料：夜班miss解剖-20261121.log 修正 grep 模式（"vpos": 0 冒号空格，非 vpos=0 等号）提取 12 视野外题
+  分布：temporal 1 / single-hop 1 / open-domain 5 / multi-hop 5
+- 塔：lora_emb_merged（Qwen3-Emb-0.6B + LoRA，LoCoMo 语料 MNRL 训练，QQ 零泄漏）
+- 池：qq_locomo_q2.json 全量 2048 dia（speaker: text 格式，与 train_lora_emb.py 训练 doc 同构）
+- 嵌入形态与训练完全一致：Instruct+Query 前缀 / last token / L2 / MAXLEN 192
+- 跑法：CPU 16 线程（GPU 7506/8151 被 bonsai/bge/qemb 占满），166s 收官，零 LLM 成本
+- 判据（事前定）：≥3 题金标进前 20 → 双塔保送立项；全零 → 域不匹配证伪
+
+## 结果：证伪
+| cat | best | cat | best |
+|-----|------|----|------|
+| temporal | 445 | open-domain | 243 |
+| single-hop | 1763 | multi-hop | 1259 |
+| open-domain | **63** | multi-hop | 450 |
+| open-domain | 326 | multi-hop | 670 |
+| open-domain | 757 | multi-hop | 309 |
+| open-domain | **78** | | |
+| open-domain | 1004 | | |
+
+- 前 20：0 题。前 100：2 题（63/78）。中位 ~450 名，最差 1763。
+- 结论：LoCoMo 英文语料训练的「问题→轮次」映射不迁移 QQ 中文人工改写题——
+  视野外题的金标 dia 与问题字面/语义关联本就弱（评测集改写所致），语义塔拉不动锚偏。
+- **双塔保送线关闭**（LoCoMo 预演→QQ 实战的设计意图 zero-shot 阶段证伪）。
+
+## 意外发现（挂账）
+base 模型 Qwen3-Embedding-0.6B-HF 全盘失踪：bigdata2/models 只剩 Q8_0.gguf，
+HF cache 只剩 refs（12K 无权重）。疑 bigdata2 清理误伤。探针靠 lora_emb_merged
+（base+LoRA 合体 1.2G）独立完成；若日后要 base 对照需重下（0dcloud 可拉）。
+
+## 夜班终态
+- 参数线：.869→.895（R@5 +4 题），P1 + open 专属 N3R24 两增益定档进代码默认
+- 弹药库消耗完毕：双塔保送证伪（本段）；云端判官（8 题语义墙）与 QQ 语料 LoRA 重训
+  （fold 泄漏口径）均需用户拍板（云端要 key 烧钱、QQ 重训要切分口径），夜班不自行开线
+- 进值守态：bonsai/bge/qemb/fieldd 全部在跑，判官缓存 jc_qq2y.tsv 3489 条
+- commit：1145adb（probe_lora_zeroshot.py）
+
+## 复跑
+cd ~/lrn/memfield && ~/lrn/comfyui_venv/bin/python probe_lora_zeroshot.py
+（结果落 stdout；供料依赖 ~/Desktop/logs/夜班miss解剖-20261121.log）

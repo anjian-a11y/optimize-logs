@@ -1,0 +1,40 @@
+# 1014 白天：接口补口 + 爬虫端到端实证 战报
+
+## 一、接口补口（昨晚新资产 → agent 侧消费）
+1. rag_vec.py 加 search 别名（与 rag_code search 对齐）
+   - 原 argv[1] 只认 build/其他，位置参数 query 被吞跑默认词
+   - python3 rag_vec.py search "query" 直查
+2. bonsai_agent.py SYS 攻击语料教学行（1014a，commit 6cd4482）
+   - 安全/攻击/逆向/爬虫反爬任务必查 rag_vec，13 万片语料
+3. bonsai_agent.py SYS scrapling 工具教学行（1014b）
+   - 写爬虫默认 scrapling 0.4.15（Fetcher/StealthyFetcher/PlayWrightFetcher 三档）
+   - rag_code 搜 scrapling 仓用法（已入库 392 chunks）
+
+## 二、模糊检索分档实证（qemb 批量探针 /tmp/probe_e3_fast.py）
+- 直白 0.817 > 黑话 0.81 > 口语长句 0.72——直白即可，无需黑话
+- 0 拒绝靠 own42 abliterate LoRA 常挂，嵌入模型本身无拒绝概念
+- RCE 工具五路全命中：sliver/havoc/empire/commix/vulhub/beef/CDK/msf
+
+## 三、爬虫工具链在库（rag_code fts chunks）
+scrapy 821 / crawl4ai 2262 / playwright 528 / scrapling 392
+scrapling 仓 1014 clone 入库（D4Vinci/Scrapling），emb2 增量 total=379732
+
+## 四、爬虫端到端两轮对比（关键实证）
+第一轮（失败，8min 零产出被杀）：
+- 22 步/631s/tok_p 234k，30 处 think 计划段零文件
+- 根因①路径漂移：自作主张写 ~/lrn/out/quotes_crawler/，验收在 /tmp/crawler_test 必挂
+- 根因②计划癖：SYS 无"少计划快动手"纪律
+- 账本解剖法：tok_c 1.4k/步正常 + 56tok/s 没变 → 行为问题非引擎慢
+
+第二轮（成功）：
+- 任务锚定绝对路径 + "直接动手写码跑通，不要过度规划"
+- 85s 落 crawler.py，再 80s AGENT-EXIT=0 验收过（10 条 quotes.json）
+- 记忆蒸馏钩子自动产出 agent_mem/261014-2110-命令以正文_bash_代码块发出才会被执行_tool_cal.md
+
+## 五、附带发现
+- agent 先试 tool_call XML 被拒后自适配 bash 代码块（recap 自述）
+  → 符合机械闸哲学现状证据；按"两次实证升闸"纪律暂记 1 次
+- 修正法可沉淀：任务模板带绝对路径 + 反计划癖指令
+
+## 服务状态
+bonsai 18087 GPU 主力 / bge 18088 CPU / qemb 18091 CPU / hindsight 8888

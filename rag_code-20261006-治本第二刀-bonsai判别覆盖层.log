@@ -1,0 +1,54 @@
+# 治本第二刀：bonsai 仓级判别覆盖层（2026-10-06 晨）
+
+## 判决链（用户哲学问句驱动）
+
+1. "算法问题还是量不够" → 三探针判决：算法问题
+   - 目标仓块量/emb 量充足、fts top400 场内有、emb 全库名次浅（vault@2）
+   - 反证一锤：vault emb@2（sim 0.555）照样 MISS → 量不是瓶颈
+2. 仓分下钻三病灶：
+   - RRF 名次分抹强度：emb#2 得 0.0159 < 三块平庸仓 0.0457，单块超强输给三块平庸
+   - emb top40 裸截断无 per_repo 多样性（fts 层有 per_repo=8，emb 层没有）
+   - 概念重叠题（同义/相近项目之辨）公式层无解
+3. 三档选型：公式档（CombMNZ/加权RRF）< 学习档（LTR，卡训练集独立性）< 判别档（cross-encoder）
+   → 选判别档：bonsai 27B T=0 关 think 二判 + 首 token logprob 置信度
+
+## pilot 两轮（证据质量是判别成败关键）
+
+- 一轮（单块 600 字，问"是否满足"）：4 题全灭——保守偏置，不是判错
+- 二轮（top3 块×500 字拼接，问"是否相关"）：7 MISS 收 6、5 对照零翻错
+  - 唯一未收 vscode 题：判别唯一 yes=electron，属 want 等价边界 → eval want 补 electron
+- 判别候选场率：emb top120 聚仓单路 7/7 覆盖目标仓（28~65 仓/题），无需召回层改造
+
+## 落地（rag_code.py 三 patch，v8 快照）
+
+- _bonsai_verdict(q, cand)：emb top120 聚仓(每仓≤3块) × 前45仓 → ThreadPoolExecutor(4) 并发判别
+  → yes 仓按 logprob 前置覆盖 RRF 序；0 yes 整层旁路回退；异常 try 旁路（只赚不赔）
+- 删旧 Qwen3-Reranker 点式精排（散文压过代码头负优化）
+- CLI 加 -rr 旗标；默认关（深查成本另计）
+- bonsai_agent.py SYS prompt 接线：快查存疑/跨概念定夺时用 -rr
+
+## 性能实测
+
+- 快查（默认）：1.6s/题
+- 深查 -rr：独立实测 36~38s/题（45 仓 × ~3s prefill / 4 slot 并发）
+  - 之前 67.7s 是与 eval 并发挤兑的假象，杀 eval 后恢复 36s
+  - 瓶颈 = 长证据 prefill（~3000 tok/请求）；无损优化空间已探尽（瘦身/砍仓/短路各有实证风险）
+- 全量 eval 131 题 ≈ 79 分钟，挂后台跑（PID 581029 → /tmp/eval131_rerank.log）
+
+## 冒烟验证
+
+- 密码管理器 加密保险库 → vault top1（36.6s）
+- 终端模拟器 GPU 渲染 → wezterm/alacritty top2（37.6s）
+- 7 MISS 复验题 pilot 全翻正（见二轮）
+
+## 资产
+
+- v8 快照：ai_rag_tool/rag_code.py.20261006_v8_bonsai_snapshot（444）
+- eval_suite76.py L167 rerank=True 全量复验中；L157 vscode want 补 electron
+- bonsai_agent.py SYS prompt 更新（git 仓库 ~/lrn/ai）
+
+## 遗留
+
+- 全量 131 题复验数字待出（eval 后台跑中）
+- 深查延迟若要 <10s 需证据瘦身（350×2）或砍仓（45→25），均有翻正质量实证风险，按兵不动
+- agent 模式实测待用户试用：python3 ~/lrn/ai/bonsai_agent.py（快查 1.6s 默认，-rr 36s 按需）

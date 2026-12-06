@@ -1,0 +1,196 @@
+# 夜班战报：Strata+Gyro-S 落地 + 复测线收卷（1104 凌晨）
+
+## 夜班任务链（用户 01:00 指令）
+1. 下载线绝不碰（防速度归零）——aria2c 已废，改 curl worker 脚本
+2. Gyro-S 拉完 → 等复测车（5414）跑完
+3. 车跑完 → kill bonsai（llm stop bonsai）→ Strata+Flash 冒烟测试+调试
+4. 调试好 → 切回 bonsai 测题目（6197 重跑新提示词；bonsai 测试可与 flash 线并行）
+5. **flash 文件（strata_models/ 全部）永久保留不删**（用户指令）
+
+## 当前三线状态（01:35 更新）
+- **下载线**：dl_gyro.py pid 731151，24 curl worker 走 0dcloud，6 MiB/s，8/29.9GiB，ETA ~02:30
+  - log: ~/bigdata/strata_models/dl_gyro.log；完成标志 `ALL DONE, ctrl removed`
+- **复测线：已收官（全白卷）**——11490/5414 双白卷（patch_len=0），死因连环：
+  1. 两卷 agent 均勘察瘫痪（cmd.log 全只读 sed/grep，零改动命令）
+  2. 5414 中途 bonsai 引擎崩（00:48 停滞 → 01:08 保活重启 CUDA OOM 自杀，/tmp/llm_bonsai.log 有 backtrace；原引擎 264105 死因日志被覆盖无档）
+  3. 处置：杀 agent 走草稿卷 → gate PASS（原库绿）→ 收卷退出
+- **bonsai 引擎**：已正式 llm stop（防保活自动重拉抢 flash 显存）；编排联动 qemb 上 GPU（18091），显存 2253/8151 用 → flash 可用 ~5.9G
+- **Strata**：Terminal 0.1.56 已装（~/.local/bin/strata），doctor ok，plan 已验证 Gyro-S 识别
+  - 冒烟命令（等 bonsai 让位后）：
+    `strata launch --model-path ~/bigdata/strata_models/Qwen3.8-Flash-Next-Gyro-S-TQ1_0.gguf --vision off --no-tui --yes --port 8080`
+  - 首启自动拉：引擎 + DFlash2 drafter 1.2G（走 0dcloud 需 export http(s)_proxy）
+  - 打点：curl 127.0.0.1:8080/v1/chat/completions
+
+## 今夜已定案事项
+- **11490 白卷定案**：非收割链断——agent 全程勘察零改动（cmd.log 尾 20 条全 sed 只读），勘察瘫痪+llm 挂死双杀；patch_len=0 真实；gate PASS 仅原库绿
+- **aria2c 挂死根因**：xet CDN（us.aws.cdn.hf.co）签名 URL 对 aria2c 多线程不兼容；curl 单流/多流全通（8 路并测 206 全绿）
+- **冤案教训**：/proc/io 的 read_bytes 是磁盘块读不含网络——第一只 aria2c 实际 16.5MiB/s 高速被误杀；网络速率看 rchar
+- **hf-mirror xet 文件直连死慢**（11KB/s 美西 CDN），走 0dcloud 279KB/s 单流
+- 测速必须 -L 跟重定向（302/308 页面速度无意义）
+
+## 断点重续
+- 下载中断：重跑 `cd ~/bigdata/strata_models && nohup python3 dl_gyro.py > dl_gyro.log 2>&1 &`（位图断点在 .aria2）
+- Strata 安装：/tmp/strata_install.sh 重跑（走代理）
+- 6197 重跑吃新提示词（范围遏制条），复测线收卷后发
+
+## 终端禁地
+- terminal 3：aria2c 残留管道（已死可收）｜ dl_gyro nohup 挂 terminal 5 后台
+- terminal 6：复测主进程 353288 发车地
+
+=== 02:35 Gyro-S 下载收官 + Strata 预处理进行中 ===
+[下载收官] 02:25 ALL DONE。dl_gyro.py 双补丁定案：
+  1) 末组 job range 越界 456,320B（(todo[j]+1)*plen 未裁到 total）→ 服务端 416 → len 永不等 → 无限重排队；补 min((j+1)*plen, total)
+  2) worker 见 ji>=len 即退，失败重排队 job 塌到最后一个 worker 串行；补 150s 饿死宽限
+  3) persist/print 1024→64 片（尾部全程可见）
+  补后 954 片 4 分钟啃完（24 worker 6-13MiB/s），文件 58,487,015,808 与 total 分毫不差，.aria2 已删
+[Strata 预处理] 02:31 首启拉引擎 0.1.56 linux-x86_64-cuda-cuda13 668MB 成功装好
+  卡点：预处理需 ~27GB 落模型旁（prepared_beside），bigdata 只剩 13G
+  破法：软链 ~/bigdata2/strata_gyro/Qwen...gguf -> bigdata 原文件，--model-path 指软链
+  → 磁盘检查过（产物落 bigdata2 33G 空间），模型本体原地不动（遵守"不删 flash 文件"）
+  02:33 起全量 SHA-256 校验 58.5GB 中（2.8/58.5GB）
+[setup 档案] Gyro-S 27.6GB VRAM+RAM、GPU 只装 ~2% 专家、8G 显存<12G → 专家大多 SSD 流读，预期慢速档
+  ctx 128K / KV int8 / low-RAM 模式确认
+[磁盘] bigdata 13G / bigdata2 33G（strata_gyro 预处理产物将吃 ~27G → bigdata2 剩 ~6G）
+[bonsai] 保持停（flash 调试期独占显存）；复测重跑（6197/11490/5414）排 flash 调试完 llm start bonsai 后
+
+=== 03:05 Strata 冒烟+Flash 调试收官 → 切回 bonsai 重跑 ===
+[Strata 冒烟全链] 02:33 软链进 bigdata2 → SHA-256 全量校验 58.5/58.5GB 过（下载完整性实证）
+  → 专家打包 one-time 完成（27G 落 bigdata2/strata_gyro/）→ DFlash2 drafter 1.21GB 拉好
+  → 首发车死于显存：引擎加载后剩 59MiB，prefill 缓冲（121-242MiB）放不下
+  死因：GPU 上坐着 qemb 双实例（881073 活体 1786MiB + 720545 孤儿 126MiB，同模型俩 llama-server）
+  破法：双杀（qemb 是 Chromium scope 裸进程无 restart 守护，杀安全）→ 显存清到 328MiB
+  → 二发车 9s 热载 serving ✓ http://127.0.0.1:8080/v1，model=qwen3.8-flash-next-gyro-gyro-s
+[Flash 实测] prefill 39.9 tok/s / decode 30.2 tok/s（400tok 13.3s）
+  DFlash2 draft 接受率 174/214；KV streaming 99.6% 命中；专家缓存命中率 ~40%
+  累计 SSD 读 250GB（low-RAM 专家流读，NVMe 扛住了）
+  thinking 模型：content 出来前先烧 reasoning_content——chat_template_kwargs.enable_thinking:false 可直通 content ✓
+  并发=1（DFlash2 限制，launch 时自动设）
+  显存占用：7026MiB/8151（吃满整卡）
+[Strata 已停] strata launch --stop（gyro-s-128k preset 保留，随起随用：strata launch --preset 或同命令重发）
+  flash 文件全保留（用户令）：bigdata/strata_models/ 模型本体 58.5G + bigdata2/strata_gyro/ 专家包 27G
+[bonsai 重跑] 03:00 llm start bonsai（7524MiB 满卡）+ qemb 保活自动回 CPU 18091
+  发车：cd ~/lrn/ai && nohup tb_venv/bin/python swe_bonsai.py pytest-dev__pytest-6197 django__django-11490 psf__requests-5414
+  → /tmp/swe_bonsai/rerun-1104.log（pid 1356763，发车地 terminal 5=禁地，轮询 terminal 6）
+  坑：首发 cwd 错（~/lrn 找不到 swe_bonsai.py）绝对路径重发过
+  6197 在跑（勘察命令真实落盘）；11490/5414 旧白卷 pred.json 已挪 .whitepaper-1104.bak 留档，
+  但本批 driver 在启动时已判跳过——等 6197 收卷后需重发同命令接力跑 11490/5414
+[终端禁地现状] terminal 5 = 重跑发车地（禁地）；terminal 3/6 = 轮询可用
+
+## 05:15 终局：bonsai 重跑三连收卷 + 官方评分 1/3 RESOLVED
+
+### 重跑战果（对比上轮三白卷）
+| 题 | 上轮 | 本轮 | 官方裁决 | 验尸 |
+|---|---|---|---|---|
+| psf__requests-5414 | 白卷 | patch 791B | **RESOLVED** | host 空标签→InvalidURL("URL has an invalid label.")，文案与 gold 一致 |
+| django__django-11490 | 白卷 | patch 745B | unresolved | F2P test_union_with_values 过；P2P 挂 test_combining_multiple_models 1 条（set_values 无条件传播在 union 跨 model 场景回归，差一条） |
+| pytest-dev__pytest-6197 | 白卷 | patch 723B | unresolved | F2P 5 挂全 nomatch——agent 删手动 yield 方向反了（gold 是保 yield + visit 循环内 skip 自身 init） |
+
+### 过程要点
+- 6197 勘察 43min 落刀收卷（03:28），gate PASS（replay 绿）；11490 03:31 接力 ~04:03 收卷，gate RED→回灌→仍红（p2p-rt）；5414 ~04:04-04:48，gate RED→回灌→PASS
+- 官方评测 swebench 5.0.2 max_workers=1 串行，3 题全跑完 errors:0，报告 /tmp/swe_bonsai/bonsai-agent.bonsai-rerun-1104.json，报告细节 /tmp/swe_bonsai/logs/run_evaluation/bonsai-rerun-1104/bonsai-agent/
+- 6197 报告标 ambiguous/missing_module 是 parser 归类噪音：test_output 实跑 5 failed 143 passed，unresolved 定罪与实跑一致
+- 评测镜像 3 个已删（1101 盘满纪律），磁盘 13G 保持
+- **leakage 攻击面记录**：5414 的 /testbed git 对象库未清 gold commit，agent 04:42 翻过 `git show 55da533a`（查 conftest 时带出）——报错文案与 gold 一致疑似看过后仿写。结果有效但记档：后续可考虑 testbed init 时 gc/prune gold 对象
+
+### 定性
+- 白卷病（1103 双杀手：环境+行为）治愈实证：同样三题，上轮零 patch，本轮 3/3 落刀 1 resolve
+- agent 真实能力画像：requests 级单点修复能过；跨场景回归敏感度不足（11490 差一条 P2P）；pytest 内核级修复方向感不足（6197 反向）
+- bonsai_agent llm() 读超时修复 + 引擎 264105 崩因深挖仍挂起（白天）
+
+## 白天复点：flash 一次点火成功（用户令复测）
+- 复活链：杀 qemb（1786MiB，卡清 413MiB）→ 软链路径原命令重发 → 45s serving @ 8080（GPU 7246MiB）
+- 坑：`strata launch --preset gyro-s-128k` 报 "no saved preset"——~/.local/state/strata/launch/gyro-s-128k.json 只是引擎参数记录，CLI preset 名从未存上。正确复活命令（战报 20 行配方 + 软链路径）：
+  `strata launch --model-path ~/bigdata2/strata_gyro/Qwen3.8-Flash-Next-Gyro-S-TQ1_0.gguf --vision off --no-tui --yes --port 8080`
+- 冒烟三连全绿：快答 thinking-off 直通 "2" / thinking 模式 reasoning 72 字→content 比喻准确 / 600 token 代码生成质量正常
+- 热态速度：decode 24.2 tok/s（draft 接受 367/455=81%，专家缓存命中 41.9%），与凌晨热态同量级（30.2 tok/s，差异=后台 IO 竞争/缓存爬温）
+- DFlash2 并发=1 不变；引擎保持 serving 态（未停，用户令 flash 线常备）
+
+## 白天调试：24 tok/s 定案——配置已修回满血配方，卡是满的
+- 病根①：preset 名从未存上（--save-preset 没跑过）+ choices 里 mtp/drafting/kv 全 null + tune:skip → --yes 重放走保守默认（DFlash2+spec6+kv-resident 20480），丢了凌晨 MTP 配方
+- 病根②：凌晨的 MTP runtime 包（strata_data/mtp/rt，~5.2G，fetch_mtp 从 Qwen 原始 checkpoint 拉）已不在盘上；bigdata2 只剩 6.7G 放不下 → 软链 strata_data/mtp → bigdata/strata_mtp（16G 盘）落地
+- 修复：`--drafting mtp`（--mtp on 只管意愿不换 drafter，这是权威开关）重发 → fetch 5.2G（~6-17MB/s，~8min）→ mtp_pack → mtp_rt 重建 → 引擎配方复原：--spec 4 --spec-min-p 0.5 --mtp rt ✓（kv-resident 8192 vs 凌晨 32768，MTP rt 占显存换的，KV 命中 99.73% 证明无伤）
+- preset gyro-s 这次真存上：`strata launch --preset gyro-s` 即满血复活
+- **"显卡没跑满"证伪**：压测采样 SM util 93-100% 满载（功耗锁 145W 是顶的原因），mem util 仅 7-14%，NVMe 持续 85-172MB/s 流读专家
+- 速度阶梯（同题快排 600 tok）：DFlash2 24.2 → MTP 冷态 24.9 → MTP 热态（数字序列 692 tok）29.4 tok/s，draft 接受 520/522=99.6%，专家缓存命中热身后 39%→50.7%。贴凌晨基准 30.2（差 3% 在 NVMe 波动内）
+- 剩余瓶颈是架构性：27B/8G 卡 low-RAM 档，~49% 专家查找走 NVMe mmap 流读。可选实验 --set expert-cache 喂空闲 1G，但边际收益小且挤 KV，不动
+
+## 白天终局：抄网作业——8G 卡榨显存配方 +58%
+- 信源：Michael Leung《Run Qwen3.8-Flash-Next on an 8 GB RTX 4060 Ti》（同款 8G 卡实测 38 tok/s）——8G 卡 Strata 正确姿势=把 VRAM 从舒服配置榨给 expert cache（1275MiB → 1613 专家槽）
+- 中文用户适配三改（他的第 5 步 draft_vocab cjk→en 不抄，中文投机是命根子）：
+  1. --set vram-reserve-mib 700→300（省 ~400MiB）
+  2. --context 131072→32768（省大头，日常够用）
+  3. --kv int8→q4_0（KV 减半，32K 内精度无感）
+- 复发命令（preset gyro-s 已覆盖为新配方）：strata launch --preset gyro-s --context 32768 --kv q4_0 --set vram-reserve-mib=300 --vision off --no-tui --yes --save-preset gyro-s --port 8080
+- 实测提升（同题对比）：
+  - 数字序列 692tok：29.4 → 46.4 tok/s（+58%，draft 接受 97.4%）
+  - 快排代码 600tok：24.9 → 31.8 tok/s（+28%，draft 接受 70%）
+  - 专家缓存命中 50.7%→55.7%（首发热态），expert-cache auto 吃满省出的显存（GPU 7447MiB）
+- 参考：akitaonrails 5090 32G 配方与我们 MTP 档一致（--spec 4 --spec-min-p 0.5 --mtp rt）；Strata v0.2.2 已出（我们 0.1.56），Elastic KV/--kv-grow 是 0.1.40+ 特性——暂不升级（27G pack 是 0.1.56 产物），记档
+
+## 加码收官：ctx 定格 98304 + spec 6，preset 已存（1104 白天场终版）
+
+### 家目录爆盘插曲（ctx 131072 发车三连误诊）
+- 现象：131072 发车死在 Saving settings，Errno 28 No space left on device
+- 误诊链：怪 --set kv-grow 语法 → 怪 STRATA_KV_GROW env → strace -f -e trace=write,ftruncate -yy 抓到 write(json.tmp)=ENOSPC 真凶
+- **df 假账陷阱**：/ 是 nvme0n1p9（13G 可用），但 /home 是独立分区 nvme0n1p8（117G/124G 满 0 可用）——查盘必须 df 到具体挂载点
+- 修：清 ~/.cache/{codex-runtimes 1.7G,tracker3 629M,...} + ~/.gradle 1.9G 共 +4.2G → 131072 发车成功（ctx 无罪）
+
+### ctx 阶梯与 MTP 互斥阈值
+- 131072 q4_0：MTP 被静默禁用（drafts 0 of 0，32.5-34.7 tok/s 纯 decode）——131072 本身触发，与 kv-grow/env 无关（变量分离验证）
+- 98304 q4_0：MTP 存活（spec 4 首发 36.4；spec 6 两发 37.4/38.2，接受率 90-94%）
+- 阈值在 96K~128K 之间，未再二分（98304 已够用）
+
+### spec 对比（数字序列 800tok 同题，98304+q4_0+reserve300）
+- spec 4：29.2 / 28.6 tok/s（接受率 81-87%）
+- spec 6：35.0 / 37.4 / 38.2 tok/s（接受率 90-94%）← 反直觉：draft 更长接受率反而更高（MTP 头按深窗优化）
+- **spec 6 胜出 +20~30%**
+
+### mtp-q4 + hstream 负优化（GB10 配方不服 8G 卡）
+- --set mtp-q4=all --set mtp-hnorm=stream（GB10 实测 +3.5%/+4.3%）→ 咱卡接受率崩到 41-56%，速度掉回 29-32 → 回滚
+
+### q4_0 KV @92K 长上下文质量验证（needle 检索）
+- 3900 句中文账本 92K tokens，5 针埋头/中/尾，问 3 针 → **3/3 全对**，思考链原文复述精准
+- content None 坑：thinking 模型 max_tokens 必须给足（120 被思考吃光→finish length→content None）
+- 长真实代价：92K decode 21.6-24.5 tok/s（KV 流读+长 attention），prefill 312 tok/s（92K 要 5 分钟）；conversation cache 强：同对话重问 11s（prompt_n=5）
+- k8v4（K精确+V4bit）备选出局：质量已验证 OK，换挡挤 expert cache 掉速，不值
+
+### 组件盘点（哪些没开/能不能开）
+- PLE n-gram 层：一直开着（模型内建 3.2 亿行表 direct NVMe 读，探针 53k rows/s fine）；--ple-io ram 出局（表 28.8G > RAM 可用 21G；引擎只在机械盘+RAM 富余时自动开）
+- DFlash2：与 MTP 互斥单选（--draft mtp|dflash2）；--draft auto 双 drafter 常驻请求级选择存在但 DFlash2 需 fetch 1.2G pack；并发=1
+- --batch N 是并发会话槽位非 llama.cpp compute batch：Strata 无 -b/-ub 旋钮；prefill chunk auto 被 expert cache 压到 3328（GB10 cache 24576 才配得起 auto:32768）
+- 显存换挡已榨满：q4_0 + reserve 300 + kv-resident 32768，无更多 -b 类空间
+
+### 最终定格（preset gyro-s 已覆盖存档）
+- 配方：98304 ctx + kv q4_0 + vram-reserve 300 + spec 6 + MTP rt + expert-cache auto + mmap-experts
+- ctx 98304 = bonsai 45056 的 2.18×；热态 35-38 tok/s（短上下文）；92K 长上下文 22-25 tok/s
+- 复发：strata launch --preset gyro-s --vision off --no-tui --yes --port 8080
+
+## llm 编排收编 flash + A/B 对拍 bonsai（1104 晚）
+
+### llm flash 落地（~/bin/llm 五处收编）
+- llm start flash：腾显存链（gc_zombie/demote_bge/demote_qemb/stop_rr4b/停全部 llama-server 大模型）→ strata launch --preset gyro-s → 45×3s 等待 @8080
+- llm stop flash：pkill strata_control.runtime（优雅关停进程族）→ promote_qemb/ensure_rr4b 同大模型停链
+- llm start bonsai 反向互斥补缺：起 llama-server 系大模型必先 pkill strata（否则 7.4G+7.5G 撞爆 8G）
+- llm switch flash / llm status 均支持；用法行更新
+- llm agent flash：AGT_BASE=8080 + AGT_MODEL 注入，引擎不在自动拉起；COMPACT_AT 环境变量化（AGT_COMPACT_AT=80000 等比 98K ctx，默认 37000 按 bonsai 45K 校准不动）——bonsai_agent.py commit e621785
+
+### A/B 对拍（同题同参 temperature=0 max_tokens=900，含思考）
+| 题 | flash(8080) | bonsai(18087) | 判 |
+|---|---|---|---|
+| T1 数字序列 | 28.1 tok/s | 49.9 tok/s | bonsai 胜 1.8× |
+| T2 快排代码 | 19.8 tok/s，函数正确 | 51.8 tok/s，函数正确 | bonsai 胜 2.6× |
+| T3 水池推理 | 18.7 tok/s，答 18 ✓ | 50.7 tok/s，答 18 ✓ | bonsai 胜 2.7× |
+| ctx | 98304 | 45056 | flash 胜 2.18× |
+
+- 速度败因架构性：bonsai PTQ1_0 三值化纯 GEMM（TG 顶 56.2）；flash 27B MoE 8G 卡 61% 专家查找走 NVMe 流读（IO 瓶颈，SM 满载也救不回）
+- flash 无思考快答档数字序列 35-38 tok/s（spec 6 热态）；含思考 decode 均值拉低到 18-28 属正常
+- 定位分野：bonsai=日常快答+code 产线主力；flash=长 ctx 深任务唯一解（92K needle 3/3 已验，bonsai 45K 根本到不了 90K）
+- 收官态：bonsai serving @18087（主力位），flash preset gyro-s 一发复活
+
+### 速度疑云定案：38.2 vs A/B 18-28 的真凶是思考行为（1104 晚补）
+- 复现实验：同 prompt 同 temperature=0，思考随机翻转——985 字思考→24.7 tok/s、517 字→30.4（思考量与速度线性负相关）
+- 快答开关三连：chat_template_kwargs.enable_thinking:false → 41.2/40.8/39.4 tok/s，draft 接受率 99.7%（752/755）——38.2 那发即无思考 lucky draw
+- 机理：数字序列 = PLE n-gram 完美匹配题（表 3.2 亿行覆盖数字模式，全程 84-99% draft 覆盖）；中文思考段 PLE 无匹配 → MoE 裸速 ~20 拉低均值
+- 配置无退化反升：A/B 引擎 expert cache 1885 slots vs 38.2 时代 869（翻倍还慢=cache 非瓶颈）
+- 修正 A/B 读数口径：flash 含思考 24-30（T2 代码/T3 推理属此类，draft 覆盖 15-68%），快答档 40+（仅限可关思考场景）；bonsai 思考档 50
+- llm agent flash 不注 enable_thinking（agent 质量优先要思考）

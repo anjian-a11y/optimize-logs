@@ -1,0 +1,53 @@
+# memfield 挂账清算段：fieldd 键修复 / base 恢复 / 探针反转 / DUAL 三档
+2026-11-22 02:1x ~ 04:0x（"挂账接着做"授权段）
+
+## 一、fieldd 判官缓存键盲区收口（commit 561b152）
+- 盲区：_jpick 的 ask_n 进提示词（"最多 N 个"）不进 sha1 键——locomo_eval A| 前缀同类第三次收口
+- 修：key 加 `K{ask_n}|` 前缀；patch 脚本通道 + py_compile + systemd restart + /recall 冒烟 active
+- 副作用：judge_cache.tsv 旧键全失效（服务调用量小，无感）
+
+## 二、base 模型资产恢复（0dcloud 110s / 1.2G）
+- 失踪现场：bigdata2/models 只剩 Q8_0.gguf、HF cache 只剩 refs（12K 无权重），疑清理误伤
+- 恢复：huggingface-cli download Qwen/Qwen3-Embedding-0.6B --local-dir bigdata2/models/Qwen3-Embedding-0.6B-HF
+- train_lora_emb.py BASE 路径原位复活，无需改码
+
+## 三、base 对照补测 → 夜班结论反转（probe_base.log，CPU 650s）
+| | base | lora(LoCoMo 训) |
+|---|---|---|
+| 前 20 | **3 题（9/17/18 名）** | 0 题 |
+| 前 100 | 4 题 | 2 题 |
+| 逐题 | base 赢 9 | lora 赢 3 |
+
+- **LoCoMo 微调在 QQ zero-shot 是负增益**（域过拟合+遗忘伤害实锤）→ lora_emb_merged/lora_emb_adapter 判维护态
+- **base 塔恰好过双塔保送判据（≥3 进前 20）**——夜班证伪的只是"LoRA 塔保送"，塔本身无罪
+- 关键洞察：评测精排塔（qwen030/18091）与探针塔是**同一个 Qwen3-Emb Q8**——墙不在塔在
+  **atom 化语料形态**（dia→槽位抽取丢语义），dia 原文直嵌同塔即可进前 20
+
+## 四、DUAL 双塔补位通道三档实验（commit 25f7ee7→03:xx）
+实现：dia 原文直嵌余弦前 K 补进判官候选（嵌入零新增——prefetch 已全量缓存；判官键自动分流；
+加分锚 sc_a 内首个 atom）。三档：
+
+| 档 | R@5 | R@10 | R@20 | 定位 |
+|---|---|---|---|---|
+| 基线（夜班定档） | .895 | .928 | .928 | — |
+| 主表 K8 | .889 | .928 | .935 | 追加主表稀释头部点名 |
+| 尾部（占 TLIST 名额） | .889 | .935 | .935 | 挤掉会话通道候选伤 temporal |
+| 尾部（截断后追加） | .889 | .935 | .935 | 同分——伤在尾部点名漂移非名额 |
+
+- 兑现：multi-hop R@5 .667→.750（+1 题走通全链）、R@10/R@20 各 +1
+- 代价：temporal R@5 -1 题恒定（三档同伤）——tailist 变长点名 3 名额分布漂移
+- **定案：DUAL_K 默认 0（关闭态）保留代码通道**。双塔信号真实但点名名额（GASK=3）装不下：
+  双塔候选进表即抢名额，收益上限 +2 题不值得继续扫点名分配维度
+
+## 五、判官缓存
+jc_qq2y.tsv 3489→~4600 条（三档真调，键含候选序列自动分流，可复用）
+
+## 六、commit 清单
+- 561b152 fieldd K| 前缀
+- 1145adb（夜班段）probe_lora_zeroshot.py
+- 25f7ee7 DUAL 通道 + KeyError 锚定修 + 尾部表改道 + 截断后追加（4 连小 commit）
+
+## 七、剩余挂账（需用户拍板，未动）
+- 云端判官探针（8 题语义墙）：需云端 key，烧钱
+- QQ 语料 LoRA 重训：fold 切分口径——但 base>lora 反转后优先级大降（重训目标应是超 base 而非超 LoRA）
+- snap 旧版本 ~1.5G 清理、引擎 systemd 自启单元

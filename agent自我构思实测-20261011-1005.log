@@ -1,0 +1,121 @@
+# agent 自我构思实测（selfreview）— 2026-10-11 08:55~10:05
+
+## 任务
+ bonsai_agent.py -a 通读自身 957 行源码，写机制地图+3 条改进提案，行号须 sed -n 实测一致。
+ timeout 3600，实际撞 MAX_STEPS=40 上限退出（~68 分钟）。
+
+## 结果
+- 产物：~/lrn/out/agent_selfreview_full.md（14447 B，1.1/1.2/1.3/2.1/2.2/2.3/3.1/3.2/3.3 全结构）
+- 组装说明：agent 落了第 1 章（4333B）后死于长 heredoc 截断；第 2+3 章从 /tmp/selfreview.log
+  行 3805-4000 抢救拼接（内容为 agent 原文，未改一字）
+- 行号核验：抽查 7/7 全中（MAX_STEPS 行14 / TOOLCALL_RE 行270 / think_salvage 行556 /
+  empty_turn 行625 / danger_gate 行705 / agent_loop 行584 / 步上限 行762）
+- 行为链全程（bash 块零方言漂移，a582996 翻译器待命未触发）：
+  分段 sed 全覆盖通读 → rag_code 两查弱命中（fts 0.015）→ 自主换路 rg code_index.txt 地图
+  → 定点深读 pydantic-ai _tool_guardrail.py + langgraph → 自抓 grep/sed 行号不一致（742 vs 744）
+  重测修正 → 16 闸逐条核验 → 流式成文
+
+## 自指性发现（本次最有价值的实证）
+agent 审计自己时被自己的闸拦住/烧死：
+1. danger_gate 拦 cat> 覆盖自己写的半成品 → 被迫换文件名（_full.md）折腾多步
+2. heredoc 内嵌 """ 自碰撞 → SyntaxError 两次；终端长命令截断 → PYEOF 未送达
+3. "怎么写文件"方法论纠结烧掉 ~10 步（chr/bytes/heredoc/python 反复权衡）
+4. 最终 40 步烧尽，差最后一口气
+→ 改进点实证：无人值守允许覆盖"本会话自建文件"；SYS 加写长文件标准动作
+  （python3 + base64 或分块 append 而非 heredoc 单发）
+
+## 三条提案裁决（外挂数据实证 > 推演 口径）
+- 2.1 danger_gate 分级放行（L1/L2/L3）：方向对但过宽；收窄为"session 自建文件可覆盖"
+  即可解本次实测痛点。中增益，可选做
+- 2.2 compact 丢上下文（LLM 蒸馏/RAG 索引）：不落刀——LLM 压缩 1011 已两度实证空烧拍板废弃；
+  机械截断是既定设计
+- 2.3 empty_turn/think_salvage 分级+质量评分：不落刀——本次未触发 empty_turn，纯推演收益
+
+## rag_code 使用行为结论
+- 昨晚四题：零实际调用（T1 日志 1 次是 SYS 回显），符合 SYS"拿不准才查"设计
+- 本次（给足动机）：真用了——弱命中自主识别 → 换路 rg 地图 → 定点源码深读，链路健康
+- code_src 现状：677 仓，爬虫盘全（新增 cloudscraper/proxy_pool 入库）
+
+## 遗留
+- /tmp/selfreview.log（606KB）保留供复盘；~/.bonsai_agent/sessions/last.json 会话可续
+- emb 语义层补嵌两新仓（等 18091）
+
+# 追记 10:05 双修落地（commit f89f097）
+- 修B file 直写通道：FILE_RE/parse_filetag/file_write 三件套 + agent_loop fw 分支
+  （占位 cmd 防 idle_retry 串轮）+ SYS 教学行。正则首版漏吃开标签闭合 >，单测
+  抓出修正。14/14 PASS（含 monkeypatch llm 的 agent_loop 全链路冒烟）
+- 修A 无人值守自建覆盖：danger_gate mtime≥_T0 判定放行，why 文案分类
+- 555 回锁 + 立即 commit f89f097（+83/-34）
+- 规则落 project_rules.md：agent 机械闸哲学三条（sys 压不住升机械闸/只做结构
+  不判语义/两次实证即拍板）
+
+===== 1011 首秀三跑 + 两补丁（12:30-13:05）=====
+[跑2 fw_show2] -c 续跑+ </dev/null 无人值守。
+  ✅ 修A 验证通过：`: > manual` 清空被无人值守闸自动拒（跨进程 mtime 判定正确），模型自纠换 cat >>。
+  ❌ append 缺口三度实证：模型 think 明知"file 通道是覆盖语义，分节发会互相覆盖"→主动弃通道退回 heredoc，200KB think 打转零进展，杀。
+[补丁1 ad75a64→4f4ca58] append 分块：FILE_RE 加 append 属性 + file_write "a" 模式 + _T0 随 last.json 存取（-c 续跑自建文件判定跨进程连续）+ SYS 分节指引。单测 7/7。
+[跑3 fw_show3] 模型正确采用分节协议，rm 旧文件（草稿区放行 ✅）→ 发首节 <file>——
+  ❌ 四度实证·根因抓到：手册体天然含 ```bash 示例围栏，BASH.search 先搜劫持通道，
+     示例命令被当真执行（fetch.py 真跑了 cloudflare），文件零落盘，模型误判"通道不可靠"再退 heredoc，杀。
+[补丁2 add33f7] 优先级反转：fw = parse_filetag(reply) 先行，标签命中即 file 通道，体内容围栏归数据。冒烟 PASS。
+[跑4 fw_show4 ✅ 完工] 模型信任修复说明，全程走 file 通道：
+  [1] 首节直写 1859B → [2] append 920B → [3] fedit 2095B → [4] rag_code 1901B → [5] 决策树节。
+  终答自然退出，manual 11896B/262 行/6 节。行号抽查 4/4 全中（fetch L64/L65、fedit L35、rag_code L524）。
+  会话 hist 带着前两跑的失败记忆，第三跑一次成型——通道修通后模型执行力立现。
+[教训沉淀]
+  - 机械闸哲学再验证：三跑烧掉的不是模型智商，是 harness 结构缺陷（覆盖语义/优先级劫持）；
+    结构修对，同一模型一次成型。
+  - file 通道四缺口闭环：截断(append 补)→覆盖语义(同)→跨进程锚(_T0 持久化)→围栏劫持(优先级反转)。
+  - "通道不可靠"误判的成因：被劫持执行的示例命令输出混进回显，模型无从分辨——回执可信度依赖 harness 语义正确。
+
+[补丁3 392e27b] goal 模式强制无人值守机械闸：跑1 卡 y/N 的 TTY stdin 缺口收口
+（-a 语义=跑到终答，闸行为不随 stdin 形态变；忘 </dev/null 也不会再卡死）。
+至此 file 通道+闸的全部首秀实证缺口闭环。
+
+===== 1011 hw1 工程闭环实测（16:20-17:07，agent 独立改真码）=====
+[任务] 给 loggrep.py 加 -C N 上下文 + --since 时间窗，单测全绿收工（无人值守 -a 全程）
+[过程] 读 env_facts → cat -n 通读源码 → think 设计推演 ~480KB（改别人代码任务烧 think 极重，
+  但无失控循环，每轮收窄；MAX_LINES cap/since 语义作用于匹配行等边角全顾到）→
+  fedit 精准改码（+104/-5）→ file 通道直写单测 4395B → 首跑 FAILED(1f+6e) →
+  自诊断（run_search 签名 *args 不吃 kwargs）→ 修 → 11/11 OK → CLI 冒烟 → 终答自然退。
+[验收] 独立复跑 11/11 OK；CLI -C 1 去重有序 ✓ --since 09:00 ✓；git diff 质量在线。
+[结论] agent 能力上界实测：读码→设计→改码→TDD 自修→验证→终答 完整工程闭环独立可完成。
+  think 烧量是手册任务 3 倍+（设计完备性倾向），时间 47 分钟——真码任务预算要按小时给。
+[运维乌龙] 非阻塞 RunCommand 的 Exited 是 wrapper 状态非命令状态——误判'静默退出'追查
+  一圈，正解：以 pgrep/日志增长为准（前面几轮一直这么干没被骗）。
+
+===== 1011 hw2 SYS think 纪律复测（17:10-17:34，proxy_guard --top/--json）=====
+[对照] hw1: 47min/515KB/19 动作轮/测试首跑 6 errors | hw2: 24min/573KB/16 轮/首跑 0 errors
+[结论] 时间 -49%、首跑零错（质量↑）、日志字节 +11% 未降。
+  SYS 行实证压住的：设计反复确认循环（finalize→reconsider→re-read 形态，hw2 基本消失，
+  105s 即进测试推演 vs hw1 3min 还在设计）。
+  没压住的：测试断言心算推演全量保留（think 大头转移到测试侧）。
+  混淆变量：hw2 任务源文件 96 行 < hw1 118 行、改动 24 行 < 104 行——时间收益部分来自任务更小。
+[裁决建议] 时间已减半+首跑零错，机械闸（think 字节闸）暂缓——掐流丢有效思考的风险 > 剩余收益。
+  下一步低成本项：SYS 行补测试侧覆盖（"测试断言清单 10 行内，细节边跑边修"）攒 hw3 实证。
+[commit] a792e9c（--top sentinel 区分未传/裸传，报表分支早 return 不碰原切换逻辑，8/8 复跑 OK）
+
+===== hw3 手册同步任务 战报（18:58 收官） =====
+[结局] agent 未独立完工。四段跑：hw3 24min（SIGINT 死）/hw3b 13min（SIGINT 死）/hw3c 27min（被我误杀）/hw3d 15min（用户拍板停测），总耗约 80min，手册停在 12437B 中间态。最终我 Edit 直改收尾：5 处补完（头部六工具/0 节两行/5 节 loggrep 补全/6 节 proxy_guard 新插/决策树升 7 节+两分支+决策表两行），12437→16504B/358 行，节序 0-7 验收过。
+
+[发现1] fedit/heredoc 长块截断（harness 真缺口）：单轮 bash 块含长 heredoc（NEW >~1KB）会被生成截断丢 FEDIT 结束符 → bash "立即文档被 EOF 分隔" 警告 + 半截内容落盘（NEW 29→7 字节实证）。正解手册里早有：file 直写通道"每节≤60 行防单轮生成截断"——agent 自己引用过该行却在 bash 转义纠结里打转 40+ 分钟，方法论纠结属 SYS 未覆盖侧。
+
+[发现2] 烧点转移三形态实证（SYS think 纪律行覆盖面外）：①锚点字节数预演 ②fedit 实现机制逆向推演 ③heredoc 转义/截断纠结。hw3d 单段 15min 烧 463KB think 零落盘。佐证规则判据：SYS 行压得住执行形态类（hw1/hw2），压不住方法论纠结，后者才升机械闸。
+
+[发现3] 发车终端禁地（已实证双杀+零复发）：hw3/hw3b 两次 SIGINT 死均因我在发车终端跑轮询命令（新命令 SIGINT 清掉挂起作业，KeyboardInterrupt 打在 socket recv）。T7 发车 T6 轮询后零复发。待入 env_facts。
+
+[复盘] 我误杀 hw3c 一次：用户点名"目的是测试"后 -c 断点续跑（last.json 完好），流程无损；最终用户判"测试价值榨干"停跑——判据：能否独立完工已被 hw1 回答（47min/11 项全绿），后续段只为同一问题攒边际证据即停。
+
+[下一步选项] fedit 长内容场景若再现：先试 SYS 一行教学（"长内容(>40行)改文件走 file 直写通道分节"——执行形态类，按判据应有效）；无效再升闸。loggrep 自食其果验证：本战报已落盘，loggrep build 后可检"发现1/2/3"。
+
+===== live1 真活首跑 战报（19:09 收官） =====
+[任务] 战报蒸馏复盘：loggrep 索引+检索读全天战报 → 产出复盘摘要（新建长文件）→ 追加两条运维事实到 env_facts.md。步骤钉死式任务描述。
+[结局] 11 分钟一次完工（18:59 发车 19:09 收车），零返工零卡壳。
+[产出] ① ~/lrn/out/agent_1011_复盘摘要.md 6345B/115 行：四部分齐全（hw1/hw2 数据表/hw3 三发现/沉淀清单），hw2 混淆变量诚实保留，无编造 ② env_facts.md +2 行运维事实（发车终端禁地 + fedit 长块截断），短块走 fedit 符合 SYS 长短规则 ③ loggrep 自食其果：build 增量 + search 检索真用了（日志 23 处引用）。
+[行为数据] file 直写通道 1 首节+3 append 分节写摘要（SYS L55-59 教学行被完整执行）；think 烧量 ~60KB 级（对比 hw3d 15min 463KB 零落盘）——步骤钉死+通道明确时烧量骤降。
+[SYS 补行验证状态] mv+file 重写补行（816efee）本次未触 发（env_facts 追加是短块，fedit 正确），攒下次大段改文件任务实证。
+[对比] 同为长文档任务：hw3 80min 未完（无通道指引+方法论纠结）vs live1 11min 完工（任务钉死+SYS 通道行）——执行形态类问题 SYS 教学行有效的第三次实证。
+
+===== emb 显存版补嵌 战报（19:25 收官） =====
+[流程] llm stop bonsai（显存释放 7.4G，自动 promote_qemb → qwen3-emb GPU 档 18091 + rr4b 顺带拉起）→ build-emb 30s 嵌完 103 片（cloudscraper + proxy_pool，vec 80893→80996）→ done_emb=0 归零（677/677 全嵌，emb2 层此前已全量 351015/351015）→ 检索冒烟：查"cloudflare 5秒盾绕过"首位命中新仓 cloudscraper/turnstile.py → llm start bonsai 恢复（自动 demote qemb 回 CPU 档检索满血、rr4b 停）。
+[耗时] 全程 ~5 分钟（含 bonsai 两次加载）。llm 编排器 stop/start 的 promote/demote 闭环一次跑通，零手工干预。

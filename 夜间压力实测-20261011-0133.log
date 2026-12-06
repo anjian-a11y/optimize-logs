@@ -1,0 +1,20 @@
+夜间压力实测集战报 2026-10-11 01:33:27
+fuse_log: 基线 39 → 终态 46（新增 7 条）
+=== 新增闸触发明细 ===
+{"ts": "2026-10-11 00:37:58", "gate": "compact_mech", "cut_out": 10, "cut_as": 0, "hist_len": 37}
+{"ts": "2026-10-11 00:46:10", "gate": "compact_mech", "cut_out": 13, "cut_as": 1, "hist_len": 63}
+{"ts": "2026-10-11 01:05:38", "gate": "empty_turn", "streak": 1, "think_tail": " 'MDEOF' delimited by 'MDEOF' at end of file\" — meaning bash reached EOF without finding the closing MDEOF. This might be because the content of the markdown file contained a line that matched... no, actually the warning says \"here-document 'MDEOF' delimited by 'MDEOF' at end of file\" — meaning bash"}
+{"ts": "2026-10-11 01:11:52", "gate": "danger_gate", "warn": "覆盖重定向已有文件 ~/lrn/out/ratelimit/DESIGN.md", "cmd": "cat > ~/lrn/out/ratelimit/DESIGN.md <<'DESIGN_EOF_7f3a'\n# Sliding Window Rate Limiter — Design & Concurrency Correctness\n\n## 1. Algorithm\n\nWe implement the **sliding window log** (exact sli", "allowed": false}
+{"ts": "2026-10-11 01:13:15", "gate": "goal_accept", "prog": 1, "rc": 0, "cmd": "cd ~/lrn/out/ratelimit && python3 -m unittest test_sliding"}
+{"ts": "2026-10-11 01:14:46", "gate": "goal_accept", "prog": 1, "rc": 0, "cmd": "cd /tmp/bughunt && python3 -m unittest test_parser"}
+{"ts": "2026-10-11 01:33:19", "gate": "goal_accept", "prog": 1, "rc": 0, "cmd": "cd ~/lrn/out/csvkit_mini && python3 -m unittest test_core"}
+=== 主链日志 ===
+[2026-10-11 00:36:07] 链启动 fuse_log 基线 39 行
+[2026-10-11 00:36:07] T1 启动：ts binder 子系统分析（压 compact 机械截断）
+[2026-10-11 00:53:45] T1 结束 rc=0 产出:29881B
+[2026-10-11 00:53:45] T2 启动：并发速率限制器（压 think 烧干→草稿回贴）
+[2026-10-11 01:13:23] T2 结束 rc=0 测试:OK
+[2026-10-11 01:13:24] T3 启动：修预埋 3 bug（压 -A 验收回灌）
+[2026-10-11 01:14:53] T3 结束 rc=0 测试:OK
+[2026-10-11 01:14:53] T4 启动：csvkit_mini 工具箱（压多文件架构）
+[2026-10-11 01:33:27] T4 结束 rc=0 测试:OK

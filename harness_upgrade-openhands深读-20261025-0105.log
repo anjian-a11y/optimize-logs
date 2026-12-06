@@ -1,0 +1,23 @@
+# OpenHands 仓深读 → 机制移植清单
+
+- 时间：2026-10-25 01:0x
+- 产物：~/lrn/out/harness_upgrade/digest_openhands.md（19437 字符，7 条机制，TOP3 收尾）
+- 源仓：~/bigdata2/code_src/OpenHands（@openhands/agent-canvas，React+TS 前端 + Electron 壳；agent-server python 核心不在本仓，本仓持有完整事件协议类型/委派执行器/condenser 配置面/websocket 分发实现）
+- 纪律：只读；中文；rg 定位；追加制落盘
+
+## 七条机制
+1. 事件流分类学（OpenHandsEvent union + Action/Observation 配对）— openhands-event.ts:25
+2. 会话帧协议（durable 先落盘再投递 + seq 回放 + delta 掩码流）— session-frames.ts:15
+3. Condenser 深挖节（llm_summarizing/no_op；max_tokens 触发；keep_first/minimum_progress/forgotten_event_ids 丢留；压缩效果 token 度量三态闭环）— condensation-event.ts:5 + use-await-context-compaction.ts
+4. Delegate 深挖节（异步子会话：幂等台账 claimToolCall / worktree 降级链 / 结果以 [child-conversation] 前缀消息注入父会话回流 / goal 循环保护）— child-conversation-launch.ts:531
+5. 分发循环与续传（after_seq 游标取代本地时钟；ID 去重事件存储；流槽只进 uiEvents 防吞设计）— websocket-context.tsx:143,1112
+6. 长任务状态机（ConversationStateUpdateEvent 键址部分更新；ExecutionStatus 七态含 stuck/waiting_for_confirmation；GoalStatus 审计循环 verdict{score,complete,missing}）— conversation-state-event.ts:99
+7. worktree 轻量沙箱（local 隔离档 worktree/shared，unborn HEAD 探测降级）— child-conversation-launch.ts:256
+
+## TOP3
+P1 事件日志地基（1+2+5 合体）→ P2 condenser 化压缩闸 → P3 异步委派通道（搭 GoalStatus）；状态机与 worktree 作搭车件。
+
+## 关键认知
+- OpenHands 压缩的本质：**被忘掉的只是给 LLM 的 View，事件本体留在持久流里按 ID 可回取**——存储/视图分离，正对 bonsai 机械截断毁存储之痛
+- 大小写两个 OpenHands 目录（OpenHands / openhands）内容相同，均为前端仓，无 python 核心
+- 后续如需 condenser python 实现细节（重要度策略等），需另拉 software-agent-sdk 仓

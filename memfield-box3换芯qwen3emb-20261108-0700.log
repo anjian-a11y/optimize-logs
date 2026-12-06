@@ -1,0 +1,52 @@
+# memfield box3 编码底座换芯战报（1108 02:59-07:00 夜班）
+
+用户令：夜班模式能加的直接加；做完接换芯；不理想提升几次后再换芯
+
+## 主战果
+
+**qwen3-emb-0.6B 换芯全线告捷：LME 500 题 ALL R@5 .984 / R@10 .992 / R@20 1.000**
+
+| 配置 | R@5 | R@10 | R@20 |
+|---|---|---|---|
+| bge rule 档（SEED_COS 0.70 + 平种子 0.8） | .528 | .626 | .700 |
+| v3 head 档（bge + out_head 全家桶，昨晚定案基准） | .962 | .974 | .990 |
+| **qwen rule 档（SEED_COS 0.30 + cos 种子）** | **.984** | **.992** | **1.000** |
+
+纯 rule 档（零 head）超 v3 head 档 +2.2 点、R@20 满分；六题型全 ≥.933（ssp .933/1.000/1.000、temporal .977/.985/1.000）。
+
+## 战役链
+
+1. **probe 定芯**（swap_probe 50 题对口径）：bge cos AUC .7042 vs qwen instruction 口径 **.8765（+17 点）**；裸口径 .8303，instruction 模板 +4.6 点 → 管线定 instruction 口径（query 侧前缀、doc 侧裸）
+2. **管线参数化**：SEED_COS / LME_EMB_MODEL / LME_MAXLEN / MEMFIELD_QINSTR 全环境变量化；QINSTR 只作用 query 向量（q_len/qtok 字面特征保持裸喂 out_head）
+3. **首轮翻车**：SEED_COS=0.20+平种子 0.8 在线 .156/.252/.416——被 bge rule 档腰斩。归因：撒种面过宽（qwen noise 75 分位 .318 > 0.20）+ 平种子档内排序退化双重打击
+4. **离线扫档翻盘**：rule 撒种分支补 dbg cos dump → replay_seed.py 离线扫 500 题×13 策略零成本——**cos 种子 + th=0.30 峰值 .954/.990/.998**，平种子 .742/.870/.950 被碾压（与 head 档 seed=p 同哲学：档内排序要兑现判别力）
+5. **在线终局**：th=0.30 + cos 种子落地 → .984/.992/1.000，spread 传导在线增益（离线还低估了 3 点）
+
+## 坑与修（首跑四连坑）
+
+- CachedEmbedder `__call__` 无 miss 回填：serf 概念词（'careful'）不在 prefetch 覆盖 → KeyError；bge 档靠历史 cache 命中掩盖，qwen 空 cache 首跑暴露 → 单条回填收口
+- qemb ctx 4096 < MAXLEN 6000：57 题处长文本 400 崩 → LME_MAXLEN=3800
+- timeout 7200 < 全量嵌入时长（24 万 doc GPU 84min + eval）→ 14400 + 断点续跑
+- /home 磁盘满（117G/124G）：收官 dump 6.3G tmp 炸 → 删可再生 bge cache 6.8G 腾位（重嵌 15-30min 可再生资产）
+
+## 定位翻新
+
+- qwen3-emb cos 判别力强到 **out_head 整条 head 线 unnecessary**——v3 核心资产（AUC .892 的 11 特征头）转为 bge 档遗产
+- qwen cos 尺度：gold [.15/.36/.58] noise [.02/.18/.32]，SEED_COS 带 0.70 → 0.30（离线峰值档）
+- LME 纯 put 场新基准 = .984/.992/1.000；后续 head/link 线全部以此为对照
+- qwen cache 6.3G（24 万 doc）独立档 embed_cache_lme_qwen.json；bge cache 已删（可再生）
+
+## commit 链
+
+- 2e93dfa 换芯线参数化 + swap_probe
+- 9deea06 QINSTR 接线 + miss 回填
+- fc079fb LME_MAXLEN 参数化
+- 3c6610f rule 档 dbg cos dump
+- 2b40157 种子值=cos 弃平 0.8 + replay_seed
+- （收官笔：spec + r3/r4 结果档）
+
+## 挂账
+
+- ~~r4（SEED_COS=0.35 离线 R@5 峰 .958）在线验证中~~ 已出：.974/.982/.984 全面回落（闸紧砍真 gold 撒种面，R@20 1.000→.984）——**0.30 定案**，定案档 results_lme_rule500_qwen030.jsonl 已入库（commit 9cd06a3）
+- ssp .933 剩 2 题：偏好陈述语义距离，候选=偏好特化特征
+- fieldd 服务侧换芯（qemb 常驻 + 服务 SEED_COS/QINSTR 配套）待白班

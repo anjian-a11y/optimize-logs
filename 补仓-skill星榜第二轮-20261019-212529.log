@@ -1,0 +1,45 @@
+补仓-skill星榜第二轮 20261019-212529 启动
+目标：7 仓克隆 + RAG 入库链（build-fts → build-emb2 → build-emb）+ 验证
+
+## 阶段0 前置检查
+- qemb 探活 http://127.0.0.1:18091/health → {"status":"ok"} 直接可用，无需拉起
+- 7 个目标目录全部已存在（上次运行遗留）：
+  - OthmanAdi_planning-with-files 59M git-ok dirty=0 → 复用
+  - titanwings_distilly 24M git-ok dirty=0 → 复用
+  - NevaMind-AI_memU 121M git-ok dirty=0 → 复用
+  - ayghri_i-have-adhd 1.8M git-ok dirty=0 → 复用
+  - eternityspring_shuohao-skills 22M git-ok dirty=0 → 复用
+  - genspark-ai_genoffice 150M git-ok dirty=0 → 复用
+  - bojieli_ai-agent-book 147M git-ok 但 worktree=0 文件、HEAD 树 11245 全 D → 不完整，删掉重拉
+- bojieli config 残留 token 已抹除（grep anjian-a11y 计数=0）
+
+## 阶段1 克隆结果
+- 6 仓复用上次克隆（dirty=0 完整）：planning-with-files 59M / distilly 24M / memU 121M / i-have-adhd 1.8M / shuohao-skills 22M / genoffice 150M
+- bojieli_ai-agent-book：删除不完整残留（worktree 0 文件）→ 重拉成功（--filter=blob:none --depth 1，token 通道+0dcloud，checkout 11245 文件 100%），token 已抹（grep=0），dirty=0，实际 1.5G（checkout 按需拉全 blobs，超预估 795MB）
+- 6 个复用仓 config 无 url 行（上次抹凭据时整行删除），不影响入库
+[5/5] titanwings_distilly: 171 chunks, 374 syms, 0.3MB | cum 12813 chunks 21MB 6s (3.6 MB/s)
+[emb2] heads +1677（446419→448096）
+[emb2] 向量文件扩容 3961108→3973921 行
+[emb2] total=448096 已完成=3961103
+  emb2 446675/448096 (20/s, ETA 1min)
+  emb2 446931/448096 (20/s, ETA 1min)
+  emb2 447187/448096 (20/s, ETA 1min)
+  emb2 447443/448096 (20/s, ETA 1min)
+  emb2 447699/448096 (20/s, ETA 0min)
+  emb2 447955/448096 (20/s, ETA 0min)
+  emb2 448096/448096 (20/s, ETA 0min)
+EMB2 build done: 448096 chunks -> ~/bigdata2/rag_code/emb2_vec.f16
+  emb 743 chunks (23.7/s)
+  emb 2763 chunks (19.4/s)
+  emb 2933 chunks (19.1/s)
+  emb 3103 chunks (19.3/s)
+  emb 3273 chunks (19.4/s)
+[5/5] repos | cum 3273 chunks (169s)
+EMB build done: 3273 chunks, vec (187592, 1024)
+
+== 总结（AI 手动接替子代理完成） ==
+- 7 仓 clone 前段子代理已完成（本轮发现直接复用，git 凭据已抹）
+- 入库链：build-fts 全绿（前段已完）→ build-emb2 补 1421 缺口（448096 全齐，GPU 20/s 约 1min）→ build-emb 增量 3273 chunks/5 仓（169s）
+- 验证：7 仓 done_fts=1 done_emb=1；检索冒烟 "agent planning 文件式任务规划" emb 路命中 OthmanAdi_planning-with-files
+- 收尾：llm start bonsai（18087 ok 7.2G），qemb 降 CPU，bge 18088 拉起
+- 顺带：bonsai_agent.py SYS 行 rag_code 触发条件扩到参考型任务（commit b502fe5）；防丢 commit 78f92d0（19 文件）

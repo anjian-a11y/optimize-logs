@@ -1,0 +1,76 @@
+# Terminal-Bench 2.1 接入 + 首跑夜班战报（2026-10-31 01:20 发车 / 02:10 交接版）
+
+## 目标
+anjiancode（bonsai_agent）接官方基准 Terminal-Bench 2.1，采 14 题出首份官方分。
+选型依据：TB 最对口 bonsai_agent 形态（TTY 工具循环 + 机械判分），前沿 agent 在 2.1 上 37%~79%。
+
+## 已落地（commit 445a80a）
+1. **Harbor venv**：~/lrn/tb_venv（harbor 0.25.x，pip 走 0dcloud 代理装成）
+2. **数据集**：~/lrn/tb21（git clone terminal-bench-2-1，89 任务）。
+   坑：`-d terminal-bench@2.1` 报 Dataset not found（Hub 在线注册制）；解法=`-p <任务目录>` 本地路径直跑
+3. **适配器** [tb_bonsai.py](file://~/lrn/ai/tb_bonsai.py)：BaseInstalledAgent 路线（vs External）
+   - 单文件 upload bonsai_agent.py 进容器，bash/<file> 直写全走容器内原生路径，零 patch
+   - 模型端点 AGT_BASE=http://192.168.x.x:18087（socat 桥，容器经 docker 网桥直达宿主 llama-server）
+   - `-a` goal 模式无人值守直跑终答；BONSAI_PREWARMED=1 隔离宿主记忆
+4. **冒烟实证**（chess-best-move，虽选题失误为视觉题）：链路全通——
+   install→容器起→agent 跑→think 烧干回灌纪律在容器内正常工作
+5. **修复 bonsai_agent KeyError 崩死**（TB 首跑最关键产出）：
+   `_ERR_CLASSES` 6 类 vs `_ERR_STRATEGY` 只注册 4 类——"命令未找到"无策略，
+   容器陌生环境必现 command not found → L3452 查表 KeyError → agent 崩 → NonZeroAgentExitCodeError。
+   宿主机从未爆过（环境熟），容器首跑即爆——新环境照妖镜。
+   修法：补 _heal_cmdnf 策略注册（command -v 核实→换等价路径，勿重试同命令）
+
+## 网络三坑（夜班排障消耗主因）
+1. docker daemon 无代理时 3 个 mirror 加速源全废（daocloud 403 / dockerproxy TLS 超时 / 1ms.run 挂起）→ pull 死循环零输出
+2. 解法：daemon.json 删 mirrors 保 0dcloud 代理直连（/etc/docker/daemon.json.bak.1031 有备份；
+   drop-in /etc/systemd/system/docker.service.d/proxy.conf）；restart docker 后 napcat（restart=always）秒回
+3. 直连验证：879MB chess 90s、1.14GB crack 150s 拉成
+
+## 夜班在跑（交接现场）
+- **主批** tb_night.sh（终端3→/tmp/tb_night.log）：14 题串行纯 CLI（已排 11 题多模态雷），
+  每题 agent 预算 900s×3、上限 90min，镜像 15 个已预拉
+- **补跑** tb_night2.sh（终端7→/tmp/tb_night2.log）：跟随主批后重跑修复前必崩 3 题
+  （crack-7z-hash/extract-elf/fix-git，install 早于 445a80a）
+- 结果目录：~/lrn/jobs/<时间戳>/<题名>/（result.json + trial.log + exception.txt + agent/）
+- 汇总口径：result.json → stats.evals.bonsai-agent__adhoc.metrics.mean 即该题分
+
+## 采样清单（14 题，覆盖破解/逆向/git/DB/构建/密码分析/编程）
+crack-7z-hash extract-elf fix-git git-leak-recovery sqlite-db-truncate regex-log
+polyglot-c-py build-pmars log-summary-date-ranges password-recovery
+feal-differential-cryptanalysis sanitize-git-repo multi-source-data-merger make-mips-interpreter
+
+## 次日待办
+1. 汇总 17 次 trial 出首份官方分（含补跑 3 题），对比前沿 37%~79% 档位
+2. 失败题逐题看 exception/agent log，分桶：能力不足 vs 适配噪声 vs 超时
+3. chess-best-move 类多模态题永久排除出采样池（纯文本模型硬拆像素=烧 token 无产出）
+4. 战报补完 + tb_bonsai.py 若有迭代再 commit
+5. 后置不催：LiveCodeBench（对口 bonsai_coder 随时可跑）、SWE-bench Pro（需先升仓库级 patch 能力）
+
+## 方法论沉淀
+- 新基准接入的正路：先 dry-run 解析数据集名（本地仓用 -p 路径绕过 Hub 注册制）→ 单题冒烟验全链 → 修适配层 bug → 再批跑
+- 容器 = agent 的照妖镜：宿主机跑不出的路径（错误分类表缺行）在陌生环境首跑即爆——基准测试的价值不止打分，还免费做模糊测试
+- docker mirror 与 daemon 代理互斥实证：配了代理就删 mirror，pull 死循环无输出时先查 journalctl -u docker
+
+========================================================================
+## 终局战报（10-31 06:58 NIGHT2_DONE，夜班全收工）
+
+### 首份官方分：5/14 = 36%（前沿档 37%~79% 下沿，本地 27B PTQ1_0 无投机首跑）
+- PASS 5：regex-log(29m) log-summary-date-ranges(4m) sanitize-git-repo(10m) multi-source-data-merger(7m) fix-git(补跑 3m 翻盘)
+- FAIL 7：crack-7z-hash(补4m) extract-elf(补35m) git-leak-recovery(6m) polyglot-c-py(46m) build-pmars(12m) feal-differential-cryptanalysis(56m) make-mips-interpreter(2m 快败)
+- ERR 2（均为 AgentTimeoutError 撞 2700s 预算墙，非崩溃）：sqlite-db-truncate(45m) password-recovery(47m)
+
+### 修复实证（445a80a KeyError 根修验证）
+- crack-7z-hash：崩(2m)→补跑正常 FAIL(4m)；extract-elf：崩(3m)→补跑正常 FAIL(35m)——容器内 command-not-found 走 _heal_cmdnf 自愈，agent 真正开工
+- fix-git 第一次 FAIL 11m、补跑 3m PASS——同题非确定性翻盘，27B 采样波动真实存在
+
+### 汇总口径修正
+- 判分读内层 trial result.json 的 verifier_result.rewards.reward（1.0/0.0）；顶层 stats.evals.metrics.mean 会被误读（build-pmars 实为 FAIL 曾误报 PASS）
+- 每题最终成绩取该题最后一次 trial（补跑覆盖旧崩）
+
+### 分桶结论
+- 能力不足 7（FAIL 主桶：git 三兄弟/密码分析/解释器构建/源码构建）
+- 超时 2（agent 卡长循环没交卷，值得抽 agent log 看是死循环还是题真难）
+- 适配噪声 0（修复后归零——首晚从 3 崩归 0，bonsai_agent 容器鲁棒性达标）
+
+### commit
+- 3953507 tb_night2.sh（补跑车）；445a80a KeyError 修复+适配器+主批脚本

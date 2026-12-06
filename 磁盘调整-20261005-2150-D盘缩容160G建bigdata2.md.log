@@ -1,0 +1,26 @@
+# 2026-10-05 21:50 磁盘调整：D 盘缩容 160G → 新建 bigdata2（p9）
+
+## 终态
+| 分区 | 挂载点 | 大小 | 可用 | 变化 |
+|---|---|---|---|---|
+| p5 | /run/media/anjian/软件 | 129G | 18G | 298G→129G（NTFS 138GiB 卷） |
+| p9 | ~/bigdata2 | 157G | 155G | **新建** ext4，fstab UUID 持久化 |
+| p6/p7/p8 | / /home bigdata | 未变 | | |
+
+## 操作序列（全程在线，无重启）
+1. 备份分区表 /tmp/nvme0n1.part.bak
+2. umount D 盘 → ntfsresize 试运行（-n）确认可缩 → 实缩 -s 138G（重定位 51.8G，约 3 分钟）
+3. sfdisk -N 5 缩分区至 289455680 扇区 + partx -u 生效
+4. sfdisk -N 8 尝试扩 p8 → **内核 EINVAL**：物理序 p5→p8→p7→p6，空隙在 p8 头部，分区只能向尾扩，p8 尾部贴 p7 无空间（分区号≠物理序的教训）
+5. 用户改拍板：空隙建 p9 当 bigdata2
+6. sfdisk --append 建 p9（335544768 扇区=160GiB 整）→ partx -a → mkfs.ext4 -L bigdata2 -m 1 → 挂载 → fstab → daemon-reload
+
+## 坑与解
+- ntfsresize 置 dirty bit → 挂载报"volume is dirty" → `ntfsfix -d` 清除后正常（数据完好：星际2 等 49 顶级条目全在）
+- umount 后 udisks 删了挂载点目录 → mkdir 重建再挂
+- partx -u 对 busy 分区静默不生效（partprobe 同）→ 手打 BLKPG_RESIZE ioctl 得 EINVAL 才发现方向错误
+- Windows 侧：ntfsresize 曾 schedule chkdsk，ntfsfix 已处理；160G 空隙已分给 p9，Windows 磁盘管理只会看到 p9 为未知分区，不会误用
+
+## 遗留
+- bigdata（p8）本身仍 32G 可用，如需继续扩：code_src 51G 静态语料可迁 bigdata2（mv 跨分区后 rag_code.py 的 ROOT 常量同步改）
+- L1 嵌入进行中（21:47 时 40464 片/400 仓，剩 ~15k 片 @26/s）

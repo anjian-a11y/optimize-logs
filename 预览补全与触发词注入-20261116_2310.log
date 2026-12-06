@@ -1,0 +1,38 @@
+# 预览库补全形态 + GUI 勾 LoRA 自动注入触发词（2026-11-16 22:55~23:10）
+
+## 一、预览形态补全（15 张全）
+
+每 LoRA 的提示词分支全跑一遍入库（无分支的保持默认图）：
+
+| LoRA | 分支提示词来源 | 入库形态 |
+|---|---|---|
+| teliboka-noob-e05 (maikazi) | 官方 2 分支 | 常服 / 泳装（已齐，无新增） |
+| teliboka-il (IL) | 无触发词无分支 | 常服 / 泳装（通用引导默认图，已齐） |
+| yog-noobai-4in1 (4in1) | 官方仅 Gothic 一分支 | 常服 / 常服-vpred底模 / 泳装（已齐） |
+| tlipokaV5-step1500 (V5) | 官方 v2.0 全分支 | 常服 / 泳装 + **死神眼 / 斗篷（本轮新跑）** |
+| tpolikaV2anima (V2anima) | 同 v2.0 血统 | 常服 / 泳装 + **死神眼 / 斗篷（本轮新跑）** |
+
+新跑 4 张：gen() 直调 anima 线 seed42 w0.8，提示词 = CORE(tpolika+发饰+面部记号) + 分支词：
+- 死神眼：extra eye, the right eye is ringed eyes with one on the upper face and one on the lower face + gothic dress
+- 斗篷：hood up, black hooded cloak, red ribbon + gothic dress
+
+## 二、GUI 勾选注入触发词
+
+发现 1028 已有现成机制：on_lora_toggle + LORA_TRIGGER 表（勾选插词/取消删词），只需补数据。
+
+- comfy_gen.py LORA_ALIAS 加 4 别名：tpolika2(tpolikaV2anima) / maikazi(teliboka-noob-e05) / tlipokaIL(teliboka-il) / yog4in1(yog-noobai-4in1)——五家全进 GUI 勾选栏
+- pxv_gui.py LORA_TRIGGER 补：
+  - tpolika/tpolika2 → "tpolika"
+  - maikazi → "teliboka, red eyes, twin drills, mole under eye"
+  - yog4in1 → "Tebolika, Tebolika-Gothic"
+  - tlipokaIL 无触发词不进表（勾了不注入，靠手写特征 tag）
+
+## 验证
+
+- 4 张新图全落地（/tmp/fill_prev.log ALL_DONE，预览库 11→15 张）
+- 两文件 py_compile 过
+
+## 用法注意
+
+- 勾 maikazi/yog4in1/tlipokaIL 出特莉波卡时线要选对：eps 家（前三个别名）配 noob-eps 底模——但 GUI 线下拉只有 anime/anima，eps 家要用 anime 线 + --ckpt 换底模？GUI 无 ckpt 切换，eps 家 LoRA 在 anime 线（boleromix_WAI 底模）出图血统仍偏——挂了能出但还原度以 anima 线为参照
+- ComfyUI 已停

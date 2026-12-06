@@ -1,0 +1,42 @@
+# APK 首版落地 + agent 六败档案（2026-10-06 16:05）
+
+## 一、agent 六连败全集（同一任务：写 bonsai 遥控 APK）
+
+| # | 模式 | 铁证 | 修复 |
+|---|------|------|------|
+| 1 | kill 误杀 | 无 | 生态启动姿势 |
+| 2-3 | SSE KeyError / 撞 ctx 顶截断 | n_tokens=45055 truncated=1 | j.get 收口 / trunc 续写+就地compact（2674d69）|
+| 4 | think 烧干零正文 | 13.7K 全 think 自然 stop，final="" | 空回复回灌"直接给命令"（fd659ab）|
+| 5 | think 严格复读 | "ScrollerableView? No." 循环刷 30K，tg_3s 130 | think 入保险丝共现窗（35b9a4c）|
+| 6 | think 变体推演循环 | recall→doubt→recall 措辞微变 21K+，tg_3s 33 | 句级去重率保险丝 v3（893acc0）|
+
+### 保险丝 v3 标定（离线实证，ngram 全废）
+- 6gram：英循环 0.71 / 正常 1.00 —— 分不开
+- 12gram：英循环 0.83，中循环 1.00 —— 更废
+- **句级**：英循环 0.44 / 中循环 0.67 / 正常（中英）1.00 —— 唯一分水岭
+- 落地：<0.70 且 ≥12 句、窗 800 字、think 专属（content 不测防代码 heredoc 误掐）；误掐=换温重试可承受
+
+### 结论（PTQ 本体行为学）
+从零写大型空白工程（12 文件新项目）触发 think 失控概率 6/6；正常轮 think 3-8K。两类失控都发生在 think 层
+（自由烧纪律下无预算约束），保险丝是唯一低成本防线。此类任务后续直接人写或拆碎派活。
+
+## 二、APK 首版（我直写，两轮构建出包）
+
+- 源码：~/lrn/apk/bonsai-remote（12 文件：gradle×4 + manifest + Kotlin×3 + res×4）
+- 技术栈：AGP 8.7.3 / Kotlin 2.0.21 / compose-bom 2024.10.01 / okhttp 4.12.0 / minSdk 26 / target 35
+- 架构：MainActivity（Compose：URL/token 配置+授权+服务开关）；OverlayService（前台服务 specialUse FGS +
+  TYPE_APPLICATION_OVERLAY 可拖圆钮→展开面板：任务输入+发送+3s 轮询+终答显示，传统 View——Service 无 Compose 根）；
+  GatewayApi（X-Token 认证，POST /sessions + GET result）
+- 构建坑：首次 Float/Int 赋值错（OverlayService.kt:98 rawX 是 Float），改 0f 后 14s 出包
+- 产物：app-debug.apk 9.3MB；副本 ~/inbox/bonsai-remote.apk（8888 服务实测 200 全量 9274647B）
+- 手机下载：http://100.x.x.x:8888/bonsai-remote.apk
+
+## 三、链路现状
+- bonsai 引擎 18087 ✓（llm start bonsai，含 bge 联动）
+- 网关 18092 ✓（PID 2197802，engine:true，5 会话恢复，保险丝 v3 已载）
+- 手机侧：装 APK → 开 Tailscale → 授悬浮窗权限 → 开服务 → 派任务
+
+## 四、遗留
+- 保险丝 v3 未实战（句级阈值 0.70 的真实误掐率待观察）
+- agent 会话 6e1ca2d671632c09 留档 interrupted（14 条 hist，六败现场）
+- watchdog 还盯旧日志 gw_build.log，网关非 systemd（重启不自愈）

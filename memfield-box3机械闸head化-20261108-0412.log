@@ -1,0 +1,51 @@
+# memfield box3 机械闸 head 化夜班战报（1108 夜班）
+
+用户令：夜班模式，有什么能加的直接加，做完接换芯，成绩不理想提升几次后再换芯。
+
+## 施工四役（承接 1108 白班：mkpairs 向量化出对 + link/merge 双头训练 + bind_links 接线）
+
+### 1. h-5 全开 eval 500（v3 基线 + link/merge 双头全开）
+- ALL：R@5 .960 / R@10 .978 / R@20 .986
+- 对照 v3 基线 .962/.974/.990（th0.10 服务档）——持平微降（±2 题噪声区）
+- 分题型：multi-session .992/1.000/1.000 持平、knowledge-update 1.000 持平
+  temporal .925→.932（+1~2 题）、ssp .833→.767（-2 题）
+
+### 2. 消融 A 轮（merge_head 单开，link npz 挪走 → bind_links no-op）
+- ALL：.960/.974/.988；ssp 恢复 .833、temporal .917
+- 定位结论：
+  - bind_links 害 ssp -2 题（跨 session 偏好陈述语义近 → 被打成同 episode → 干扰项挤位）
+  - bind_links 帮 temporal +2 题（跨 session 语义边拉回时空关联，episode binding 机制自洽）
+  - merge_head 单开 vs v3 基线：持平微负（判别头没赢 MERGE_COS 0.80 硬门）
+
+### 3. th 扫档 B/C 轮（证伪）
+- B（th 0.298→0.45）：逐题型与 h-5 完全相同
+- 离线 p 分布：连续分布、0.45 处 keep 5335→3506，边集确实变了——但结果零变化
+- 归因：cap=400 判别力降序截断 + 有效边（伤害+收益）全在 p>0.85，中带边全部无效
+- C（th=0.85，全库 pos_recall .167/precision .923）：仍逐题型全同
+- **th 路死**：病灶是高分错边，link_head 9 列无 query 侧语境特征，砍不动
+
+### 4. 定案
+- link_head → hold 档（bind_links no-op，ssp 保 .833，temporal 回 .917≈v3 .925 噪声区）
+- merge_head 留档（MERGE_COS 0.80 退役，head 化基建可迭代）
+- heads.py sigmoid clip（eval log overflow RuntimeWarning 根除，-W error 验证过）
+- 基线勘误：h-5 对照基准应为 .962/.974/.990（v3 11 列 th0.10 排序增强版），非 .934/.970/.982（v1）
+
+## 净判定
+机械闸 head 化=基建落地（出对/训练/接线全链向量化，题级秒级），端到端分数持平：
+bind_links 的 temporal 收益被 ssp 污染对冲，th 无解，需特征增强（query 语境列）或
+spread 按边型调制传导（probed 打折）——均非夜班随手项，记挂账。
+
+## 过程工程账
+- eval 断点档 rule/head 两档分档：消融轮必须先挪断点档防串（首轮踩坑：命中 h-5 断点直接跳过）
+- mv npz 文件级开关=最廉价消融手段（load None 回落），零代码改动
+- bind_links 建边成本：+1.6s/题（2.4s vs no-op 0.8s），hold 后 eval 回 0.8s/题
+- 发车终端禁地遵守：eval 发车 terminal 6/4，轮询独立终端
+
+## 挂账
+1. link 特征加 query 语境列 / spread 按边型调制传导系数（probed 打折）——二选一实验，box3 episode binding 复活线
+2. th/T 口径错位（train th 选在 p_raw、服务 score 用 sigmoid(z/T)；根修=train_head 改 p_cal 选 th）
+3. fieldd 万级 WAL 升级（26ms@557 atoms 现状够用）
+4. test_embed_seed_threshold_and_context_pull 存量账（head 模式敏感）
+
+## 接下来
+按用户令接换芯线（1B 底座换芯评估）。

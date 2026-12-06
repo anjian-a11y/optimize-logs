@@ -1,0 +1,23 @@
+# 夜班扫榜补仓战报（1017 01:35-08:55）
+
+## 总账
+- code.db：815 → **860 仓**（+45），chunks 2,129,200，chunk-emb 412,068，doc-emb 129,843，**fts/emb 双 860/860 满编**
+- 三波拉取：PULLS4（12 仓）→ PULLS5（21 仓）→ PULLS6（12 仓），全部 token 通道 + 0dcloud，零失败
+
+## 三波精选清单
+**PULLS5 逆向工具生态**（22 选 21）：morluto/rea 287K（agent 逆向引擎，两主线合体）、DIE 11.7K、de4dot 7.4K、BlackDex 6.5K、Steamless 5.1K、hooker 5.3K、ScyllaHide 4.3K、al-khaser 7.2K、Process-Dump 1.9K、FridaContainer 1.5K、frida_hook_libart 1.7K、IDAGolangHelper 1.1K、Ghidrathon 790、ghidra_scripts 1.2K、VMProtect-devirtualization 1.5K
+**PULLS5 agent harness**：deer-flow 84K、learn-claude-code 78.7K、ruflo 75.5K、CowAgent 47.4K、open-code-review 47.5K、get-shit-done 64.3K、Context-Engineering-Skills 18.2K
+**PULLS6 第三波**：magpie 14.2K（agent 模型路由）、reef 7.6K（自进化 agent 基建）、unlazy 3.9K（Depth Tree）、tigerless-labs/agent-memory 3.4K（纯 md 记忆运行时）、answer-me-with-html 3.5K、Fuxi 3.3K、awesome-reverse-engineering 10.6K、awesome-malware-development 1.8K、Hello-CTF 4.3K（中文）、HTB-writeups 2K
+
+## 夜班另两项产出
+1. **unipacker 脱壳链路验证**（ACE-DRV64 样本 /tmp 被清转通用化）：pip --break-system-packages 走 0dcloud 装好；lib API（Sample/UnpackerEngine/SimpleClient）冒烟 date.exe→unpacked.exe 200KB 成功；shell 入口坑（新版 cmd2 color kwarg 崩，走 lib）。SOP 已落 agent_skills/261017-PE加壳样本Linux脱壳.md
+2. **bonsai_agent 记忆改造草案**（供晨审）：~/Desktop/logs/bonsai记忆改造草案-1017.md.log——两真差距（会话尾 harvest 钩子/工具输出分诊 32KB 落盘指针化）+ 明确否决项（confidence 机制/Hub/嵌入式记忆库），分层对照表证明 L0/L3/lesson 已在
+
+## 事故与处置
+- emb2 掉 CPU 档（1/s ETA139min）：根因上轮 llm start bonsai 抢回 GPU → pkill CPU emb2 + llm stop bonsai + GPU 重发，24/s 收
+- 凌晨 06:00 用户 pkill 全部 llama-server（省早间占用）：无损失，链已于 01:50 收官
+- 08:30 用户放行 GPU：qemb GPU + bge CPU 拉起，PULLS6 链 08:55 满编收官
+
+## 挂账
+- ACE-DRV64 样本已丢（/tmp 清理），SOP 就位待新样本
+- bonsai 记忆改造两差距待用户审定后实施（patch 纪律）

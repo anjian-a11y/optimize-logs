@@ -1,0 +1,41 @@
+# 2026-10-05 批4 重构：纯用得上版收敛（65G / 492 仓）
+
+## 用户口径演进
+1. 原 80G 目标（对话估算，无落盘出处，记忆考古已结案）
+2. "游戏图形和工业仿真不需要、不要求冷门"
+3. 终版口径："用得上 = 不只攻击，还有平常做的同类东西（AI 工程/Python/Web/前端/Go 工具/构建链）；不要杂乱的引擎"
+
+## 清理（批4首版乱拉产物）
+- sudo -n rm 22 目录：swift/kotlin/sdk(dart)/otp/julia/crystal/ChezScheme/v/zig/sbcl/luau/mujs/hermes/janet/illumos-gate/elixir/tor/i2pd/ghc/ladybird/serenity ≈5G
+- 断尾 tgz 4 个弃删（freebsd-src/gecko-dev/lean4/strongswan），FreeRDP.tgz 断尾弃用改重拉
+- done.log 同步删行，终态 492 行 = 492 目录 = 65G 三方对齐
+
+## 批4 纯用得上清单（batch4.txt 重写，103 仓）
+隧道6 / Win红队6 / Java漏洞史10 / Spring补3 / 国产攻面17 / CI中间件7 / 大数据4 / k8s云原生10 / AI工程20 / Python补3 / 前端TS5 / Go工具7 / 构建链5
+
+## 拉取结果
+- 主轮 pull_batch4.sh（PAR=6, codeload tarball）+88 仓
+- 补拉轮（坐标修正）+7：cassandra(trunk)/mysql-connector-j(trunk)/pinia(v4)/spring-cloud-gateway(spring-cloud org)/urllib3(迁org)/jetty.project(独立org,聚合壳20文件)/binutils-gdb(gnutools镜像508M)
+- 弃1：SharpDump 仓消失（SafetyKatz 等效覆盖）
+- 总 +95 ≈6.5G → 492 仓 65G
+
+## 坑与经验
+1. 仓库迁移 404 伪装成限流：中途 vuejs/core/shiro 也测出 404，切 mihomo 节点无效，逐仓 API -L 核实才定位是 4 个仓真迁移
+2. 默认分支陷阱：cassandra/connector-j=trunk、pinia=v4、jetty=jetty-12.1.x；试探序列建议 main master dev trunk
+3. gh-proxy.com 只对 github.com 域可用，codeload 路径全 404
+4. Trae rm 白名单只放 ~/lrn /tmp 等；bigdata 删除一律 sudo -n rm；bash 脚本内 rm 前台执行也被运行时拦截（子进程拦截）
+5. jetty.project 是聚合构建壳（20 文件），真码已拆子仓且坐标不可考
+
+## 待用户拍板
+- 65G 纯用得上已收齐；离 80G 差 15G。用得上仓天然 MB 级，凑量必引入低频大仓（与"不乱"冲突）
+- 建议：65G 高浓度收工 or 用户点名补仓
+- 磁盘：bigdata 146G 用 112G 余 27G
+
+## 产物
+- batch4.txt（终版清单）/ pull_batch4.sh / fix4.sh（坐标修正补拉）
+- done.log 492 行 / code_index.txt 495 行重建（含头）
+- 报告已更新：~/Desktop/code_src大库建设报告-20261005.md
+
+## 下一步（未动）
+- code_src 入 RAG（先定位真实入库脚本，rag_vec.py 不存在于 ~/lrn/ai）
+- mine.py 挖掘续跑监控

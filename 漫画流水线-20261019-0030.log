@@ -1,0 +1,37 @@
+# 漫画流水线 comic.py（2026-10-19 00:30）
+
+## 背景
+用户要"有剧情和对话"的连续生图（漫画级）。方案四层：剧本层(agent)→画面层(ComfyUI)→对话层(PIL叠字)→拼版层(PIL)。
+汉字台词必须 PIL 后期渲染（模型生汉字必乱），与漫画产业流程同构。
+
+## 产出
+- ai/comic.py（177行）：剧本 jsonl → 分镜出图 → 气泡台词 → 拼版成页
+- out/comic_sample.jsonl：示例剧本（robin×feixiao 4格）
+- 用法：
+  comic.py 剧本.jsonl           全链（panels/ 已有图自动跳过=断点续跑）
+  comic.py 剧本.jsonl --render   只叠字+拼版（复用最新 comic-* 目录，改台词重渲不重出图）
+  comic.py 剧本.jsonl --regen 2  强制重出第2格
+
+## 关键设计
+- 剧本格式：meta 行（base tag/chars 字典/seed/per_page）+ 每格一行（tags/chars/lines[{who,text,pos}]/caption）
+- pos 六档 tl/tr/bl/br/t/b；who=narr → 直角灰旁白框，否则圆角白泡+尾巴指向画面中心（向量几何）
+- 一致性 v1 = meta.seed+格号 递增保风格 + 角色 danbooru tag 锚点（IPAdapter 等 ComfyUI 装节点后再上）
+- 干净图 panels/ 与成品图 bubbles/ 分离 —— --render 重跑不叠厚（首版原地叠字的坑，已修）
+- 气泡：CJK 逐字换行，字号自适应 30→24 收缩，同侧多气泡垂直堆叠
+- 拼版：per_page 网格（默认4=2x2），黑框白缝，输出 page_N.png
+
+## 单测（占位图，不占GPU）
+- py_compile 过；4格叠字+1页拼版全过
+- 像素校验：01 narr(t) 203 / robin(bl) 206 / 04 双底气泡 br 204 + bl 218 均画到位
+- 页尺寸 1102x1614 符合 512x768 格 + gutter22 + margin28 计算
+
+## 待办
+- 出图链路验证（等用户生图空闲；ComfyUI 在 8188 服务中）
+- agent 剧本层：bonsai_agent 生成剧本 jsonl（正好接 agent 能力线实战）
+- IPAdapter 角色一致性升级（需装 ComfyUI 节点，等窗口）
+
+## 顺带：agent 测试暂停前实证（今日早些时候）
+- T1 死因：llama-server -np 4 slots（每slot ~11.2k ctx）＜ agent 压缩线 37k，上下文过线即 HTTP 500；
+  零正文轮 10 连环是贴顶前兆。修法候选：起单 slot / 压缩线降到 ~10k / 500 时自动压缩重试
+- T4 file 直写长内容连续截断：append 机械闸候补 #1
+- T3 过验收（t3_gh.json）；T2 bash 块连环截断（rg 长命令引号处断）

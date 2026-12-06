@@ -1,0 +1,38 @@
+# GUI 加 LoRA 形态预览窗（2026-11-16 22:40~22:50）
+
+## 需求
+
+GUI 内一个按钮展示每个 LoRA 的不同形态预览（如 V5{泳装 常服} / V2anima{...}）。
+
+## 设计：数据驱动零配置
+
+- 预览库目录：`~/lrn/ai/lora_previews/<LoRA文件名去后缀>/<形态名>.png`
+- GUI 只扫目录有什么展示什么——以后加新 LoRA / 新形态（死神眼/斗篷/婚纱…）= 生成后丢图进目录，零代码自动出现
+- 形态名 = 文件名（中文随便起：常服.png / 泳装.png / 死神眼.png）
+
+## 首批入库 11 张（全部来自本日实跑）
+
+| LoRA 目录 | 形态 | 来源 |
+|---|---|---|
+| teliboka-noob-e05 (maikazi) | 常服 / 泳装 | v3 矩阵 / 五家横评 |
+| teliboka-il (IL) | 常服 / 泳装 | 同上 |
+| yog-noobai-4in1 (4in1) | 常服 / 常服-vpred底模 / 泳装 | v3 两线 / 横评 |
+| tlipokaV5-step1500 (V5) | 常服 / 泳装 | v3 / 泳装批 s42 |
+| tpolikaV2anima (V2anima) | 常服 / 泳装 | v3 / 泳装批 s42 |
+
+## pxv_gui.py 改动（3 笔）
+
+- imports 加 `from PIL import Image, ImageTk`
+- `show_previews()`：Toplevel + Canvas 垂直滚动，每 LoRA 一个 LabelFrame，形态缩略图（TH300）横排 + 形态名标签；linux 滚轮 Button-4/5 绑定，关窗解绑
+- 生成区 g1 行右侧加"LoRA预览"按钮（lambda 延迟解析——按钮创建在函数定义之前，直接引用会 NameError，改后点击时才取名字）
+
+## 验证
+
+- py_compile 过
+- timeout 5 起 GUI 进程：无 traceback 干净存活到 timeout（窗口正常拉起，143=SIGTERM 正常杀）
+- 功能路径：lora_previews glob → 11 张全扫到（find 验证过）
+
+## 用法
+
+`llm gui start -comfy` → 生成区右上"LoRA预览"按钮 → 弹窗滚动看全部 LoRA 形态。
+扩库：`cp 新图 ~/lrn/ai/lora_previews/<lora>/<形态>.png`

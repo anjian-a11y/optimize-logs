@@ -1,0 +1,18 @@
+# WorkBuddy 打不开排查 → 装成（2026-10-28）
+
+## 最终结论：已装好 5.6.2 并成功启动
+- **打不开根因：用户最初下的是 Windows 版 exe（473MB×2），Ubuntu 无法执行**
+- Linux 版正解：Electron 更新接口 `https://copilot.tencent.com/v2/update?platform=workbuddy-linux-x64-deb`（另一个 AI 提供的路径，其指令 URL 外多套反引号是 bug，去掉即有效）
+- 安装链：接口返回 5.6.2 直链（download.codebuddy.cn，比 UOS 商店 5.4.5 新）→ aria2c -x16 全速 409MB（68MiB/s）→ sha256 校验 OK → dpkg -i 一次过（依赖全是 Ubuntu 标准库）→ `/opt/WorkBuddy/workbuddy` 启动成功（进程活，AppServerConnection 正常初始化）
+- 踩点：包不做 PATH 链接，裸 `workbuddy` 命令 127，要么绝对路径要么走桌面图标（Name=WorkBuddy）
+
+## 排查链路（前段弯路）
+1. file 确认 exe 为 win32 PE
+2. WebSearch：WorkBuddy = 腾讯云 CodeBuddy 团队 AI Agent 桌面工作台"小龙虾"
+3. 官网 COS CDN 探测（acc-1258344699.cos.ap-guangzhou.myqcloud.com/workbuddy/saas/linux-*）全 404，仅 darwin/win32 目录——**弯路根因：下载走 download.codebuddy.cn 独立域+更新接口下发，CDN 目录猜路径猜不中**
+4. UOS 商店 API 直连全空（JS 渲染站）、浏览器导航失败，用户叫停
+5. 转机：用户提供 copilot.tencent.com 更新接口路径，直连即通
+
+## 遗留
+- Downloads 里 473MB×2 的 Windows exe 可删（用户自行决定）
+- /tmp/workbuddy-latest.deb 409MB（tmp 重启自清，无需处理）

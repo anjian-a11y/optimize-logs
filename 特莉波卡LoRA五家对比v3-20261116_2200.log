@@ -1,0 +1,61 @@
+# 特莉波卡 LoRA 五家对比 v3 战报（2026-11-16 21:00~22:00）
+
+## 背景
+
+v2 十变体矩阵（animagine 单底模）用户评价"感觉全都不像阿"→ 归因底模血统不匹配。
+civitai 元数据实证：3194197=Anima、1503420=Illustrious、2411305=NoobAI、Maikazi(by-hash)=Illustrious 系 EPS。
+正解：各家 LoRA 配各自原生底模重跑。
+
+## 资产落地（全 sha256 对 civitai 官方验过）
+
+| 件 | 位置 | 大小 | SHA256 前16 |
+|---|---|---|---|
+| NoobAI-XL-v1.1.safetensors | bigdata/comfyui_models/checkpoints/ | 6.7G | 6681e8e4… ✓ |
+| noobai-xl-vpred-v1.0.safetensors | 同上 | 6.6G | ea349eea… ✓ |
+| anima-aesthetic-v1.1.safetensors | 同上 | 3.9G | 3c186838… ✓ |
+| qwen_3_06b_base.safetensors (TE) | bigdata/comfyui_models/text_encoders/ | 1.1G | cd2a5120… ✓ |
+| qwen_image_vae_pruned_fp8.safetensors | bigdata/comfyui_models/vae/ | 0.24G | a70580f0… ✓ |
+
+模型目录软链（comfyui/models/ → bigdata/comfyui_models/）：checkpoints/text_encoders/vae/diffusion_models。
+diffusion_models 内放 anima 主件软链（UNETLoader 只扫此目录，checkpoint 同文件双挂不复制）。
+
+## anima 新架构装载链（本次踩坑主线）
+
+- anima 主件 = DiT（cosmos_predict2 血统，检测键 llm_adapter.blocks.0.cross_attn），不含 TE/VAE
+- CheckpointLoaderSimple 必崩 `clip input is invalid: None` → 换三节点：UNETLoader + CLIPLoader + VAELoader
+- CLIPLoader type 列表无 "anima"，但 te_model 键自动检测（sd.py TEModel.QWEN3_06B 分支）优先，type 填 stable_diffusion 即可
+- 采样：anima 走 euler/simple/cfg4.0（流线），noob 线保持 dpmpp_2m/karras（eps cfg6.0 / vpred cfg4.5+v_prediction+zsnr+RescaleCFG 0.7）
+
+## v3 矩阵（seed 42，832x1216，25步，LoRA 权重 0.8）
+
+| 变体 | 底模 | LoRA | 触发词/特征 |
+|---|---|---|---|
+| maikazi-eps0.8 | NoobAI-XL-v1.1 | teliboka-noob-e05 | teliboka + 白泳装系 |
+| IL-eps0.8 | 同上 | teliboka-il | 角色特征 tag（无触发词） |
+| 4in1-eps0.8 | 同上 | yog-noobai-4in1 | Tebolika, Tebolika-Gothic |
+| 4in1-vpred0.8 | noobai-xl-vpred-v1.0 | 同上 | 同上 |
+| V5-anima0.8 | anima-aesthetic-v1.1 | tlipokaV5-step1500 | tpolika + 记号/发箍/红花发饰 |
+| V2anima-anima0.8 | 同上 | tpolikaV2anima | 同上 |
+
+六图全出 + 网格：~/lrn/cursor_work/lora_compare/1116_2153/compare_grid.png
+桌面交付：~/Desktop/特莉波卡LoRA五家对比网格v3.png
+
+## 坑与修
+
+1. **civitai version 级 URL 下错文件**：/api/download/models/2945208 不带参数下的是 primary=anima-base-v1.0（4.18G），aria2 预分配假象像下载中。正解：查 version files 元数据拿分文件 downloadUrl（fileId=2824387 / type=VAE&format=…）
+2. **R2 直连/代理 TLS 偶发握手失败**：errorCode=1/2，重试+--max-tries=8 --retry-wait=15 过
+3. **text_encoders 软链进错位置**：comfy 自带目录有 put_text_encoder_files_here 占位文件挡 rmdir，删占位→rmdir→ln -sfn
+4. **UNETLoader 枚举空**：anima 主件在 checkpoints/ 但 UNETLoader 只扫 diffusion_models/，建 bigdata/diffusion_models + 内部软链 + comfy 侧目录软链，重启服务后枚举认到
+5. 同文件多笔编辑必须串行+逐笔 grep（本会话两次实证并行覆盖）
+6. StopCommand 杀 runner 会连带杀 ComfyUI 服务器（进程组），复跑前先查服务状态
+
+## 收尾
+
+- ComfyUI 已停（llm comfy stop，显存空闲，llm start bonsai 可回）
+- comfy_compare.py v3 最终态：build_wf(mode) 三分支装载 + mode 分采样参数，py_compile 过
+
+## 挂账
+
+- 同人图归档：等用户从 art_sheet.png 挑编号 → 05_社区同人/ + 同步 D 盘
+- JWT 过期（北京 11-17 ~07:09）后重取：浏览器 F12 → Cookies → __Secure-civ-token
+- anima 线死神眼线（scythe/reaper）题材未试，留给下一轮

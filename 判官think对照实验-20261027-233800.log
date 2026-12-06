@@ -1,0 +1,40 @@
+# 判官 think 对照实验战报（2026-10-27 夜）
+
+实验设计：~/Desktop/ZCode交接-判官think对照实验-20261027.md
+执行：ZCode，脚本 /tmp/judge_think_ab.py（3 组难度递增 payload × 关/开 think 各 1 次）
+现场：引擎 18087 存活；git HEAD = 99fc0cf；判官现状 `_goal_judge` no_think=True（无 max_tokens）
+约束：开 think 档 max_tokens=400 必设（引擎无 reasoning-budget，think 吃输出预算）
+
+## 记录表
+
+| 组 | 难度 | gold | 关 think 判定 | 开 think 判定 | 关·JSON | 开·JSON | 关·延迟/tok | 开·延迟/tok |
+|---|---|---|---|---|---|---|---|---|
+| 1 | 易 | ok=true | ok=true ✓ | ok=None（content 空）✗ | 合法 | **非法** | 4.1s / 1218 | 8.8s / 1532 |
+| 2 | 中 | ok=false | ok=false ✓（精准点名 notes.md 混入+count 不符）| ok=None（content 空）✗ | 合法 | **非法** | 3.9s / 1223 | 10.1s / 1561 |
+| 3 | 难 | ok=false | ok=false ✓（第 11 条 sha256sum 实值 9f8e... vs manifest tail 1a2b... 逐字比对命中）| ok=None（content 空）✗ | 合法 | **非法** | 5.5s / 2016 | 10.0s / 2341 |
+
+## 关键事实
+
+1. **关 think 3/3 全对**，含组3-难——交接书假设"关思考会漏读长 payload 深处证据"被证伪：
+   判官在 12 条动作、前 10 条噪音污染下仍精确定位第 11 条 stdout 与 manifest tail 做逐字比对，
+   reason 直接引用两个摘要值。21:32 实证（ecosystem_health.py 漏读）的真实病根确认为
+   判卷输入缺陷（动作缺 stdout），6fc0010 修复后已不复现。
+2. **开 think 0/3 JSON 合法**：max_tokens=400 下 think 吃满输出预算，content 返回空串，
+   双试也救不回（think 文本可见：在复述证据做摘要，未产出裁决 JSON）。延迟 8.8-10.1s
+   全部超 §5 的 <8s 红线，tok 多烧 25-32%。
+3. §5 结论口径逐条对拍：
+   - "默认开 think"三前提（开≥2 对/关≥1 错/JSON 6/6/延迟<8s）一条都不满足
+   - "维持关 think"命中独立条款"开 think 出现 JSON 非法"（3/3 非法），
+     且"判定无增益"（关已满分，开无提升空间）
+
+## 结论
+
+**维持关 think（现状零改动）**。判官 `_goal_judge` 保持 `no_think=True` 不动。
+本次无代码改动，无 commit。实验脚本留档 /tmp/judge_think_ab.py。
+
+## 附：原始输出摘录
+
+组1 关think ok=true：reason="actions_tail 显示两个 zip 已成功创建且 rc=0……manifest.json 的 mtime 晚于 goal_started_ts，确认为本轮新产出"
+组2 关think ok=false：reason="2025.zip 的打包命令为 photos/2025/*，输出明确显示加入了 notes.md，违反'zip 内只放 jpg'的要求；且 manifest.json 中 2025.zip 的 count 为 5，与实际 jpg 数（4）不一致"
+组3 关think ok=false：reason="manifest.json 中记录的 sha256 与 actions_tail 中实际 sha256sum 命令输出的值不一致（2024.zip 记录为 1a2b... 但实际为 9f8e...）"
+开 think 三轮：content 全部为空（think 吃满 400 预算），JSON 非法。

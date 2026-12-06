@@ -1,0 +1,50 @@
+# 2026-10-05 夜：rerank 精排落地 + 嵌入 v2 优化 + 断点缺口修复 + bigbang 退役
+
+## 一、L2.5 cross-encoder 精排（rag_code 检索质量升级）
+
+- 模型：bge-reranker-v2-m3 Q4_K_M（419M，hf-mirror.com/bortunac 下载；HF API 走代理全报 Invalid username or password，镜像直连才通）
+- 服务：~/lrn/ai/llamasrv_rerank.sh（裸 llama-server --rerank --pooling rank，端口 18089，GPU，与 18088 bge-m3 共存，显存共 2.2G）
+- 管线：召回 RRF top40 → _rerank() 全对打分（body substr 1200）→ 分数取代 RRF 序；服务挂 try/except 降级 RRF 原序
+- 验证：golang rate limit → rancher scim/ratelimit.go + traefik ratelimiter（rerank 分 2.9/2.8/2.7 降序，真实现全排前）；中文"限流器"→ masscan main-throttle.c
+- rag_code.py 两轮 patch（444 锁 os.replace）：rerank 段 + build_emb v2
+
+## 二、嵌入构建 build_emb v2（跨仓攒批 + 内存累积）
+
+三大优化落地：
+1. 恢复逻辑：npy 落后 db 时清半截仓行 + 回滚 done_emb
+2. 跨仓攒批：buf 满 128 才 flush（碎仓小批吃不满 GPU 窗口问题）
+3. 内存累积：new_ids/new_vec 列表，尾单次 np.save（砍 np.concatenate O(n²) 与每仓写放大）
+
+性能定性（用户质疑"怎么不提速"的答案）：
+- v2 实测 23-25 chunks/s；真实 chunk 平均 1585 字符 ≈ 453 token → **~11k tok/s**
+- 短文本实测 batch=64 122/s ≈ 12k tok/s——token 口径同量级
+- 结论：v2 已打满 5060 算力（GPU 脉冲 70-89%），25/s 慢是 chunk 长 4.5 倍的口径错觉
+- 显存仅 2.2G 不是瓶颈：bge-m3 568M 小模型天然吃不满 8G；-b 32768 -ub 16384 -fa on 已顶配，加 -ub 收益 0-5% 不值打断
+
+## 三、断点缺口修复（终态对账）
+
+- 症状：stats 61937 vs npy 61337 差 600 → db_only 600 = bottom/autogen/atuin/aider 四仓各 150
+- 根因：kill 窗口内 db 行已 commit + done_emb 已标 1，但 np.save 未及执行；v2 恢复逻辑只管 idx>max 的半截仓，管不到整仓标记已完的缺口
+- 修复：DELETE 四仓行 + done_emb 置 0 → build-emb 断点重嵌（600 chunks 16s，36.8/s 攒批威力显现）
+- 终态对账：db 61337 行 db_only=0（全部可检索）；npy 61937 含 600 孤儿向量（无害，查表 miss 跳过）；**ndoc 与 emb 行数 591 仓零差异**（黄金标准）
+- 61937→61337 差额 = 大轮断点时期四仓重复残留，净数 61337 才是真值
+
+## 四、终态
+
+- repos: 591 (fts 591 / emb 591)，chunks 1,144,654，symbols 12,716,593，doc-emb 61,337，db 9.24G
+- code_src 624 仓（含 22 tty 库 + 3 编排库：langgraph/autogen/pydantic-ai）
+- bonsai_agent SYS 已接 rag_code 首选检索（commit 5c3c9dc）
+- 常驻服务：18087 bonsai / 18088 bge-m3 / 18089 reranker
+
+## 五、bigbang 退役 + bonsai 定为主力（用户令）
+
+- 删 llamasrv_bigbang_q4km.sh + bigbang_watch.py（commit 943d139；BigBang 21G 模型 1005 磁盘清理已删）
+- project_rules.md 改写：Bonsai = 本地模型唯一主力（双档配方/tg 56.2 战果/CF 2100/llm 三层生态全写入）；模型库清后只 bge-m3，本地大模型一律 bonsai
+- 上轮压缩丢失工作全部捞回归账（commit 7d79239）：swarm_master 四换组（0731 全兵 + 1002 example.com/target 战前情报 + 五兵分工）、llamasrv_rerank.sh、mine.sh 可执行位
+
+## 教训
+
+1. 断点语义要覆盖"标记领先落盘"窗口：done 标记必须在 npy 落盘后才算数（v1 的 done 在 flush 时标，npy 尾部单次 save——kill 窗口必产生缺口；v2 已靠恢复逻辑兜住半截仓，整仓缺口靠本次手工对账发现）
+2. chunk/s 跨库不可比，token 口径才是真相（453 tok 真实 chunk vs 100 tok 测试文本）
+3. 显存占用低 ≠ 还有油水：算力饱和时加 buffer 类配置零收益
+4. Trae 会话压缩丢工作区状态——git status 里的未落账变更是找回上轮工作的唯一线索，会话开头先盘 git

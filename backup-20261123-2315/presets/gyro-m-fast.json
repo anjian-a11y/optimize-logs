@@ -1,0 +1,32 @@
+{
+  "access": "local",
+  "api_key": null,
+  "context": 131072,
+  "created": "2026-11-22 19:25:50.164643",
+  "data_dir": "~/strata_data",
+  "draft_vocab": null,
+  "drafting": null,
+  "extra": {
+    "--vram-reserve-mib": "2200"
+  },
+  "family": "gyro",
+  "gpu_roles": null,
+  "gpus": null,
+  "kv": "q4_0",
+  "last_used": "2026-11-23 23:04:52.452022",
+  "listen": null,
+  "model": "Gyro-M",
+  "model_path": "~/bigdata/gguf_dl/Gyro-M/Qwen3.8-Flash-Next-Gyro-M-TQ2_0.gguf",
+  "mtp": null,
+  "name": "gyro-m-fast",
+  "no_key": false,
+  "parallel": null,
+  "port": 8080,
+  "schema": "strata.launch/1",
+  "split_engine": null,
+  "tune": "skip",
+  "tune_allow_small": false,
+  "tuned_at": null,
+  "tuned_preset": null,
+  "vision": "off"
+}

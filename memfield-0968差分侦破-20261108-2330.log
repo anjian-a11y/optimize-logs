@@ -1,0 +1,32 @@
+# memfield LME 0.968 vs .984 差分侦破（1108 深夜）
+
+## 问题
+
+修复重跑 ALL500 = 0.968/.986/.994，比早上定案 .984/.992/1.000 低 1.6/0.6/0.6 点。
+两跑理论同值（24 万 doc cache 全命中、SEED_COS 同 0.30）——差必有实源。
+
+## 破案链（证据全握）
+
+1. **逐题对拍**：47 题 rank 翻转（37 worse / 10 better）；今晚 miss@5 全部金条在池内仅被压低（排序侧问题非召回侧）
+2. **cand 面系统性膨胀**：453/453 非翻转题 cand 全涨（mean 25.9 → 88.8/题），cand min cos 两跑都精确贴 0.3000（闸门同值）
+3. **n_atoms 逐题全等**（5477）：原子池没变；早跑工作树本就含概念盒（1107 线，9cd06a3 只提交了结果档，参数化/QINSTR 接线都在未提交工作树里——0827076 "丢失重打"自注佐证）
+4. **实锤**：cache（embed_cache_lme_qwen.json, 7.3G）mmap 扫出**恰好 500 条 `Instruct: Given a web search query...` 前缀条目** = 早跑 500 题 query 键。早跑带 MEMFIELD_QINSTR，今晚重发没带
+5. **数值证据**（gpt4_8279ba02, rank 1→58）：共有 aid 的 cos 漂移 mean +0.096——裸 query 对噪声 doc 更"像"；金条 .311→.346 但噪声原子涨更多 → 过闸面 3.4 倍膨胀把金条压下去
+
+## 机制
+
+ops.py:447 `vid = self.embed(QINSTR + cues["what"])`——QINSTR 空串=裸嵌。
+qwen3-emb instruction 前缀把 query 拉进检索语义空间（probe：AUC .8765 vs 裸 .8303，+4.6 点）。
+裸 query 各向同性更泛 → 噪声原子 cos 普涨 → 0.30 闸（instruction 口径下调的）变松 → 干扰面 3.4x → 排序塌。
++4.6 AUC 点 ↔ R@5 +1.6 点，probe 量化预测精准兑现。
+
+## 定性
+
+**不是代码退化**（verbatim 直通闸/decay 钟/概念盒都没背锅——n_atoms 全等证明原子图同构）。
+是**口径换挡**：同一模型裸口径 vs instruction 口径的固有差距，重发时漏带 env。
+
+## 修复路径
+
+带 `MEMFIELD_QINSTR='Instruct: Given a web search query, retrieve relevant passages that answer the query\nQuery: '` 重发：
+500 条 instr query cache 已在 → 全 cache 命中 → 应复现 .984/.992/1.000。
+（SEED_COS=0.30 是 instruction 口径下调的档，两 env 必须成对出现——挂账到 fieldd/eval 启动纪律）

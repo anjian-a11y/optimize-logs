@@ -1,0 +1,58 @@
+# QQ bot 恢复 + Xvfb 悬案破案治本 战报
+时间：2026-10-05 08:40 ~ 09:31
+项目：~/lrn/qqbot
+commit：ad4f7a2（夜班回灌）→ c27128f（Xvfb 治本）
+
+## 一、成果清单
+
+1. napcat 容器 bot 恢复上线：账号 ****（星际滑滑梯），ws 连 :8080，qq_bot.py 全链跑通
+2. bonsai 45k ctx 恢复服役（7618MiB / 8151MiB）
+3. Xvfb "entry 内起必死"悬案破案 + 治本双保险落地
+4. bonsai / bot 架构全量记忆回写 ~/.trae-cn/memory/user_profile.md
+
+## 二、恢复过程时间线
+
+- 08:42 宿主大号 QQ（2211956 死亡）重拉为 2441130，db 恢复写入
+- 09:04 旧小号 **** 风控 168（"账号安全风险功能受限"，手机无法恢复）→ 弃，换 ****
+- 09:06:35 扫码贴 2 分钟过期线 → ErrCode 10（码过期）且 QQ 不自动刷新码
+- 09:09 docker restart + 手动补 Xvfb → 新码秒出秒扫，09:09:47 扫码成功
+- 09:20:24 napcat ws 连上 qq_bot(:8080)，全链通
+
+## 三、容器 pid1 根因（重建三轮才定位）
+
+docker run 漏 --entrypoint /bin/bash → 镜像 ENTRYPOINT bash entrypoint.sh 包装自定义 entry
+→ QQ 成孙进程（非 pid1）→ Electron 初始化在 resourcesPath 后静默挂起（零 socket、fd 不涨）
+修复：--entrypoint /bin/bash + Cmd=/entry99.sh → QQ=pid1，QR 秒出
+
+## 四、bonsai 45k 显存三连崩与正名
+
+- 现象：cublasCreate_v2 CUDA resource allocation failed，秒崩+核心转储
+- 我一度误诊改 16k ctx；用户质疑"45k 不能崩"→ 复刻实验证明确系显存挤
+- 真因：宿主 QQ 常驻 541MiB，45k(7618) + QQ(541) = 8159 > 8151 生死线
+- 用户清显存（关宿主 QQ）→ 45k 秒起实证
+- 结论红线：45k bonsai 与宿主 QQ 显存互斥，二选一；start_all.sh 已回滚 45056
+- 代价：宿主 QQ 关闭 → db 深同步（9-1~9-4 缺口）暂停，待以后换窗口跑
+
+## 五、Xvfb 悬案破案（三层叠加）
+
+1. netns 共享：--network host 容器与宿主同 netns，X server unix socket 全局可见
+   宿主已有 X0/X1、napcat2 的 X97、宿主 :98、:99 → 容器挑 :98/:99 必撞（SocketCreateListener failed）
+   （git b48f344 里 napcat2 侧早撞过改 :97，本次为 napcat 侧补全认知）
+2. setsid 必需：entry 内 Xvfb 不 setsid → exec gosu 替换后成孤儿 → QQ 崩容器死时陪葬 → 崩-重启死循环
+   （09:22 容器自动重启无人补 Xvfb → QQ "Missing X server" 崩循环 + 登录态丢 → 又扫一次码，代价实证）
+3. docker exec 会话结束清理不杀 setsid 进程 → 宿主 exec 补起能活的假象掩盖了真因
+
+## 六、治本方案（c27128f）
+
+- napcat_entry.sh：gosu napcat setsid Xvfb :79（冷门编号避开宿主全部 X server），等待循环 120s→30s
+- xvfb_watchdog.sh：宿主 20s 轮询，容器内无 Xvfb 就补起（兜底 entry 自起失败）
+- start_all.sh：第 5 步幂等拉起 watchdog；bonsai 保持 45k 终档配方
+- 验证：:79 双 socket（fs + abstract）监听实测 OK，watchdog RUNNING
+
+## 七、遗留待办
+
+- [ ] PERSONA 提炼 10×503（bot 启动早于 bonsai 就绪，时序问题，待 bot 消息实测后决定是否加重试）
+- [ ] db 深同步 9-1~9-4 缺口（需宿主 QQ，与 45k 显存互斥，找窗口）
+- [ ] user_name 补全（bot 在线后拉 get_group_member_list）
+- [ ] napcat2 大号容器是否恢复（用户未定，bot 是小号不阻塞）
+- [ ] QQ 风控旧小号 **** 若要找回需手机 QQ 恢复流程

@@ -1,0 +1,35 @@
+# 2B-2 事件日志地基施工日志（2026-10-25 08:35 完工）
+
+目标：bonsai_agent.py 落地 append-only 事件日志，替换 messages 列表存储视图不分
+原料：digest_openhands.md 机制①②⑤（事件流架构/会话帧 WAL/分发循环去重）+ 移植草案
+commit：0aa5239（净 +160 行，2494→2654）；施工记录 PK_TABLE.md §6
+
+## 架构
+- 存储真值 = EV_PATH（LAST 同基名 .events.jsonl）append-only WAL，emit 单点先 fsync 落盘再投递
+- LLM 视图 = project(events) 投影独立于存储；hist 降级 EvList（list 子类）投影缓存——35+ 处 hist.append 调用点零改动自动 emit
+- ctx 切段：ev_wrap 发 state.full_state 快照（staged 三程/pool 每项/clear/load slot 各自段）；compact 走 condense 快照事件留痕
+- 恢复三路：事件流重放 / 旧 LAST 档自动迁移（→.migrated 留底）/ 新会话
+- 游标：meta.last_seq 每次 save_sess 落事件；load_events(after_seq=N) 增量读
+- 删旧：save_sess LAST 快照、compact .full 归档、staged 子档 json 读、-c 整档读
+
+## 验收（全过）
+1. 三连验：py_compile ✓ keep_abilities 旧新对比 0/0 ✓ --help ✓ 真引擎 goal 冒烟产物正确 ✓
+2. 专项 5 步任务：142 事件/行数=事件数/seq 1..142 单调无重复/id 全唯一/bash↔obs 配对 14=14
+3. 恢复：自然结束 -c 续跑 seq 143..156 续编不重置、恢复态固化 1 条 full_state（81 消息）、模型看史未重做
+4. kill -9：WAL 15 行零坏行；恢复续跑 seq 16..30 单调续编
+5. 旧档兼容：真 blk 档（10/29 条两种）迁移分支不炸、LAST→.migrated
+6. 增量游标：after_seq=141→1 条、after_seq=131→11 条全>131；重叠段 10 行消化 5 条
+7. 异常档（双进程混叠）恢复不炸：63 条 ID 去重全保留、视图正常
+
+## 捎带修
+- TTY exit 前置（既有 bug 验收撞见：mem_warm 拼前缀致 exit 失配被当任务令烧 llm）
+
+## 事故记录（验收脚本错误，非代码 bug）
+- && 链整体 & 后台化时 $!=subshell pid，kill -9 杀 subshell 而 nohup python 孤儿存活并发双写 jsonl→seq 重叠。
+  混叠档恢复不炸（ID 去重）。教训：kill 拿 python 直属 pid。
+
+## 遗留（2B-3 治理）
+- EvList.pop 孤儿问句（_budget_summary 一处）/ microcompact 不发事件（恢复全量重建 pre-flight 兜底）/ condense 全量快照内嵌待升 forgotten_event_ids
+
+## 测试残留
+/tmp/ev_test /tmp/ev_old /tmp/ev_old2 /tmp/ev_old3 /tmp/ev_kill /tmp/ev_kill2（草稿区可清）

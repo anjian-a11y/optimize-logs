@@ -1,0 +1,621 @@
+=== 夜班车队开跑 2026年 11月 21日 星期六 21:36:25 CST ===
+
+====== 1. miss解剖 JVIEW=80 [21:36:25] ======
+=== LoCoMo 轮次级(证据 dia_id) n=153 R@5=0.869 R@10=0.928 R@20=0.928
+视野外(vpos=0)题数: 12
+视野内深位(vpos>40)题数: 3
+
+====== 2. JV_SESS 模拟（会话通道覆盖上限） [21:36:49] ======
+--- JV_SESS=5 21:36:49 ---
+=== LoCoMo 轮次级(证据 dia_id) n=153 R@5=0.869 R@10=0.928 R@20=0.928
+  mpos=1(会话通道捞回) / vpos=0 总数: 141 / 12
+--- JV_SESS=10 21:37:14 ---
+=== LoCoMo 轮次级(证据 dia_id) n=153 R@5=0.869 R@10=0.928 R@20=0.928
+  mpos=1(会话通道捞回) / vpos=0 总数: 141 / 12
+--- JV_SESS=20 21:37:38 ---
+=== LoCoMo 轮次级(证据 dia_id) n=153 R@5=0.869 R@10=0.928 R@20=0.928
+  mpos=1(会话通道捞回) / vpos=0 总数: 141 / 12
+
+====== 3. R×P 矩阵（锚 W=4 N=2） [21:38:03] ======
+--- R=8  P=3 21:38:03 ---
+      multi-hop        n=  12 R@5=0.917 R@10=0.917 R@20=1.000
+      open-domain      n=  22 R@5=0.864 R@10=0.955 R@20=1.000
+      single-hop       n=  71 R@5=0.972 R@10=1.000 R@20=1.000
+      temporal         n=  48 R@5=1.000 R@10=1.000 R@20=1.000
+=== LoCoMo 轮次级(证据 dia_id) n=153 R@5=0.856 R@10=0.915 R@20=0.922
+      multi-hop        n=  12 R@5=0.667 R@10=0.750 R@20=0.750
+      open-domain      n=  22 R@5=0.500 R@10=0.682 R@20=0.682
+      single-hop       n=  71 R@5=0.972 R@10=0.986 R@20=0.986
+      temporal         n=  48 R@5=0.896 R@10=0.958 R@20=0.979
+--- R=12 P=3 21:42:36 ---
+      multi-hop        n=  12 R@5=0.917 R@10=0.917 R@20=1.000
+      open-domain      n=  22 R@5=0.864 R@10=0.955 R@20=1.000
+      single-hop       n=  71 R@5=0.972 R@10=1.000 R@20=1.000
+      temporal         n=  48 R@5=1.000 R@10=1.000 R@20=1.000
+=== LoCoMo 轮次级(证据 dia_id) n=153 R@5=0.863 R@10=0.922 R@20=0.928
+      multi-hop        n=  12 R@5=0.750 R@10=0.750 R@20=0.750
+      open-domain      n=  22 R@5=0.545 R@10=0.682 R@20=0.682
+      single-hop       n=  71 R@5=0.972 R@10=1.000 R@20=1.000
+      temporal         n=  48 R@5=0.875 R@10=0.958 R@20=0.979
+--- R=24 P=3 21:47:50 ---
+      multi-hop        n=  12 R@5=0.917 R@10=0.917 R@20=1.000
+      open-domain      n=  22 R@5=0.864 R@10=0.955 R@20=1.000
+      single-hop       n=  71 R@5=0.972 R@10=1.000 R@20=1.000
+      temporal         n=  48 R@5=1.000 R@10=1.000 R@20=1.000
+=== LoCoMo 轮次级(证据 dia_id) n=153 R@5=0.863 R@10=0.908 R@20=0.915
+      multi-hop        n=  12 R@5=0.583 R@10=0.667 R@20=0.667
+      open-domain      n=  22 R@5=0.500 R@10=0.682 R@20=0.682
+      single-hop       n=  71 R@5=0.986 R@10=0.986 R@20=0.986
+      temporal         n=  48 R@5=0.917 R@10=0.958 R@20=0.979
+--- R=32 P=3 21:54:05 ---
+      multi-hop        n=  12 R@5=0.917 R@10=0.917 R@20=1.000
+      open-domain      n=  22 R@5=0.864 R@10=0.955 R@20=1.000
+      single-hop       n=  71 R@5=0.972 R@10=1.000 R@20=1.000
+      temporal         n=  48 R@5=1.000 R@10=1.000 R@20=1.000
+=== LoCoMo 轮次级(证据 dia_id) n=153 R@5=0.869 R@10=0.915 R@20=0.922
+      multi-hop        n=  12 R@5=0.583 R@10=0.667 R@20=0.667
+      open-domain      n=  22 R@5=0.500 R@10=0.682 R@20=0.682
+      single-hop       n=  71 R@5=0.986 R@10=0.986 R@20=0.986
+      temporal         n=  48 R@5=0.938 R@10=0.979 R@20=1.000
+--- R=16 P=1 22:00:29 ---
+      multi-hop        n=  12 R@5=0.917 R@10=0.917 R@20=1.000
+      open-domain      n=  22 R@5=0.864 R@10=0.955 R@20=1.000
+      single-hop       n=  71 R@5=0.972 R@10=1.000 R@20=1.000
+      temporal         n=  48 R@5=1.000 R@10=1.000 R@20=1.000
+=== LoCoMo 轮次级(证据 dia_id) n=153 R@5=0.882 R@10=0.928 R@20=0.928
+      multi-hop        n=  12 R@5=0.750 R@10=0.750 R@20=0.750
+      open-domain      n=  22 R@5=0.591 R@10=0.682 R@20=0.682
+      single-hop       n=  71 R@5=0.972 R@10=1.000 R@20=1.000
+      temporal         n=  48 R@5=0.917 R@10=0.979 R@20=0.979
+--- R=16 P=2 22:04:40 ---
+      multi-hop        n=  12 R@5=0.917 R@10=0.917 R@20=1.000
+      open-domain      n=  22 R@5=0.864 R@10=0.955 R@20=1.000
+      single-hop       n=  71 R@5=0.972 R@10=1.000 R@20=1.000
+      temporal         n=  48 R@5=1.000 R@10=1.000 R@20=1.000
+=== LoCoMo 轮次级(证据 dia_id) n=153 R@5=0.856 R@10=0.928 R@20=0.928
+      multi-hop        n=  12 R@5=0.500 R@10=0.750 R@20=0.750
+      open-domain      n=  22 R@5=0.545 R@10=0.682 R@20=0.682
+      single-hop       n=  71 R@5=0.972 R@10=1.000 R@20=1.000
+      temporal         n=  48 R@5=0.917 R@10=0.979 R@20=0.979
+--- R=16 P=4 22:08:10 ---
+      multi-hop        n=  12 R@5=0.917 R@10=0.917 R@20=1.000
+      open-domain      n=  22 R@5=0.864 R@10=0.955 R@20=1.000
+      single-hop       n=  71 R@5=0.972 R@10=1.000 R@20=1.000
+      temporal         n=  48 R@5=1.000 R@10=1.000 R@20=1.000
+=== LoCoMo 轮次级(证据 dia_id) n=153 R@5=0.850 R@10=0.915 R@20=0.922
+      multi-hop        n=  12 R@5=0.583 R@10=0.667 R@20=0.667
+      open-domain      n=  22 R@5=0.500 R@10=0.682 R@20=0.682
+      single-hop       n=  71 R@5=0.972 R@10=1.000 R@20=1.000
+      temporal         n=  48 R@5=0.896 R@10=0.958 R@20=0.979
+
+====== 4. SCH 会话通道（R16 P3 锚定） [22:11:38] ======
+--- SCH=5 22:11:38 ---
+      multi-hop        n=  12 R@5=0.917 R@10=0.917 R@20=1.000
+      open-domain      n=  22 R@5=0.864 R@10=0.955 R@20=1.000
+      single-hop       n=  71 R@5=0.972 R@10=1.000 R@20=1.000
+      temporal         n=  48 R@5=1.000 R@10=1.000 R@20=1.000
+=== LoCoMo 轮次级(证据 dia_id) n=153 R@5=0.856 R@10=0.915 R@20=0.928
+      multi-hop        n=  12 R@5=0.750 R@10=0.750 R@20=0.750
+      open-domain      n=  22 R@5=0.500 R@10=0.682 R@20=0.727
+      single-hop       n=  71 R@5=0.972 R@10=0.986 R@20=0.986
+      temporal         n=  48 R@5=0.875 R@10=0.958 R@20=0.979
+--- SCH=10 22:20:12 ---
+      multi-hop        n=  12 R@5=0.917 R@10=0.917 R@20=1.000
+      open-domain      n=  22 R@5=0.864 R@10=0.955 R@20=1.000
+      single-hop       n=  71 R@5=0.972 R@10=1.000 R@20=1.000
+      temporal         n=  48 R@5=1.000 R@10=1.000 R@20=1.000
+=== LoCoMo 轮次级(证据 dia_id) n=153 R@5=0.837 R@10=0.902 R@20=0.915
+      multi-hop        n=  12 R@5=0.583 R@10=0.583 R@20=0.583
+      open-domain      n=  22 R@5=0.500 R@10=0.682 R@20=0.727
+      single-hop       n=  71 R@5=0.972 R@10=0.986 R@20=0.986
+      temporal         n=  48 R@5=0.854 R@10=0.958 R@20=0.979
+--- SCH=20 22:29:12 ---
+      multi-hop        n=  12 R@5=0.917 R@10=0.917 R@20=1.000
+      open-domain      n=  22 R@5=0.864 R@10=0.955 R@20=1.000
+      single-hop       n=  71 R@5=0.972 R@10=1.000 R@20=1.000
+      temporal         n=  48 R@5=1.000 R@10=1.000 R@20=1.000
+=== LoCoMo 轮次级(证据 dia_id) n=153 R@5=0.850 R@10=0.915 R@20=0.928
+      multi-hop        n=  12 R@5=0.750 R@10=0.750 R@20=0.750
+      open-domain      n=  22 R@5=0.500 R@10=0.682 R@20=0.727
+      single-hop       n=  71 R@5=0.972 R@10=0.986 R@20=0.986
+      temporal         n=  48 R@5=0.854 R@10=0.958 R@20=0.979
+
+====== 5. XCTX_ADJ 邻轮权重 [22:37:41] ======
+--- ADJ=0.3 22:37:41 ---
+      multi-hop        n=  12 R@5=0.917 R@10=0.917 R@20=1.000
+      open-domain      n=  22 R@5=0.864 R@10=0.955 R@20=1.000
+      single-hop       n=  71 R@5=0.972 R@10=1.000 R@20=1.000
+      temporal         n=  48 R@5=1.000 R@10=1.000 R@20=1.000
+=== LoCoMo 轮次级(证据 dia_id) n=153 R@5=0.869 R@10=0.922 R@20=0.928
+      multi-hop        n=  12 R@5=0.750 R@10=0.750 R@20=0.750
+      open-domain      n=  22 R@5=0.500 R@10=0.682 R@20=0.682
+      single-hop       n=  71 R@5=0.972 R@10=1.000 R@20=1.000
+      temporal         n=  48 R@5=0.917 R@10=0.958 R@20=0.979
+--- ADJ=0.8 22:38:03 ---
+      multi-hop        n=  12 R@5=0.917 R@10=0.917 R@20=1.000
+      open-domain      n=  22 R@5=0.864 R@10=0.955 R@20=1.000
+      single-hop       n=  71 R@5=0.972 R@10=1.000 R@20=1.000
+      temporal         n=  48 R@5=1.000 R@10=1.000 R@20=1.000
+=== LoCoMo 轮次级(证据 dia_id) n=153 R@5=0.863 R@10=0.908 R@20=0.928
+      multi-hop        n=  12 R@5=0.667 R@10=0.750 R@20=0.750
+      open-domain      n=  22 R@5=0.545 R@10=0.636 R@20=0.682
+      single-hop       n=  71 R@5=0.972 R@10=0.986 R@20=1.000
+      temporal         n=  48 R@5=0.896 R@10=0.958 R@20=0.979
+
+=== 夜班车队收官 2026年 11月 21日 星期六 22:38:24 CST ===
+
+====== 二队：P1 甜点深挖 [22:38:35] ======
+--- R=12 P=1 22:38:35 ---
+      multi-hop        n=  12 R@5=0.917 R@10=0.917 R@20=1.000
+      open-domain      n=  22 R@5=0.864 R@10=0.955 R@20=1.000
+      single-hop       n=  71 R@5=0.972 R@10=1.000 R@20=1.000
+      temporal         n=  48 R@5=1.000 R@10=1.000 R@20=1.000
+=== LoCoMo 轮次级(证据 dia_id) n=153 R@5=0.856 R@10=0.922 R@20=0.928
+      multi-hop        n=  12 R@5=0.500 R@10=0.750 R@20=0.750
+      open-domain      n=  22 R@5=0.591 R@10=0.682 R@20=0.682
+      single-hop       n=  71 R@5=0.972 R@10=1.000 R@20=1.000
+      temporal         n=  48 R@5=0.896 R@10=0.958 R@20=0.979
+--- R=20 P=1 22:42:17 ---
+      multi-hop        n=  12 R@5=0.917 R@10=0.917 R@20=1.000
+      open-domain      n=  22 R@5=0.864 R@10=0.955 R@20=1.000
+      single-hop       n=  71 R@5=0.972 R@10=1.000 R@20=1.000
+      temporal         n=  48 R@5=1.000 R@10=1.000 R@20=1.000
+=== LoCoMo 轮次级(证据 dia_id) n=153 R@5=0.869 R@10=0.922 R@20=0.928
+      multi-hop        n=  12 R@5=0.667 R@10=0.750 R@20=0.750
+      open-domain      n=  22 R@5=0.591 R@10=0.682 R@20=0.682
+      single-hop       n=  71 R@5=0.972 R@10=1.000 R@20=1.000
+      temporal         n=  48 R@5=0.896 R@10=0.958 R@20=0.979
+--- R=24 P=1 22:48:00 ---
+      multi-hop        n=  12 R@5=0.917 R@10=0.917 R@20=1.000
+      open-domain      n=  22 R@5=0.864 R@10=0.955 R@20=1.000
+      single-hop       n=  71 R@5=0.972 R@10=1.000 R@20=1.000
+      temporal         n=  48 R@5=1.000 R@10=1.000 R@20=1.000
+=== LoCoMo 轮次级(证据 dia_id) n=153 R@5=0.876 R@10=0.922 R@20=0.922
+      multi-hop        n=  12 R@5=0.583 R@10=0.667 R@20=0.667
+      open-domain      n=  22 R@5=0.636 R@10=0.682 R@20=0.682
+      single-hop       n=  71 R@5=0.972 R@10=1.000 R@20=1.000
+      temporal         n=  48 R@5=0.917 R@10=0.979 R@20=0.979
+--- R=16 P=1 W=3 22:52:37 ---
+      multi-hop        n=  12 R@5=0.917 R@10=0.917 R@20=1.000
+      open-domain      n=  22 R@5=0.864 R@10=0.955 R@20=1.000
+      single-hop       n=  71 R@5=0.972 R@10=1.000 R@20=1.000
+      temporal         n=  48 R@5=1.000 R@10=1.000 R@20=1.000
+=== LoCoMo 轮次级(证据 dia_id) n=153 R@5=0.876 R@10=0.928 R@20=0.928
+      multi-hop        n=  12 R@5=0.667 R@10=0.750 R@20=0.750
+      open-domain      n=  22 R@5=0.591 R@10=0.682 R@20=0.682
+      single-hop       n=  71 R@5=0.972 R@10=1.000 R@20=1.000
+      temporal         n=  48 R@5=0.917 R@10=0.979 R@20=0.979
+--- R=16 P=1 W=6 22:52:59 ---
+      multi-hop        n=  12 R@5=0.917 R@10=0.917 R@20=1.000
+      open-domain      n=  22 R@5=0.864 R@10=0.955 R@20=1.000
+      single-hop       n=  71 R@5=0.972 R@10=1.000 R@20=1.000
+      temporal         n=  48 R@5=1.000 R@10=1.000 R@20=1.000
+=== LoCoMo 轮次级(证据 dia_id) n=153 R@5=0.882 R@10=0.922 R@20=0.928
+      multi-hop        n=  12 R@5=0.667 R@10=0.750 R@20=0.750
+      open-domain      n=  22 R@5=0.591 R@10=0.682 R@20=0.682
+      single-hop       n=  71 R@5=0.986 R@10=1.000 R@20=1.000
+      temporal         n=  48 R@5=0.917 R@10=0.958 R@20=0.979
+--- R=16 P=1 ADJ=0.3 22:53:20 ---
+      multi-hop        n=  12 R@5=0.917 R@10=0.917 R@20=1.000
+      open-domain      n=  22 R@5=0.864 R@10=0.955 R@20=1.000
+      single-hop       n=  71 R@5=0.972 R@10=1.000 R@20=1.000
+      temporal         n=  48 R@5=1.000 R@10=1.000 R@20=1.000
+=== LoCoMo 轮次级(证据 dia_id) n=153 R@5=0.876 R@10=0.922 R@20=0.928
+      multi-hop        n=  12 R@5=0.667 R@10=0.750 R@20=0.750
+      open-domain      n=  22 R@5=0.591 R@10=0.682 R@20=0.682
+      single-hop       n=  71 R@5=0.972 R@10=1.000 R@20=1.000
+      temporal         n=  48 R@5=0.917 R@10=0.958 R@20=0.979
+--- R=16 P=1 ADJ=0.8 22:53:42 ---
+      multi-hop        n=  12 R@5=0.917 R@10=0.917 R@20=1.000
+      open-domain      n=  22 R@5=0.864 R@10=0.955 R@20=1.000
+      single-hop       n=  71 R@5=0.972 R@10=1.000 R@20=1.000
+      temporal         n=  48 R@5=1.000 R@10=1.000 R@20=1.000
+=== LoCoMo 轮次级(证据 dia_id) n=153 R@5=0.863 R@10=0.922 R@20=0.928
+      multi-hop        n=  12 R@5=0.583 R@10=0.750 R@20=0.750
+      open-domain      n=  22 R@5=0.636 R@10=0.682 R@20=0.682
+      single-hop       n=  71 R@5=0.972 R@10=1.000 R@20=1.000
+      temporal         n=  48 R@5=0.875 R@10=0.958 R@20=0.979
+--- JV_SESS=40 22:54:05 ---
+=== LoCoMo 轮次级(证据 dia_id) n=153 R@5=0.882 R@10=0.928 R@20=0.928
+  mpos=1 / vpos=0 总数: 141 / 12
+--- JV_SESS=80 22:54:27 ---
+=== LoCoMo 轮次级(证据 dia_id) n=153 R@5=0.882 R@10=0.928 R@20=0.928
+  mpos=1 / vpos=0 总数: 141 / 12
+
+=== 二队收官 2026年 11月 21日 星期六 22:54:49 CST ===
+
+====== 三队：P1 定档后分型 W/N 热扫 + R 花钱档 2026-11-21 23:00:40 ======
+--- open W3 23:00:40 ---
+=== LoCoMo 会话级 n=153 R@5=0.961 R@10=0.987 R@20=1.000
+      multi-hop        n=  12 R@5=0.917 R@10=0.917 R@20=1.000
+      open-domain      n=  22 R@5=0.864 R@10=0.955 R@20=1.000
+      single-hop       n=  71 R@5=0.972 R@10=1.000 R@20=1.000
+      temporal         n=  48 R@5=1.000 R@10=1.000 R@20=1.000
+=== LoCoMo 轮次级(证据 dia_id) n=153 R@5=0.876 R@10=0.908 R@20=0.908
+      multi-hop        n=  12 R@5=0.583 R@10=0.583 R@20=0.583
+      open-domain      n=  22 R@5=0.591 R@10=0.682 R@20=0.682
+      single-hop       n=  71 R@5=0.986 R@10=0.986 R@20=0.986
+      temporal         n=  48 R@5=0.917 R@10=0.979 R@20=0.979
+--- open W5 23:01:02 ---
+=== LoCoMo 会话级 n=153 R@5=0.961 R@10=0.987 R@20=1.000
+      multi-hop        n=  12 R@5=0.917 R@10=0.917 R@20=1.000
+      open-domain      n=  22 R@5=0.864 R@10=0.955 R@20=1.000
+      single-hop       n=  71 R@5=0.972 R@10=1.000 R@20=1.000
+      temporal         n=  48 R@5=1.000 R@10=1.000 R@20=1.000
+=== LoCoMo 轮次级(证据 dia_id) n=153 R@5=0.876 R@10=0.908 R@20=0.908
+      multi-hop        n=  12 R@5=0.583 R@10=0.583 R@20=0.583
+      open-domain      n=  22 R@5=0.591 R@10=0.682 R@20=0.682
+      single-hop       n=  71 R@5=0.986 R@10=0.986 R@20=0.986
+      temporal         n=  48 R@5=0.917 R@10=0.979 R@20=0.979
+--- open W6 23:01:25 ---
+--- open W8 23:01:25 ---
+export PATH=~/.trae-cn/tools/trae-gopls/current:~/.trae-cn/sdks/workspaces/b621f733/versions/node/current:~/.trae-cn/sdks/versions/node/current:~/.local/bin:~/.bun/bin:~/.opencode/bin:~/.cargo/bin:~/.cargo/bin:~/bin:~/lrn/tools/bin:/usr/share/trae-cn/resources/app/bin:~/.trae-cn/tools/trae-gopls/current:~/.trae-cn/sdks/workspaces/b621f733/versions/node/current:~/.trae-cn/sdks/versions/node/current:~/.local/bin:~/bin:~/.local/bin:~/.bun/bin:~/.opencode/bin:~/.cargo/bin:~/.cargo/bin:~/bin:~/lrn/tools/bin:~/.local/bin:~/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games:/usr/local/games:/snap/bin:/snap/bin:~/.dotnet/tools:~/.npm-global/bin:~/.trae-cn/extensions/ms-python.debugpy-2026.6.0-linux-x64/bundled/scripts/noConfigScripts:~/.npm-global/bin:/usr/share/trae-cn/resources/app/node_modules/@vscode/ripgrep/bin:/usr/share/trae-cn/resources/app/node_modules/@vscode/ripgrep/bin 2>/dev/nullexport PATH=~/.trae-cn/tools/trae-gopls/current:~/.trae-cn/sdks/workspaces/b621f733/versions/node/current:~/.trae-cn/sdks/versions/node/current:~/.local/bin:~/.bun/bin:~/.opencode/bin:~/.cargo/bin:~/.cargo/bin:~/bin:~/lrn/tools/bin:/usr/share/trae-cn/resources/app/bin:~/.trae-cn/tools/trae-gopls/current:~/.trae-cn/sdks/workspaces/b621f733/versions/node/current:~/.trae-cn/sdks/versions/node/current:~/.local/bin:~/bin:~/.local/bin:~/.bun/bin:~/.opencode/bin:~/.cargo/bin:~/.cargo/bin:~/bin:~/lrn/tools/bin:~/.local/bin:~/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games:/usr/local/games:/snap/bin:/snap/bin:~/.dotnet/tools:~/.npm-global/bin:~/.trae-cn/extensions/ms-python.debugpy-2026.6.0-linux-x64/bundled/scripts/noConfigScripts:~/.npm-global/bin:/usr/share/trae-cn/resources/app/node_modules/@vscode/ripgrep/bin:/usr/share/trae-cn/resources/app/node_modules/@vscode/ripgrep/bin 2>/dev/null 以下三队首轮作废（BASE 漏 W/N env，非 open 分型走默认 W1/N3 不可比）23:01:38 export PATH=~/.trae-cn/tools/trae-gopls/current:~/.trae-cn/sdks/workspaces/b621f733/versions/node/current:~/.trae-cn/sdks/versions/node/current:~/.local/bin:~/.bun/bin:~/.opencode/bin:~/.cargo/bin:~/.cargo/bin:~/bin:~/lrn/tools/bin:/usr/share/trae-cn/resources/app/bin:~/.trae-cn/tools/trae-gopls/current:~/.trae-cn/sdks/workspaces/b621f733/versions/node/current:~/.trae-cn/sdks/versions/node/current:~/.local/bin:~/bin:~/.local/bin:~/.bun/bin:~/.opencode/bin:~/.cargo/bin:~/.cargo/bin:~/bin:~/lrn/tools/bin:~/.local/bin:~/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games:/usr/local/games:/snap/bin:/snap/bin:~/.dotnet/tools:~/.npm-global/bin:~/.trae-cn/extensions/ms-python.debugpy-2026.6.0-linux-x64/bundled/scripts/noConfigScripts:~/.npm-global/bin:/usr/share/trae-cn/resources/app/node_modules/@vscode/ripgrep/bin:/usr/share/trae-cn/resources/app/node_modules/@vscode/ripgrep/bin 2>/dev/nullexport PATH=~/.trae-cn/tools/trae-gopls/current:~/.trae-cn/sdks/workspaces/b621f733/versions/node/current:~/.trae-cn/sdks/versions/node/current:~/.local/bin:~/.bun/bin:~/.opencode/bin:~/.cargo/bin:~/.cargo/bin:~/bin:~/lrn/tools/bin:/usr/share/trae-cn/resources/app/bin:~/.trae-cn/tools/trae-gopls/current:~/.trae-cn/sdks/workspaces/b621f733/versions/node/current:~/.trae-cn/sdks/versions/node/current:~/.local/bin:~/bin:~/.local/bin:~/.bun/bin:~/.opencode/bin:~/.cargo/bin:~/.cargo/bin:~/bin:~/lrn/tools/bin:~/.local/bin:~/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games:/usr/local/games:/snap/bin:/snap/bin:~/.dotnet/tools:~/.npm-global/bin:~/.trae-cn/extensions/ms-python.debugpy-2026.6.0-linux-x64/bundled/scripts/noConfigScripts:~/.npm-global/bin:/usr/share/trae-cn/resources/app/node_modules/@vscode/ripgrep/bin:/usr/share/trae-cn/resources/app/node_modules/@vscode/ripgrep/bin 2>/dev/null
+=== LoCoMo 会话级 n=153 R@5=0.961 R@10=0.987 R@20=1.000
+      multi-hop        n=  12 R@5=0.917 R@10=0.917 R@20=1.000
+      open-domain      n=  22 R@5=0.864 R@10=0.955 R@20=1.000
+      single-hop       n=  71 R@5=0.972 R@10=1.000 R@20=1.000
+      temporal         n=  48 R@5=1.000 R@10=1.000 R@20=1.000
+=== LoCoMo 轮次级(证据 dia_id) n=153 R@5=0.876 R@10=0.908 R@20=0.908
+      multi-hop        n=  12 R@5=0.583 R@10=0.583 R@20=0.583
+      open-domain      n=  22 R@5=0.591 R@10=0.682 R@20=0.682
+      single-hop       n=  71 R@5=0.986 R@10=0.986 R@20=0.986
+      temporal         n=  48 R@5=0.917 R@10=0.979 R@20=0.979
+--- open W8 23:01:48 ---
+!!!! 三队首轮（open W3/W5 两档）作废：BASE 漏 W4N2 env，非 open 分型走默认 W1/N3 不可比 !!!!
+====== 三队重发（BASE 补齐 W4N2）======
+
+====== 三队：P1 定档后分型 W/N 热扫 + R 花钱档 2026-11-21 23:02:10 ======
+--- open W3 23:02:10 ---
+=== LoCoMo 会话级 n=153 R@5=0.961 R@10=0.987 R@20=1.000
+      multi-hop        n=  12 R@5=0.917 R@10=0.917 R@20=1.000
+      open-domain      n=  22 R@5=0.864 R@10=0.955 R@20=1.000
+      single-hop       n=  71 R@5=0.972 R@10=1.000 R@20=1.000
+      temporal         n=  48 R@5=1.000 R@10=1.000 R@20=1.000
+=== LoCoMo 轮次级(证据 dia_id) n=153 R@5=0.882 R@10=0.928 R@20=0.928
+      multi-hop        n=  12 R@5=0.750 R@10=0.750 R@20=0.750
+      open-domain      n=  22 R@5=0.591 R@10=0.682 R@20=0.682
+      single-hop       n=  71 R@5=0.972 R@10=1.000 R@20=1.000
+      temporal         n=  48 R@5=0.917 R@10=0.979 R@20=0.979
+--- open W5 23:02:31 ---
+=== LoCoMo 会话级 n=153 R@5=0.961 R@10=0.987 R@20=1.000
+      multi-hop        n=  12 R@5=0.917 R@10=0.917 R@20=1.000
+      open-domain      n=  22 R@5=0.864 R@10=0.955 R@20=1.000
+      single-hop       n=  71 R@5=0.972 R@10=1.000 R@20=1.000
+      temporal         n=  48 R@5=1.000 R@10=1.000 R@20=1.000
+=== LoCoMo 轮次级(证据 dia_id) n=153 R@5=0.882 R@10=0.928 R@20=0.928
+      multi-hop        n=  12 R@5=0.750 R@10=0.750 R@20=0.750
+      open-domain      n=  22 R@5=0.591 R@10=0.682 R@20=0.682
+      single-hop       n=  71 R@5=0.972 R@10=1.000 R@20=1.000
+      temporal         n=  48 R@5=0.917 R@10=0.979 R@20=0.979
+--- open W6 23:02:53 ---
+=== LoCoMo 会话级 n=153 R@5=0.961 R@10=0.987 R@20=1.000
+      multi-hop        n=  12 R@5=0.917 R@10=0.917 R@20=1.000
+      open-domain      n=  22 R@5=0.864 R@10=0.955 R@20=1.000
+      single-hop       n=  71 R@5=0.972 R@10=1.000 R@20=1.000
+      temporal         n=  48 R@5=1.000 R@10=1.000 R@20=1.000
+=== LoCoMo 轮次级(证据 dia_id) n=153 R@5=0.882 R@10=0.928 R@20=0.928
+      multi-hop        n=  12 R@5=0.750 R@10=0.750 R@20=0.750
+      open-domain      n=  22 R@5=0.591 R@10=0.682 R@20=0.682
+      single-hop       n=  71 R@5=0.972 R@10=1.000 R@20=1.000
+      temporal         n=  48 R@5=0.917 R@10=0.979 R@20=0.979
+--- open W8 23:03:14 ---
+=== LoCoMo 会话级 n=153 R@5=0.961 R@10=0.987 R@20=1.000
+      multi-hop        n=  12 R@5=0.917 R@10=0.917 R@20=1.000
+      open-domain      n=  22 R@5=0.864 R@10=0.955 R@20=1.000
+      single-hop       n=  71 R@5=0.972 R@10=1.000 R@20=1.000
+      temporal         n=  48 R@5=1.000 R@10=1.000 R@20=1.000
+=== LoCoMo 轮次级(证据 dia_id) n=153 R@5=0.882 R@10=0.928 R@20=0.928
+      multi-hop        n=  12 R@5=0.750 R@10=0.750 R@20=0.750
+      open-domain      n=  22 R@5=0.591 R@10=0.682 R@20=0.682
+      single-hop       n=  71 R@5=0.972 R@10=1.000 R@20=1.000
+      temporal         n=  48 R@5=0.917 R@10=0.979 R@20=0.979
+--- open N1 23:03:37 ---
+=== LoCoMo 会话级 n=153 R@5=0.961 R@10=0.987 R@20=1.000
+      multi-hop        n=  12 R@5=0.917 R@10=0.917 R@20=1.000
+      open-domain      n=  22 R@5=0.864 R@10=0.955 R@20=1.000
+      single-hop       n=  71 R@5=0.972 R@10=1.000 R@20=1.000
+      temporal         n=  48 R@5=1.000 R@10=1.000 R@20=1.000
+=== LoCoMo 轮次级(证据 dia_id) n=153 R@5=0.876 R@10=0.928 R@20=0.928
+      multi-hop        n=  12 R@5=0.750 R@10=0.750 R@20=0.750
+      open-domain      n=  22 R@5=0.545 R@10=0.682 R@20=0.682
+      single-hop       n=  71 R@5=0.972 R@10=1.000 R@20=1.000
+      temporal         n=  48 R@5=0.917 R@10=0.979 R@20=0.979
+--- open N3 23:03:59 ---
+=== LoCoMo 会话级 n=153 R@5=0.961 R@10=0.987 R@20=1.000
+      multi-hop        n=  12 R@5=0.917 R@10=0.917 R@20=1.000
+      open-domain      n=  22 R@5=0.864 R@10=0.955 R@20=1.000
+      single-hop       n=  71 R@5=0.972 R@10=1.000 R@20=1.000
+      temporal         n=  48 R@5=1.000 R@10=1.000 R@20=1.000
+=== LoCoMo 轮次级(证据 dia_id) n=153 R@5=0.895 R@10=0.928 R@20=0.928
+      multi-hop        n=  12 R@5=0.750 R@10=0.750 R@20=0.750
+      open-domain      n=  22 R@5=0.682 R@10=0.682 R@20=0.682
+      single-hop       n=  71 R@5=0.972 R@10=1.000 R@20=1.000
+      temporal         n=  48 R@5=0.917 R@10=0.979 R@20=0.979
+--- open N4 23:04:20 ---
+=== LoCoMo 会话级 n=153 R@5=0.961 R@10=0.987 R@20=1.000
+      multi-hop        n=  12 R@5=0.917 R@10=0.917 R@20=1.000
+      open-domain      n=  22 R@5=0.864 R@10=0.955 R@20=1.000
+      single-hop       n=  71 R@5=0.972 R@10=1.000 R@20=1.000
+      temporal         n=  48 R@5=1.000 R@10=1.000 R@20=1.000
+=== LoCoMo 轮次级(证据 dia_id) n=153 R@5=0.895 R@10=0.928 R@20=0.928
+      multi-hop        n=  12 R@5=0.750 R@10=0.750 R@20=0.750
+      open-domain      n=  22 R@5=0.682 R@10=0.682 R@20=0.682
+      single-hop       n=  71 R@5=0.972 R@10=1.000 R@20=1.000
+      temporal         n=  48 R@5=0.917 R@10=0.979 R@20=0.979
+--- open W6N1 23:04:42 ---
+=== LoCoMo 会话级 n=153 R@5=0.961 R@10=0.987 R@20=1.000
+      multi-hop        n=  12 R@5=0.917 R@10=0.917 R@20=1.000
+      open-domain      n=  22 R@5=0.864 R@10=0.955 R@20=1.000
+      single-hop       n=  71 R@5=0.972 R@10=1.000 R@20=1.000
+      temporal         n=  48 R@5=1.000 R@10=1.000 R@20=1.000
+=== LoCoMo 轮次级(证据 dia_id) n=153 R@5=0.876 R@10=0.928 R@20=0.928
+      multi-hop        n=  12 R@5=0.750 R@10=0.750 R@20=0.750
+      open-domain      n=  22 R@5=0.545 R@10=0.682 R@20=0.682
+      single-hop       n=  71 R@5=0.972 R@10=1.000 R@20=1.000
+      temporal         n=  48 R@5=0.917 R@10=0.979 R@20=0.979
+--- open W6N3 23:05:04 ---
+=== LoCoMo 会话级 n=153 R@5=0.961 R@10=0.987 R@20=1.000
+      multi-hop        n=  12 R@5=0.917 R@10=0.917 R@20=1.000
+      open-domain      n=  22 R@5=0.864 R@10=0.955 R@20=1.000
+      single-hop       n=  71 R@5=0.972 R@10=1.000 R@20=1.000
+      temporal         n=  48 R@5=1.000 R@10=1.000 R@20=1.000
+=== LoCoMo 轮次级(证据 dia_id) n=153 R@5=0.889 R@10=0.928 R@20=0.928
+      multi-hop        n=  12 R@5=0.750 R@10=0.750 R@20=0.750
+      open-domain      n=  22 R@5=0.636 R@10=0.682 R@20=0.682
+      single-hop       n=  71 R@5=0.972 R@10=1.000 R@20=1.000
+      temporal         n=  48 R@5=0.917 R@10=0.979 R@20=0.979
+--- multi W6 23:05:26 ---
+=== LoCoMo 会话级 n=153 R@5=0.961 R@10=0.987 R@20=1.000
+      multi-hop        n=  12 R@5=0.917 R@10=0.917 R@20=1.000
+      open-domain      n=  22 R@5=0.864 R@10=0.955 R@20=1.000
+      single-hop       n=  71 R@5=0.972 R@10=1.000 R@20=1.000
+      temporal         n=  48 R@5=1.000 R@10=1.000 R@20=1.000
+=== LoCoMo 轮次级(证据 dia_id) n=153 R@5=0.876 R@10=0.928 R@20=0.928
+      multi-hop        n=  12 R@5=0.667 R@10=0.750 R@20=0.750
+      open-domain      n=  22 R@5=0.591 R@10=0.682 R@20=0.682
+      single-hop       n=  71 R@5=0.972 R@10=1.000 R@20=1.000
+      temporal         n=  48 R@5=0.917 R@10=0.979 R@20=0.979
+--- tempo W6 23:05:49 ---
+=== LoCoMo 会话级 n=153 R@5=0.961 R@10=0.987 R@20=1.000
+      multi-hop        n=  12 R@5=0.917 R@10=0.917 R@20=1.000
+      open-domain      n=  22 R@5=0.864 R@10=0.955 R@20=1.000
+      single-hop       n=  71 R@5=0.972 R@10=1.000 R@20=1.000
+      temporal         n=  48 R@5=1.000 R@10=1.000 R@20=1.000
+=== LoCoMo 轮次级(证据 dia_id) n=153 R@5=0.882 R@10=0.922 R@20=0.928
+      multi-hop        n=  12 R@5=0.750 R@10=0.750 R@20=0.750
+      open-domain      n=  22 R@5=0.591 R@10=0.682 R@20=0.682
+      single-hop       n=  71 R@5=0.972 R@10=1.000 R@20=1.000
+      temporal         n=  48 R@5=0.917 R@10=0.958 R@20=0.979
+--- tempo W3 23:06:10 ---
+=== LoCoMo 会话级 n=153 R@5=0.961 R@10=0.987 R@20=1.000
+      multi-hop        n=  12 R@5=0.917 R@10=0.917 R@20=1.000
+      open-domain      n=  22 R@5=0.864 R@10=0.955 R@20=1.000
+      single-hop       n=  71 R@5=0.972 R@10=1.000 R@20=1.000
+      temporal         n=  48 R@5=1.000 R@10=1.000 R@20=1.000
+=== LoCoMo 轮次级(证据 dia_id) n=153 R@5=0.882 R@10=0.928 R@20=0.928
+      multi-hop        n=  12 R@5=0.750 R@10=0.750 R@20=0.750
+      open-domain      n=  22 R@5=0.591 R@10=0.682 R@20=0.682
+      single-hop       n=  71 R@5=0.972 R@10=1.000 R@20=1.000
+      temporal         n=  48 R@5=0.917 R@10=0.979 R@20=0.979
+--- open R20 23:06:32 ---
+=== LoCoMo 会话级 n=153 R@5=0.961 R@10=0.987 R@20=1.000
+      multi-hop        n=  12 R@5=0.917 R@10=0.917 R@20=1.000
+      open-domain      n=  22 R@5=0.864 R@10=0.955 R@20=1.000
+      single-hop       n=  71 R@5=0.972 R@10=1.000 R@20=1.000
+      temporal         n=  48 R@5=1.000 R@10=1.000 R@20=1.000
+=== LoCoMo 轮次级(证据 dia_id) n=153 R@5=0.882 R@10=0.928 R@20=0.928
+      multi-hop        n=  12 R@5=0.750 R@10=0.750 R@20=0.750
+      open-domain      n=  22 R@5=0.591 R@10=0.682 R@20=0.682
+      single-hop       n=  71 R@5=0.972 R@10=1.000 R@20=1.000
+      temporal         n=  48 R@5=0.917 R@10=0.979 R@20=0.979
+--- open R24 23:06:53 ---
+=== LoCoMo 会话级 n=153 R@5=0.961 R@10=0.987 R@20=1.000
+      multi-hop        n=  12 R@5=0.917 R@10=0.917 R@20=1.000
+      open-domain      n=  22 R@5=0.864 R@10=0.955 R@20=1.000
+      single-hop       n=  71 R@5=0.972 R@10=1.000 R@20=1.000
+      temporal         n=  48 R@5=1.000 R@10=1.000 R@20=1.000
+=== LoCoMo 轮次级(证据 dia_id) n=153 R@5=0.889 R@10=0.928 R@20=0.928
+      multi-hop        n=  12 R@5=0.750 R@10=0.750 R@20=0.750
+      open-domain      n=  22 R@5=0.636 R@10=0.682 R@20=0.682
+      single-hop       n=  71 R@5=0.972 R@10=1.000 R@20=1.000
+      temporal         n=  48 R@5=0.917 R@10=0.979 R@20=0.979
+--- multi R24 23:07:15 ---
+=== LoCoMo 会话级 n=153 R@5=0.961 R@10=0.987 R@20=1.000
+      multi-hop        n=  12 R@5=0.917 R@10=0.917 R@20=1.000
+      open-domain      n=  22 R@5=0.864 R@10=0.955 R@20=1.000
+      single-hop       n=  71 R@5=0.972 R@10=1.000 R@20=1.000
+      temporal         n=  48 R@5=1.000 R@10=1.000 R@20=1.000
+=== LoCoMo 轮次级(证据 dia_id) n=153 R@5=0.869 R@10=0.922 R@20=0.922
+      multi-hop        n=  12 R@5=0.583 R@10=0.667 R@20=0.667
+      open-domain      n=  22 R@5=0.591 R@10=0.682 R@20=0.682
+      single-hop       n=  71 R@5=0.972 R@10=1.000 R@20=1.000
+      temporal         n=  48 R@5=0.917 R@10=0.979 R@20=0.979
+--- tempo R12 23:07:37 ---
+=== LoCoMo 会话级 n=153 R@5=0.961 R@10=0.987 R@20=1.000
+      multi-hop        n=  12 R@5=0.917 R@10=0.917 R@20=1.000
+      open-domain      n=  22 R@5=0.864 R@10=0.955 R@20=1.000
+      single-hop       n=  71 R@5=0.972 R@10=1.000 R@20=1.000
+      temporal         n=  48 R@5=1.000 R@10=1.000 R@20=1.000
+=== LoCoMo 轮次级(证据 dia_id) n=153 R@5=0.869 R@10=0.922 R@20=0.928
+      multi-hop        n=  12 R@5=0.750 R@10=0.750 R@20=0.750
+      open-domain      n=  22 R@5=0.591 R@10=0.682 R@20=0.682
+      single-hop       n=  71 R@5=0.972 R@10=1.000 R@20=1.000
+      temporal         n=  48 R@5=0.875 R@10=0.958 R@20=0.979
+--- tempo R20 23:07:58 ---
+=== LoCoMo 会话级 n=153 R@5=0.961 R@10=0.987 R@20=1.000
+      multi-hop        n=  12 R@5=0.917 R@10=0.917 R@20=1.000
+      open-domain      n=  22 R@5=0.864 R@10=0.955 R@20=1.000
+      single-hop       n=  71 R@5=0.972 R@10=1.000 R@20=1.000
+      temporal         n=  48 R@5=1.000 R@10=1.000 R@20=1.000
+=== LoCoMo 轮次级(证据 dia_id) n=153 R@5=0.882 R@10=0.928 R@20=0.928
+      multi-hop        n=  12 R@5=0.750 R@10=0.750 R@20=0.750
+      open-domain      n=  22 R@5=0.591 R@10=0.682 R@20=0.682
+      single-hop       n=  71 R@5=0.972 R@10=1.000 R@20=1.000
+      temporal         n=  48 R@5=0.917 R@10=0.979 R@20=0.979
+====== 三队收官 2026-11-21 23:10:02 ======
+
+====== 四队：open N3 确认 + N×R 叠加 + R 上探 2026-11-21 23:19:44 ======
+--- open N3R24 23:19:44 ---
+=== LoCoMo 会话级 n=153 R@5=0.961 R@10=0.987 R@20=1.000
+      multi-hop        n=  12 R@5=0.917 R@10=0.917 R@20=1.000
+      open-domain      n=  22 R@5=0.864 R@10=0.955 R@20=1.000
+      single-hop       n=  71 R@5=0.972 R@10=1.000 R@20=1.000
+      temporal         n=  48 R@5=1.000 R@10=1.000 R@20=1.000
+=== LoCoMo 轮次级(证据 dia_id) n=153 R@5=0.895 R@10=0.928 R@20=0.928
+      multi-hop        n=  12 R@5=0.750 R@10=0.750 R@20=0.750
+      open-domain      n=  22 R@5=0.682 R@10=0.682 R@20=0.682
+      single-hop       n=  71 R@5=0.972 R@10=1.000 R@20=1.000
+      temporal         n=  48 R@5=0.917 R@10=0.979 R@20=0.979
+--- open N4R24 23:20:05 ---
+=== LoCoMo 会话级 n=153 R@5=0.961 R@10=0.987 R@20=1.000
+      multi-hop        n=  12 R@5=0.917 R@10=0.917 R@20=1.000
+      open-domain      n=  22 R@5=0.864 R@10=0.955 R@20=1.000
+      single-hop       n=  71 R@5=0.972 R@10=1.000 R@20=1.000
+      temporal         n=  48 R@5=1.000 R@10=1.000 R@20=1.000
+=== LoCoMo 轮次级(证据 dia_id) n=153 R@5=0.895 R@10=0.928 R@20=0.928
+      multi-hop        n=  12 R@5=0.750 R@10=0.750 R@20=0.750
+      open-domain      n=  22 R@5=0.682 R@10=0.682 R@20=0.682
+      single-hop       n=  71 R@5=0.972 R@10=1.000 R@20=1.000
+      temporal         n=  48 R@5=0.917 R@10=0.979 R@20=0.979
+--- open N3R20 23:20:27 ---
+=== LoCoMo 会话级 n=153 R@5=0.961 R@10=0.987 R@20=1.000
+      multi-hop        n=  12 R@5=0.917 R@10=0.917 R@20=1.000
+      open-domain      n=  22 R@5=0.864 R@10=0.955 R@20=1.000
+      single-hop       n=  71 R@5=0.972 R@10=1.000 R@20=1.000
+      temporal         n=  48 R@5=1.000 R@10=1.000 R@20=1.000
+=== LoCoMo 轮次级(证据 dia_id) n=153 R@5=0.882 R@10=0.928 R@20=0.928
+      multi-hop        n=  12 R@5=0.750 R@10=0.750 R@20=0.750
+      open-domain      n=  22 R@5=0.591 R@10=0.682 R@20=0.682
+      single-hop       n=  71 R@5=0.972 R@10=1.000 R@20=1.000
+      temporal         n=  48 R@5=0.917 R@10=0.979 R@20=0.979
+--- open N3R28 23:20:49 ---
+=== LoCoMo 会话级 n=153 R@5=0.961 R@10=0.987 R@20=1.000
+      multi-hop        n=  12 R@5=0.917 R@10=0.917 R@20=1.000
+      open-domain      n=  22 R@5=0.864 R@10=0.955 R@20=1.000
+      single-hop       n=  71 R@5=0.972 R@10=1.000 R@20=1.000
+      temporal         n=  48 R@5=1.000 R@10=1.000 R@20=1.000
+=== LoCoMo 轮次级(证据 dia_id) n=153 R@5=0.889 R@10=0.928 R@20=0.928
+      multi-hop        n=  12 R@5=0.750 R@10=0.750 R@20=0.750
+      open-domain      n=  22 R@5=0.636 R@10=0.682 R@20=0.682
+      single-hop       n=  71 R@5=0.972 R@10=1.000 R@20=1.000
+      temporal         n=  48 R@5=0.917 R@10=0.979 R@20=0.979
+--- open N3R32 23:22:06 ---
+=== LoCoMo 会话级 n=153 R@5=0.961 R@10=0.987 R@20=1.000
+      multi-hop        n=  12 R@5=0.917 R@10=0.917 R@20=1.000
+      open-domain      n=  22 R@5=0.864 R@10=0.955 R@20=1.000
+      single-hop       n=  71 R@5=0.972 R@10=1.000 R@20=1.000
+      temporal         n=  48 R@5=1.000 R@10=1.000 R@20=1.000
+=== LoCoMo 轮次级(证据 dia_id) n=153 R@5=0.895 R@10=0.928 R@20=0.928
+      multi-hop        n=  12 R@5=0.750 R@10=0.750 R@20=0.750
+      open-domain      n=  22 R@5=0.682 R@10=0.682 R@20=0.682
+      single-hop       n=  71 R@5=0.972 R@10=1.000 R@20=1.000
+      temporal         n=  48 R@5=0.917 R@10=0.979 R@20=0.979
+====== 四队收官 2026-11-21 23:23:20 ======
+
+====== 五队：N3R24 定档 + ADJ 热扫 + GASK4 探针 2026-11-21 23:25:51 ======
+--- N3R24 ADJ.3 23:25:51 ---
+=== LoCoMo 会话级 n=153 R@5=0.961 R@10=0.987 R@20=1.000
+      multi-hop        n=  12 R@5=0.917 R@10=0.917 R@20=1.000
+      open-domain      n=  22 R@5=0.864 R@10=0.955 R@20=1.000
+      single-hop       n=  71 R@5=0.972 R@10=1.000 R@20=1.000
+      temporal         n=  48 R@5=1.000 R@10=1.000 R@20=1.000
+=== LoCoMo 轮次级(证据 dia_id) n=153 R@5=0.889 R@10=0.922 R@20=0.928
+      multi-hop        n=  12 R@5=0.667 R@10=0.750 R@20=0.750
+      open-domain      n=  22 R@5=0.682 R@10=0.682 R@20=0.682
+      single-hop       n=  71 R@5=0.972 R@10=1.000 R@20=1.000
+      temporal         n=  48 R@5=0.917 R@10=0.958 R@20=0.979
+--- N3R24 ADJ.8 23:26:15 ---
+=== LoCoMo 会话级 n=153 R@5=0.961 R@10=0.987 R@20=1.000
+      multi-hop        n=  12 R@5=0.917 R@10=0.917 R@20=1.000
+      open-domain      n=  22 R@5=0.864 R@10=0.955 R@20=1.000
+      single-hop       n=  71 R@5=0.972 R@10=1.000 R@20=1.000
+      temporal         n=  48 R@5=1.000 R@10=1.000 R@20=1.000
+=== LoCoMo 轮次级(证据 dia_id) n=153 R@5=0.869 R@10=0.922 R@20=0.928
+      multi-hop        n=  12 R@5=0.583 R@10=0.750 R@20=0.750
+      open-domain      n=  22 R@5=0.682 R@10=0.682 R@20=0.682
+      single-hop       n=  71 R@5=0.972 R@10=1.000 R@20=1.000
+      temporal         n=  48 R@5=0.875 R@10=0.958 R@20=0.979
+--- N3R24 G4N3 23:26:38 ---
+=== LoCoMo 会话级 n=153 R@5=0.961 R@10=0.987 R@20=1.000
+      multi-hop        n=  12 R@5=0.917 R@10=0.917 R@20=1.000
+      open-domain      n=  22 R@5=0.864 R@10=0.955 R@20=1.000
+      single-hop       n=  71 R@5=0.972 R@10=1.000 R@20=1.000
+      temporal         n=  48 R@5=1.000 R@10=1.000 R@20=1.000
+=== LoCoMo 轮次级(证据 dia_id) n=153 R@5=0.895 R@10=0.928 R@20=0.928
+      multi-hop        n=  12 R@5=0.750 R@10=0.750 R@20=0.750
+      open-domain      n=  22 R@5=0.682 R@10=0.682 R@20=0.682
+      single-hop       n=  71 R@5=0.972 R@10=1.000 R@20=1.000
+      temporal         n=  48 R@5=0.917 R@10=0.979 R@20=0.979
+--- N4R24 G4N4 23:27:00 ---
+=== LoCoMo 会话级 n=153 R@5=0.961 R@10=0.987 R@20=1.000
+      multi-hop        n=  12 R@5=0.917 R@10=0.917 R@20=1.000
+      open-domain      n=  22 R@5=0.864 R@10=0.955 R@20=1.000
+      single-hop       n=  71 R@5=0.972 R@10=1.000 R@20=1.000
+      temporal         n=  48 R@5=1.000 R@10=1.000 R@20=1.000
+=== LoCoMo 轮次级(证据 dia_id) n=153 R@5=0.895 R@10=0.928 R@20=0.928
+      multi-hop        n=  12 R@5=0.750 R@10=0.750 R@20=0.750
+      open-domain      n=  22 R@5=0.682 R@10=0.682 R@20=0.682
+      single-hop       n=  71 R@5=0.972 R@10=1.000 R@20=1.000
+      temporal         n=  48 R@5=0.917 R@10=0.979 R@20=0.979
+====== 五队收官 2026-11-21 23:27:23 ======
+
+====== 六队：GASK 进键修复后复跑+G4 真测 2026-11-21 23:42:51 ======
+--- 键修复基线复跑 23:42:51 ---
+=== LoCoMo 会话级 n=153 R@5=0.961 R@10=0.987 R@20=1.000
+      multi-hop        n=  12 R@5=0.917 R@10=0.917 R@20=1.000
+      open-domain      n=  22 R@5=0.864 R@10=0.955 R@20=1.000
+      single-hop       n=  71 R@5=0.972 R@10=1.000 R@20=1.000
+      temporal         n=  48 R@5=1.000 R@10=1.000 R@20=1.000
+=== LoCoMo 轮次级(证据 dia_id) n=153 R@5=0.895 R@10=0.928 R@20=0.928
+      multi-hop        n=  12 R@5=0.750 R@10=0.750 R@20=0.750
+      open-domain      n=  22 R@5=0.682 R@10=0.682 R@20=0.682
+      single-hop       n=  71 R@5=0.972 R@10=1.000 R@20=1.000
+      temporal         n=  48 R@5=0.917 R@10=0.979 R@20=0.979
+--- G4 真测 23:57:54 ---
+=== LoCoMo 会话级 n=153 R@5=0.961 R@10=0.987 R@20=1.000
+      multi-hop        n=  12 R@5=0.917 R@10=0.917 R@20=1.000
+      open-domain      n=  22 R@5=0.864 R@10=0.955 R@20=1.000
+      single-hop       n=  71 R@5=0.972 R@10=1.000 R@20=1.000
+      temporal         n=  48 R@5=1.000 R@10=1.000 R@20=1.000
+=== LoCoMo 轮次级(证据 dia_id) n=153 R@5=0.889 R@10=0.922 R@20=0.922
+      multi-hop        n=  12 R@5=0.667 R@10=0.750 R@20=0.750
+      open-domain      n=  22 R@5=0.682 R@10=0.682 R@20=0.682
+      single-hop       n=  71 R@5=0.972 R@10=0.986 R@20=0.986
+      temporal         n=  48 R@5=0.917 R@10=0.979 R@20=0.979
+--- G4 N4 00:07:46 ---
+=== LoCoMo 会话级 n=153 R@5=0.961 R@10=0.987 R@20=1.000
+      multi-hop        n=  12 R@5=0.917 R@10=0.917 R@20=1.000
+      open-domain      n=  22 R@5=0.864 R@10=0.955 R@20=1.000
+      single-hop       n=  71 R@5=0.972 R@10=1.000 R@20=1.000
+      temporal         n=  48 R@5=1.000 R@10=1.000 R@20=1.000
+=== LoCoMo 轮次级(证据 dia_id) n=153 R@5=0.889 R@10=0.922 R@20=0.922
+      multi-hop        n=  12 R@5=0.667 R@10=0.750 R@20=0.750
+      open-domain      n=  22 R@5=0.682 R@10=0.682 R@20=0.682
+      single-hop       n=  71 R@5=0.972 R@10=0.986 R@20=0.986
+      temporal         n=  48 R@5=0.917 R@10=0.979 R@20=0.979
+====== 六队收官 2026-11-22 00:08:08 ======
+
+====== 七队：JUMP 两跳通道 2026-11-22 00:16:51 ======
+--- JUMP on 00:16:51 ---
+=== LoCoMo 会话级 n=153 R@5=0.961 R@10=0.987 R@20=1.000
+      multi-hop        n=  12 R@5=0.917 R@10=0.917 R@20=1.000
+      open-domain      n=  22 R@5=0.864 R@10=0.955 R@20=1.000
+      single-hop       n=  71 R@5=0.972 R@10=1.000 R@20=1.000
+      temporal         n=  48 R@5=1.000 R@10=1.000 R@20=1.000
+=== LoCoMo 轮次级(证据 dia_id) n=153 R@5=0.876 R@10=0.928 R@20=0.928
+      multi-hop        n=  12 R@5=0.583 R@10=0.667 R@20=0.667
+      open-domain      n=  22 R@5=0.636 R@10=0.727 R@20=0.727
+      single-hop       n=  71 R@5=0.972 R@10=1.000 R@20=1.000
+      temporal         n=  48 R@5=0.917 R@10=0.979 R@20=0.979
+--- JUMP b40t50 00:21:37 ---
+=== LoCoMo 会话级 n=153 R@5=0.961 R@10=0.987 R@20=1.000
+      multi-hop        n=  12 R@5=0.917 R@10=0.917 R@20=1.000
+      open-domain      n=  22 R@5=0.864 R@10=0.955 R@20=1.000
+      single-hop       n=  71 R@5=0.972 R@10=1.000 R@20=1.000
+      temporal         n=  48 R@5=1.000 R@10=1.000 R@20=1.000
+=== LoCoMo 轮次级(证据 dia_id) n=153 R@5=0.876 R@10=0.922 R@20=0.922
+      multi-hop        n=  12 R@5=0.500 R@10=0.583 R@20=0.583
+      open-domain      n=  22 R@5=0.682 R@10=0.727 R@20=0.727
+      single-hop       n=  71 R@5=0.972 R@10=1.000 R@20=1.000
+      temporal         n=  48 R@5=0.917 R@10=0.979 R@20=0.979
+====== 七队收官 2026-11-22 00:25:42 ======

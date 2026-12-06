@@ -1,0 +1,31 @@
+# 拉仓+emb 收尾批（2026-10-17 00:13-00:24）
+
+## 战果
+
+- **PULLS3 五仓零失败**（token 通道 0dcloud，20 秒全拉完）：
+  - anthropics/anthropic-sdk-python（2602 py）
+  - modelcontextprotocol/python-sdk（870 py，MCP 官方 SDK 补位）
+  - frida/frida-tools（35 py）
+  - hasherezade/pe-bear（93 cpp）
+  - NationalSecurityAgency/ghidra（15999 源文件，逆向主炮源码入库）
+- **strands emb 段销账**：4806 chunks 全嵌（挂账清零）
+- **code.db 终账**：806 仓（fts 806 / emb 806 全齐）/ chunks 205.0 万 / chunk-emb 397,890 / doc-emb 96,308 / 15.51GB
+- 检索验证：ghidra headless query 官方 doc 首位命中；MCP transport query fastmcp 命中
+- 环境全恢复：bonsai 18087 就绪 / qemb 降 CPU / rr4b 停 / bge 18088
+
+## 过程事故与自愈
+
+1. **双命令挤终端**：两个非阻塞发车抢同一终端，llm stop 与 heredoc 混流——事后验证实际都执行了（bonsai 确实停了）
+2. **strands emb2 被 KeyboardInterrupt 掐**（atexit 栈实证）+ **build-emb 撞 database is locked rc=1**——接力链自愈：bfts→emb2-2→emb-2 串行重跑，增量续传补齐全部缺口，CHAIN DONE 00:23:48
+3. 教训固化：**SQLite 写锁下多段入库必须一链串行**（终端 4 的 emb 与终端 3 接力链空窗撞锁是根因），后续大批一律单链 && 到底
+
+## token 通道模板（正式版）
+
+```bash
+T=$(cat ~/.config/gh_pull_token); U=anjian-a11y
+git clone --depth 1 -c http.proxy=http://127.0.0.1:17891 \
+  "https://$U:$T@github.com/<org>/<repo>.git" <org>_<repo>
+sed -i "s#https://[^@]*@#https://github.com/#" <dir>/.git/config  # 抹凭据
+```
+
+实测 5 仓 20 秒（ghidra 大仓也秒级），今后拉仓默认此通道。

@@ -1,0 +1,4 @@
+IndAlok_rzweb 蒸馏完成 20261029-053915
+产物: ~/bigdata2/code_src/IndAlok_rzweb/distill.md（60 行，5 节，0 TODO）
+取证: README.md、mcp/src/{server,engine,store,prompts,index}.ts、mcp/README.md、src/stores/{rizinStore,sessionStore}.ts、src/lib/rizin/{rizin.worker,contextStore}.ts、src/lib/context/briefing.ts、src/components/views/ScriptsView.tsx
+要点: MCP 19 工具面（读写 raw 三级权限闸）、.rzdb 修订链+park 断点续跑、function_briefing 复合读工具+paginate 硬上限、find_vulnerabilities 漏洞狩猎 prompt、坑=单 isolate 无锁不可中断+Node 22 门槛

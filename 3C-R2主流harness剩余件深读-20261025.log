@@ -1,0 +1,12 @@
+# 3C-R2 主流 harness 剩余件深读(codex/goose/nanobot)——2026-10-25 flash 档
+
+产物:~/lrn/out/harness_upgrade/digest_topics.md「3C-R2」节+候选池节(shell append 落盘,R3 并行追加不冲突)
+
+覆盖度盘点:三仓 Phase1 机制条目 100% 进过 PK 判定;补读 14 件(codex memories 3685/hooks 11730/board/roles/worktree/skills;goose agent.rs 2672/hooks 2330/ops 系列/tool_schema_normalize 1068/tool_monitor;nanobot subagent 951/memory 1318/recovery 940)。
+
+核心发现:
+1. PK 漏收件:中途消息注入(goose steer/nanobot _drain_pending+inbox/codex pending input 三家全共识,digest_minimal 列过但 PK 40 行未收)——已捞回,候选池首位
+2. 生态共识件 3 条:schema 上游修补(2/3)/中途消息注入(3/3)/hooks 事件系统(3/3),我们均无
+3. 候选池登记 6 条:steer 注入 +60 / 子代理四态结局+partial +40 / mem_digest 游标增量归档 +30 / 工具对压缩 +50 / worktree KEEP_COUNT +10 / schema 修补 +40
+
+值得抄判定:上 3 件(进候选池)/缓 4 件(全带触发线)/砍 7 件(产品形态或已有等价物)

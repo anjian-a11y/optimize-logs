@@ -1,0 +1,77 @@
+# harness 收官段：F-4 验收 + MCP 裁决 + GUI 战役立项
+时间：2026-10-25 深夜
+接续：B/D 线收官收尾+F-1 验收+基线考古+对照卷立项段
+
+## 一、F 批到账盘点（git 侧实证）
+
+- F-1 ✅ 3812fd8 验收治理三件（前段已收口 §二十一）
+- F-2 ✅ 75e5e74 循环边界三件（3G：退出闸账本/持久 shell 三件套/异常驱动截断）桩测 41/41；挂账：真端点 S2/S3 回归
+- F-3 ✅ 202886f 上下文工程四件（4E：七节 WM/确定性指导块/三层渐进披露/crewAI 对拍弃用）桩测 33/33；挂账：agent_mem/agent_skills 测试残留垃圾档
+- F-4 ✅ 54eb92c 工具面两件（5A）——本段验收，见下
+- F-5 KV/slot 观测四件：待发（考证结论 kv_unified 三链已定谳在 PHASE3F）
+
+## 二、F-4 验收（F-1 同款码上验收）
+
+commit 54eb92c，净 +252/-1（4343→4594 行），源 fastmcp + hexstrike 两仓机制移植。
+
+验收过程：
+1. 特征码全实证：_schema_audit :392 / _ERR_CLASSES :2396 / _ERR_STRATEGY :2444 / _err_heal :2449+挂点 :3186（回灌处单点收口）/ --schema-check CLI :4374
+2. 三连验：py_compile RC0 + --help RC0 + --schema-check RC0（漂移 0 条/兜底候选 1 条=ajobs，与 commit 声明一致）
+3. 桩测复跑：run/test_5a_toolface.py 26/26 全 ok（桩测这次在 run/ 下没丢——新纪律生效）
+4. 施工细节亮点：撞名自查（新校验函数原名 _schema_check 与 3812fd8 既有 Schema 闸撞名，自查后改 _schema_audit）
+5. 挂账：smoke_dp 4/10、smoke_s5 12/6 存量红（stash 对照实证非本次引入）——留合体回归时裁决，大概率 smoke 套件自身过时
+6. keep_abilities S1 按用户令暂缓（尾声省 token）
+
+验收结论：F-4 收口，码上四验全过。
+
+## 三、代码层面封版裁决（用户问"还需不需要加"）
+
+裁决：不加。理由：
+- 四梁全落（验收治理/循环健壮/上下文工程/工具面），机械闸覆盖的行为病各有闸，再立=过工程
+- 唯一代码独苗 3D-4 件2（code tag 补闭合 ~5 行）已由用户发车捎带
+- 尾声加大件风险>收益，真增量（MCP/多 agent/实战）归下战役
+- 收口路径：F-5+3D-4 → 垃圾档清理 → 合体 S 回归 → PHASE3G 基线对照
+
+## 四、MCP 不接入裁决（用户问 + 自判"还没插件仓有用"——判断成立）
+
+- bash 就是万能 MCP：MCP server 生态 90% 能力 CLI 可替代，接入=jsonrpc client 状态机成本换标准化名分
+- 常驻进程成本：每挂一 server 一常驻子进程，8G 环境吃不起；工具清单注入炸 SYS，与 F-3 件3 刚做的三层渐进披露瘦身（-2462 字节）反向对冲
+- 收编仓是机制内化（静态进码可桩测），MCP 是运行时外挂，与机械闸哲学相反
+- MCP 真价值两场景归下战役：多 agent 互通 / bonsai 能力 MCP server 化对外输出（优先做 server 不做 client）
+- 路线定论：插件仓继续收编消化，MCP 暂不接
+
+## 五、GUI 战役立项（PHASE3H 落档）
+
+用户定调："最后一套战役 = 搭 GUI"，且纠正为**桌面软件形态**（codex/zcode 那类，非 Web）。
+
+- 选型定死：Electron——zcode 本机实锤（crashpad 参数 prod=Electron、_ver=41.0.0 自供），ZCode 3.16.3 = Electron 41 打包；机器常驻双 Electron 扛得住
+- 面板 v0：对话流+工具卡/goal 发车台/fuse_log 时间线/S 系看板/delegate 树/检索面板——数据源全是现成落盘件（events jsonl/fuse_log/results.jsonl/journal+receipt）
+- 工程结构：主进程托管 bonsai 子进程，React 渲染（goose desktop+OpenHands 前端弹药已收编），后端零重写
+- 发车顺序：G-0 骨架→G-1 观测面→G-2 操控面→G-3 树面板→G-4 打包
+- 时机：收口三连完成后开打，新 token 周期主力干架构、2 亿 flash 烧前端粗活
+- 文档：~/lrn/out/harness_upgrade/PHASE3H.md 已立
+
+## 六、原创性口径（用户问"几乎全自写或重构吗"）
+
+定性：自主实现+机制借鉴（不说"重构"，重构是对自己旧码）。
+- 码纯自写 4594 行，源仓 TS/各风格 Python，物理上无逐字复制可能
+- 借鉴的是设计非代码：commit"同构"=机制相同实现自有
+- 独立工程判断铁证：hexstrike 概率评分无实据不入、crewAI 对拍三轴败即弃用
+- 比 industry 更诚实：每件标来源仓+行号锚点
+
+## 七、token 池状态（用户通报）
+
+主力剩 2000 万（F-4 收尾后）、flash 2 亿深水区、glm-5.3 3000 万已解禁（禁令上轮已删）。
+分工建议：flash 干 F-5+GUI 前端粗活；主力留给收口精细活；合体回归/G 对照烧本地 bonsai 不烧中转。
+
+## 遗留挂账汇总（截至本段）
+
+1. F-5 观测四件待发车（+3D-4 件2 捎带已在跑）
+2. F-3 垃圾档清理（agent_mem/agent_skills 测试残留）
+3. 合体 S 全套回归（顶点底片）
+4. PHASE3G 基线对照（2670c03 起服跑 S 系，keep_abilities :298 stub）
+5. smoke 存量红裁决（合体回归时）
+6. F-2 真端点 S2/S3 回归（引擎拉起后）
+7. 3B-5 B 段（key 到位）/3D-2.5/3B-3/3B-4 触发闸/3D-1 崩溃路径 gen_tok 盲区
+8. 中转站恢复后 deepseek-v4.1-flash 迁移对照（过拟合证伪）
+9. GUI 战役开打（新周期）

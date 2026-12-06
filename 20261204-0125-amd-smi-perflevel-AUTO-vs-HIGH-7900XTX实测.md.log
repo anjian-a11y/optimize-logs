@@ -1,0 +1,54 @@
+# amd-smi perf level：AUTO vs HIGH 实测（2026-12-04 01:25）
+
+## 起因
+用户问 `amd-smi metric -l` 看到 PERF_LEVEL=auto，锁更高档是不是更快。直接 A/B 实证。
+
+## 环境
+7900XTX 24G | ROCm 7.2.4 | amd-smi 26.2.1 | qwen38-27B @18087（DSpine+ngram 双草稿档）| bench1.py 三场景 × 2 轮，轮间 12s 冷却 | 同会话对照
+
+## 结果（tg t/s，大=快）
+
+| 场景 | AUTO | HIGH | HIGH 损失 |
+|---|---|---|---|
+| code | 135.1 / 151.7 | 126.4 / 128.9 | -7~-16% |
+| tools | 194.3 / 197.1 | 170.1 / 170.1 | -13% |
+| copy | 159.9 / 206.1 | 168.7 / 168.5 | -3~-18% |
+
+切回 AUTO 复跑 copy = 206.1（恢复高位，排除时段漂移）。
+
+## 机制（负载中频率抓拍）
+
+| 档位 | GFX CLK | MEM CLK | 功耗 |
+|---|---|---|---|
+| AUTO | 2636 MHz（max 2925） | 1249 MHz 满速 | 229 W |
+| HIGH | **1967 MHz** | — | **122 W** |
+
+**HIGH 不是锁最高频，是锁进保守固定运行点**：GFX 实跑频率比 AUTO 动态 boost 低 ~25%，功耗砍半。AUTO 的动态 DPM 在负载中自由爬频（2636/2925）+ MEM 满速，工作正常。THROTTLE_STATUS 常亮 THROTTLED 是常态标志（229W 远低于 355W 墙），非真节流。
+
+## 结论
+**保持 AUTO，勿锁 HIGH**。此卡（7900XTX + ROCm 7.2.4）上 HIGH 档全面慢 7-18%，反直觉但两轮稳定复现（HIGH 两轮 170.1/170.1、168.7/168.5 非噪声）。解锁其他档位（STABLE_PEAK / DETERMINISM）未测——若有人想试，同口径 bench1.py 复测即可。
+
+## 附带发现（顺手记）
+- 18087 端口监听者是两个 socat 转发（tailscale 100.x.x.x + LAN 192.168.x.x），llama-server 本体绑 127.0.0.1:18087——本体死了 socat 仍在听，TCP 收连接但 HTTP 空回复（"Empty reply"）。凌晨 llama-server 曾挂，已 `llm start 27b` 拉回
+- bench1.py BASE 硬编码 127.0.0.1，从外网 IP 测要改
+
+## 附录（1204 02:00 追记）：凌晨"服务挂掉"与两次桌面死机真凶 = VRAM/主存双重 OOM
+
+journalctl 排查结论，两次桌面死同一模式：
+
+1. 27b 满配吃 23.9G/24.5G，平时只给 GNOME 剩 701MB
+2. bench 连打 → KV 随 ctx 131072 扩容 + ngram 重建 → VRAM 冲顶 → amdgpu 溢 GTT（`svm_range_evict_svm_bo_worker` hogged CPU ×19 为证）
+3. GNOME 命令提交拿不到内存 → `[drm] *ERROR* Not enough memory for command submission!` → gnome-shell/Xwayland/trae 显存上下文 fini → 桌面冻结
+4. 00:53 那次叠加**全局主存 OOM**：llama-server 主存侧钉 9.5G（TTM pinned，`oom_reaper: unable to reap`）→ 内核杀了 llama-server（PID 423278）——**凌晨"服务自己挂"真凶 = OOM killer 处决，非 llama-server 崩溃**
+
+时间线：00:53 第一次（OOM 杀 27b）→ 01:17 第二次（桌面自己缓回来）。
+
+### 处置（用户裁定）
+- ctx 131072 → **122880**（[llamasrv_27b.sh](file://~/lrn/ai/llamasrv_27b.sh) 默认值改，agent 压缩线从 /props 动态读自动跟 104448）；`LLM27_CTX=131072` 可临时起 128k
+- 实测生效：ctx=122880，FREE_VRAM 701→953MB（+252MB）
+- 残余风险知情保留：953MB 仍薄，bench/长负载下桌面仍可能冻结（冻结时 27b 本身不受损，完事自己缓回）；桌面冻结 ≠ 需要重启，先等 1-2 分钟
+
+### 防呆（夜跑长任务照做）
+- 重负载前 `amd-smi metric | grep FREE_VRAM` 确认 >800MB
+- 27b "挂了"先 `journalctl -k --since "-1h" | grep -iE "oom|Not enough memory"`——OOM 处决和崩溃处置不同（OOM = 减载；崩溃 = 查日志栈）
+- `llm stop` 无参有 bug（报"行 360: PORT: 数组下标不正确"），停 27b 必须显式 `llm stop 27b`

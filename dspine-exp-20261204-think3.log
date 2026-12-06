@@ -1,0 +1,23 @@
+### spec: drafts=dflash n=8 m=48 ub=192 KV=q8_0/q4_0 minacc=0.05/0.15 probe<=256
+--- arm A: think, max_tokens=16384
+A-think0   p=79     pp=54    tg=79.2  acc=0.2846  meanlen=0.35  gen=16384 draft=46640 wall=  208s
+A-think1   p=72     pp=100   tg=118.2 acc=0.4287  meanlen=0.50  gen=1450  draft=2925 wall=   13s
+A-think2   p=67     pp=85    tg=71.7  acc=0.2552  meanlen=0.32  gen=16384 draft=50892 wall=  229s
+A-think3   p=70     pp=95    tg=87.4  acc=0.2965  meanlen=0.36  gen=720   draft=1980 wall=    9s
+A-think4   p=65     pp=80    tg=92.2  acc=0.3230  meanlen=0.39  gen=3818  draft=9795 wall=   42s
+A-think5   p=67     pp=86    tg=83.7  acc=0.2939  meanlen=0.36  gen=7801  draft=21630 wall=   94s
+--- arm B: think, max_tokens=500 (短思考)
+B-think500_0 p=79     pp=105   tg=67.6  acc=0.2137  meanlen=0.28  gen=500   draft=1778 wall=    8s
+B-think500_1 p=72     pp=90    tg=94.1  acc=0.3294  meanlen=0.40  gen=500   draft=1257 wall=    6s
+B-think500_2 p=67     pp=77    tg=50.6  acc=0.1435  meanlen=0.21  gen=500   draft=2363 wall=   10s
+B-think500_3 p=70     pp=86    tg=71.6  acc=0.2316  meanlen=0.30  gen=500   draft=1671 wall=    7s
+B-think500_4 p=65     pp=69    tg=86.1  acc=0.2934  meanlen=0.36  gen=500   draft=1384 wall=    6s
+B-think500_5 p=67     pp=75    tg=89.8  acc=0.3094  meanlen=0.38  gen=500   draft=1325 wall=    6s
+--- arm C: no-think, max_tokens=1024
+C-nothink0 p=39     pp=116   tg=105.9 acc=0.3759  meanlen=0.44  gen=479   draft=1080 wall=    5s
+C-nothink1 p=32     pp=137   tg=100.3 acc=0.3568  meanlen=0.42  gen=1024  draft=2410 wall=   10s
+C-nothink2 p=27     pp=116   tg=139.0 acc=0.5604  meanlen=0.63  gen=857   draft=1365 wall=    6s
+C-nothink3 p=30     pp=126   tg=128.6 acc=0.4710  meanlen=0.54  gen=251   draft=465  wall=    2s
+C-nothink4 p=25     pp=106   tg=119.7 acc=0.4357  meanlen=0.50  gen=1024  draft=2036 wall=    9s
+C-nothink5 p=27     pp=113   tg=182.8 acc=0.7175  meanlen=0.79  gen=248   draft=315  wall=    2s
+### DONE 02:59:09

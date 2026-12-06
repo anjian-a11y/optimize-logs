@@ -1,0 +1,57 @@
+# memfield v3 排序特征增强战报（1107 09:15-09:50 白班）
+
+## 令
+用户："继续 head 强化吧"——接夜班残余 miss 定性（R@5 .934 剩 6.6% 全是排序级，gold 的 p 不够高）。
+
+## 战役：out 头特征 7→11 列
+
+### 特征设计（全部图内信息，无泄漏）
+- q_overlap：query↔atom 词面 jaccard（去停用词）——实体名判别（Spark/项目名/人名），LME miss 主因
+- who_user：atom 是否 user turn
+- pos_sess：session 内归一位置（ingest 序=aid 序）
+- sess_len：session 原子数
+- ops.recall 与 mkpairs_out 同口径共用 toks/STOP（ops.py 顶部统一定义防漂移）
+
+### 训练侧
+- mkpairs_out 换 CachedEmbedder 复用 2.9G embed_cache_lme（全命中零嵌入）：500 题 24.66 万对（pos 4.4%）3 分钟收工
+- AUC .826→**.892**（+.066）F1 .429→.471
+- 消融：q_overlap 单特征 .864（+3.8 主贡献）→ 全 11 列 .892（session 三件再 +2.8），全保留
+
+### 端到端（重放器扫参定案）
+| 头 | th | R@5 | R@10 | R@20 |
+|---|---|---|---|---|
+| v1 定案 | 0.03 | .934 | .970 | .982 |
+| **v3 定案** | **0.10** | **.962** | **.974** | **.990** |
+| cos-seed 对照 | 0 | .816 | .874 | .936 |
+| bge 纯向量天花板 | - | - | ≈.95 | - |
+
+miss 33→19 题（6.6%→3.8%）。th 0.10 与 0 全同（闸级零损失区间取偏高值拦 ambient 噪声）。
+
+分桶（th=0.10）：
+- multi-session 133 题 .992/1.000/1.000 满贯
+- knowledge-update 78 题 1.000/1.000/1.000
+- single-session-assistant 56 题 .982 满贯
+- single-session-user 70 题 .971/.971/.986
+- temporal-reasoning 133 题 .925/.955/.985
+- single-session-preference 30 题 .833/.867/.933 ← 唯一短板
+
+### 部署
+- heads/out_head.npz = v3（11 列）+ th 0.10；json 同步 note；v1 备份 out_head_v1_th003.npz.bak
+- fieldd 重启：562 atoms / 23082 edges 无损恢复，/recall 冒烟 verbatim t≈1.0+ 高置信命中
+- eval 断点档/结果备份：lme_rows_head.jsonl.bak-v1、results_lme_v1.json
+
+## 改动面
+- ops.py：顶部 toks/STOP + recall 打分段 4 新特征（session 分组预扫 O(N)）
+- mkpairs_out.py：CachedEmbedder 接入 + 4 特征 + cos float32 收口（顺修 json.dumps 炸）
+- heads：out_head_v3.npz / out_head_v3q.npz（消融档）+ out_head.npz=json 覆盖部署
+- spec.md：v3 验收块
+
+## 坑三条
+1. numpy float32 过 round 不转型 → json.dumps 炸（夜班同款，一处 float() 收口）
+2. np.savez 自动补 .npz 后缀 → os.replace 对 tmp.npz.tmp 找不到文件（tmp 名不带后缀）
+3. fieldd /recall 请求体是平铺 {"what"} 非嵌 cues（冒烟两次口径错）
+
+## 残余（下一步候选）
+- ssp .833：偏好陈述（"我喜欢X"）与 question 语义距离远——偏好特化特征（如 question 疑问词型）或 episode binding
+- temporal .925：时间推理题，t_days 已进头——候选=时间锚点特征（atom 含日期数字）
+- 挂账不变：th/T 口径错位、fieldd 碎原子治理、全部改动未 commit（按用户令）

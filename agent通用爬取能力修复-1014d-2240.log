@@ -1,0 +1,34 @@
+# agent 通用爬取能力修复（1014d）—— 2026-10-14 22:40
+
+## 测试链（用户提供：pixiv 能力测试 → 通用化要求）
+
+### 现象
+1. pixiv 测试：agent 只交付元数据文本（page.html 96KB 真作品页），图片 0 张，被 ctrl+c
+2. trending 盲测（换站点验通用性）：trending.html 592KB 拿到，trending.json 零产出，420s timeout
+
+### 根因三层（逐层剥）
+| 层 | 现象 | 根因 | 修复 |
+|---|---|---|---|
+| 网络 | curl 直连 pixiv 000/404 误判"站点不通" | bash 环境不知外网被墙站点要挂 0dcloud 代理 | 台账加"网络"节：000/超时→挂代理再下结论；凭据必带 |
+| 方法论 | 拿 SSR HTML 埋头解析文本 | 不知 JS 站数据在 /ajax /api/ __NEXT_DATA__ 接口 | 台账爬虫节：接口优先；图片带 Referer；完成标准=文件落盘 |
+| harness | heredoc 命令反复发反复"失败"死循环 | **_shell_from_tags 脏检查 "<" not in cmd 把带 <<'PY' 的命令全弃** → tool_call XML 翻译层空转 → 回灌"XML 不解析" → agent 重发同格式 → 死循环（累计三次实证：昨晚爬虫/pixiv/trending） | 1014d patch：脏检查标签形化 re.search(r"</?[A-Za-z!]")，heredoc << 合法放行 |
+
+### 修复清单
+- agent_tools.md：网络节（代理纪律+凭据纪律）+ 爬虫节三行通用方法论（非 pixiv 专攻）
+- bonsai_agent.py 1014d（commit 561e088，444 锁 patch 流程）：
+  - 脏检查只认标签形残留，heredoc 放行
+  - 顺手剥残缺方言首行字面 command 字段
+- 单测：last.json 三条真实残缺方言（heredoc 直跑/写文件/双echo）全翻译成功
+
+### 端到端验证（同题对比）
+- 修复前：trending 420s timeout 零产出
+- 修复后：**2.5min 完成**，trending.json 12 条落盘（rea 229k 星榜首/ghidra 官方在列），
+  agent 自做 jq 字段完整性自检，AGENT-EXIT=0，会话蒸馏自动落盘
+
+### 结论
+- 翻译闸（1010 立）本身方向对，"<" 一刀切是立闸时的误伤 bug——本次标签形化收口
+- 台账（1014c 立）热更新通道首次实战生效：网络纪律当轮内化（trending.html 直接过代理拿到）
+
+### 挂起项
+- 7 仓 clone 收尾未盘点（MemMachine 404 待补拉、graphify/ARTEX/esp32 状态待查）
+- agent 行为侧：发 tool_call XML 方言是模型模板惯性，翻译闸兜住后无需 SYS 加码

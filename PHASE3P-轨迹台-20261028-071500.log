@@ -1,0 +1,67 @@
+# PHASE3P 轨迹台战报（2026-10-28 收口）
+
+执行：ZCode（goal 3P-3 收口令；因 trail/ 空盘，3P-1 控制通道 + 3P-2 GUI 一并施工）
+设计蓝图：~/lrn/out/harness_upgrade/PHASE3P.md（协议表/防坑清单/验收契约全按蓝图）
+纪律遵守：bonsai_agent.py 全程 patch 脚本（os.replace + 锚点 assert 唯一）+ py_compile
++ 冒烟 + 立即 commit；A 组物料 ~/lrn/ai/run/ab3o/ 零接触；追加制本战报。
+
+## 交付与 commit
+
+| commit | 内容 |
+|---|---|
+| `f6f3194` | 3P-1/3P-3 后端：--ctl 双向控制通道 + 会话多槽存储（bonsai_agent.py +303/-10） |
+| `870f58e` | 3P-2/3P-3 前端：trail_bridge.py + trail.py + 34 用例回归（trail/ 四文件 1175 行） |
+| `1151b8b` | 3P-3 收口：smoke_trail.sh + trail.sh/.desktop + README（六截图/排错表/三问答） |
+
+## 验收对账（goal ⑥ 逐项）
+
+| 项 | 要求 | 实证 |
+|---|---|---|
+| 多槽存储 | slots/<cwd哈希>/<名>.events.jsonl + index.json（名/cwd/起止/轮数） | 冒烟落盘 `slots/834cb6ef53/smoke1.events.jsonl`，index=`[{"name":"smoke1","cwd":"/tmp/trail_smoke_cwd","t_start":1793140406,"t_end":1793140534,"turns":4}]` |
+| -c 列选 | tty 列选/非交互载最新/`-c <名>` 直取 | 三分支实现在 main；`-c 名` 不存在 exit 带提示 |
+| 旧单槽迁移 | 自动一次 + `--last` 兼容 | 3 事件 legacy → `migrated-*.events.jsonl` 入槽 + index 登记 + LAST→.migrated；`-c` 载入打印「事件 4 条 视图 3 条」（修复 EV_PATH 默认绑定后） |
+| GUI 列表 | 新建/切换（重挂 tail+重连 ctl）/删除（移回收） | spawn/resume(-c)/on_delete→sessions/trash/；删除实证只摘本会话文件不碰兄弟（修掉一段误删共享槽目录的死代码） |
+| 双会话并存 | 同界面互不干扰 | Session 独立 Bridge+缓冲；CLI 并行实证见下 |
+| pytest ≥20 <60s | 五域覆盖 | **34 用例 3.1s 全绿**：bridge 行数守恒/字段齐全（6）、ctx 解析（4）、判官三分类（4）、存储+迁移（9）、背压六态（6+off noop）、真 socket 收发/重连/优雅失败（4+1） |
+| smoke_trail.sh | Xvfb→任务→三页→截图→rc | **rc=0**：think 流式（559 字符）+工具块+判官 pass + ctx_n≥2 + consistency=true，截图 6 张 |
+| 截图 ≥5 | README 嵌入 | docs/01-06 共 6 张（启动/流式思考/终端/判官/全景/收工） |
+| 双 cwd 并行 | 互不覆盖 | 75s 双 agent：槽 `4f4a0ceb91`(cwda) vs `c868520e4b`(cwdb)，A 流含 fa.txt=False→串台零；产物 A=A、B=B；双 rc=0 |
+| commit+战报 | 落盘 | 三段 commit + 本文件 |
+
+## 实证数据（流样例/延迟/刷新）
+
+- ctl 流样例（冒烟捕获）：`{"type":"hello","pid":3319536,...}` → think 分片
+  （turn=1,seq 递增）→ turn_end(chars) → tool(name=bash,rc=0,out≤4KB) →
+  ctx(raw+parsed) → judge(ok=true,impossible=false) → state(exit_reason="done")
+- 通道延迟：首块 think 上屏 <1s（流式直通）；GUI 泵 50ms 批量 400 条/轮
+- 状态条刷新：ctx_n 实测 ≥2（每请求一次，物理粒度；consistency=ctx_agree 通过：
+  pct/缓存/轮次/五块严格相等，ptok 容±100——raw 只显 1 位小数 k）
+- smoke 全程 ~75s（任务含 mem_warm+2 轮请求+判官）
+
+## 施工中抓的真 bug（测试与冒烟的功劳）
+
+1. `load_events/ev_restore` 默认参数 import 时绑定 EV_PATH——多槽重指后恢复读旧
+   路径空载（冒烟实证"视图 1 条"）→ 改 None+调用时解析（f6f3194 内）
+2. 背压 `q.popleft()` 用在 list 上——pytest test_overflow_all_nondroppable 抓获
+   → pop(0)
+3. trail.py 泵缺 import queue——每帧崩、事件全滞留（smoke 超时暴露）→ 补 import
+   + 泵单事件容错（坏事件打印 traceback 不杀泵）
+4. ctx parsed 键名两套（agent `sys/*` vs bridge `*_tok`）→ norm_ctx 归一层
+5. on_delete 误删共享槽目录死代码——同 cwd 哈希兄弟会话连坐隐患，冒烟前人工
+   审出删除
+
+## 已知限制（如实记）
+
+- 双会话并存=结构保证（独立 Bridge/缓冲/槽）+ CLI 并行实证；GUI 内同时开两会话
+  跑任务的交互全流程未做专项 smoke（smoke 单会话自驱动），「载入」历史会话后
+  立即发新任务的路径同 spawn 链路已覆盖
+- 思考页折叠/展开（双击头行 elide）为 best-effort：区间 tag 计算在长会话下可能
+  相邻块连带，不影响数据完整性
+- smoke 的截图走 imagemagick import，Wayland 原生会话不可用（Xvfb/X11 正常）
+
+## 防坑清单兑现（PHASE3P 蓝图 8 条全照办）
+
+think 不入史只走流/tee ✓；Tk 单线程 socket→queue→after 泵 ✓；think 分片可丢
+背压 ✓；ctx 物理粒度不伪造 ✓；3P-3 前 GUI 不触发写会话→多槽后经 `--session`
+正道写 ✓；不继承 agent_gui.py（从零写）✓；判官页只显裁决（no_think 实验已定案
+[[judge-no-think-verdict]]）✓；judge_tok 单列不进面板主账 ✓

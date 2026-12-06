@@ -1,0 +1,50 @@
+# SWE-bench batch4 断点停车归档（2026-11-01 13:00）
+
+## 停车时点
+- 用户切 Windows，13:00 注入停车
+- 当前题 psf__requests-1724 刚跑 1min，直接弃（断点重续会重跑）
+- 批进程 1066763 已杀（exit 143），容器清零，引擎 18087 留着（机器重启自然断）
+
+## 收卷清单（14/32，全部落 ~/lrn/ai/run/batch4_salvage_1101/）
+b4p1 已评测 6 题（3 过 3 败）：
+- ✅ sympy-23534 / sympy-23824 / scikit-learn-13779
+- ❌ astropy-13236 / astropy-14182 / sphinx-doc__sphinx-9281
+
+待评测 8 题（patch 非白卷 7）：
+- django-13449（3780B）/ django-16139 / django-15368* / matplotlib-24026（1487B，matplotlib 首次出卷）
+- flask-****（435B，flask 首战出卷）/ xarray-*2 / pylint-5805*
+- 白卷 1：mwaskom__seaborn-3187
+
+## 累计总账（batch2→今）
+- 严格 RESOLVED：15/24 = 62.5%
+- 剔除 ambiguous 2 题：17/26 = 65.4%
+- 对照官方 bonsai 白皮书 60.8：已超
+
+## 剩余 18 题清单（~/lrn/ai/run/batch4_salvage_1101/remaining_18.txt）
+含 matplotlib-26208（90min 烧尽白卷，serial 也救不回的探索型）
+
+## 续跑指令（回来后）
+```bash
+# 1. 拉引擎（如断）
+llm start bonsai
+# 2. 回灌 pred 到 tmp（断点重续按 pred.json 跳过）
+mkdir -p /tmp/swe_bonsai
+for f in ~/lrn/ai/run/batch4_salvage_1101/*.pred.json; do
+  t=$(basename $f .pred.json); mkdir -p /tmp/swe_bonsai/$t; cp $f /tmp/swe_bonsai/$t/pred.json
+done
+# 3. 续跑剩余 18 题（串行）
+cd ~/lrn/ai && nohup ~/lrn/tb_venv/bin/python -u swe_bonsai.py \
+  $(cat ~/lrn/ai/run/batch4_salvage_1101/remaining_18.txt | tr '\n' ' ') \
+  --jobs 1 > /tmp/swe_bonsai/batch4_serial2.log 2>&1 &
+# 4. 全收后 50 题总评 + ambiguous 2 题补验（pylint-4661/pytest-10356 换干净环境重评）
+```
+
+## 本日已落地
+- b4p1 评测 3/6（0 ambiguous，环境干净）→ 总账 62.5%
+- 评测镜像残留 29G 清理（盘 48G）
+- 参数审计：GGUF 内嵌官方推荐全套（top_p 0.95/top_k 20/min_p 0.05），仅 temp 0.4 vs 官方 1.0 分歧，batch4 全收后 A/B 实证
+- matplotlib-24026 首出非白卷（serial+叙述轮放行生效）
+
+## 挂账
+- temp 1.0 A/B（requests-1921 真败题 + 2 已过题）
+- 败题解剖：requests-1921 / astropy-13236 / 14182 / sphinx-9281 / seaborn-3187 白卷

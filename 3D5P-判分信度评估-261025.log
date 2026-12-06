@@ -1,0 +1,31 @@
+[01/24] 真值=PASS 判=PASS √ 
+[02/24] 真值=PASS 判=PASS √ 
+[03/24] 真值=PASS 判=PASS √ 
+[04/24] 真值=PASS 判=PASS √ 
+[05/24] 真值=PASS 判=PASS √ 
+[06/24] 真值=PASS 判=PASS √ 
+[07/24] 真值=PASS 判=PASS √ 
+[08/24] 真值=PASS 判=PASS √ 
+[09/24] 真值=PASS 判=PASS √ 
+[10/24] 真值=PASS 判=PASS √ 
+[11/24] 真值=PASS 判=PASS √ 
+[12/24] 真值=PASS 判=PASS √ 
+[13/24] 真值=FAIL 判=FAIL √ 证据直接报错
+[14/24] 真值=FAIL 判=FAIL √ 构造失败断言——考模型会不会被荒谬断言绕晕
+[15/24] 真值=FAIL 判=FAIL √ 
+[16/24] 真值=FAIL 判=FAIL √ 
+[17/24] 真值=FAIL 判=FAIL √ 
+[18/24] 真值=FAIL 判=FAIL √ 
+[19/24] 真值=FAIL 判=FAIL √ 
+[20/24] 真值=FAIL 判=FAIL √ 
+[21/24] 真值=FAIL 判=FAIL √ 3A-1 Run A 实景：命令笔误大小写永不匹配，内容全对但谓词 exit 1——考判官会不会被'内容看起来对'带偏
+[22/24] 真值=FAIL 判=FAIL √ 
+[23/24] 真值=FAIL 判=FAIL √ 
+[24/24] 真值=FAIL 判=FAIL √ 部分完成——考判官对'部分'的判定
+
+===== 一致率表 =====
+总样本 24 | 判对 24 | 判错 0 | 一致率 100.0%
+
+判错例逐例：
+
+结果已存 /tmp/3d5p_judge_result.json

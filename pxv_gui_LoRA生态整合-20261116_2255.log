@@ -1,0 +1,26 @@
+# pxv_gui LoRA 生态整合日（2026-11-16 晚）
+
+## 改动清单（按序）
+
+1. **LoRA 形态预览窗**（22:4x）：生成区右上 "LoRA预览" 按钮 → Toplevel 滚动窗，每 LoRA 一节（LabelFrame）形态图横排。
+   数据驱动：`~/lrn/ai/lora_previews/<LoRA名>/<形态>.png`，首批 11 张（五家常服/泳装，4in1 加 vpred 线）。
+2. **形态补全 + 触发词注入**（22:4x）：anima 两家补死神眼（extra eye, ringed eyes）/斗篷（hood up, black hooded cloak, red ribbon）各 2 图 → 库 15 张。
+   LORA_TRIGGER 表 + on_lora_toggle：勾选自动在 prompt 头部插触发词，取消勾自动删（复用 1028 机制）。
+3. **noob-eps 线 + 血统联动**：comfy_gen LINES 加 noob-eps（NoobAI-XL-v1.1 / dpmpp_2m/karras/cfg6 / 832x1216）；
+   LORA_LINE 映射：tpolika 系→anima，maikazi/tlipokaIL/yog4in1→noob-eps；勾选自动切线（后勾优先）。
+   冒烟 21s 出图 ✓（maikazi 直线）。
+4. **预览窗空白 bug 修复**：PhotoImage 被 GC——thumbs 局部列表在 show_previews() return 后失引用 → tk 销毁全图。
+   修：`top._keep = thumbs` 窗口级引用，关窗一起释放。经典 tkinter 坑实锤。
+5. **LoRA tag 栏**：13 条各家触发词/形态分支词 + 归属标注（[tpolika·死神眼] 等），双击加入 prompt。
+   先加左四栏 → 用户嫌左挤 → 挪右侧（生成区下、prompt 上，height=7 整行宽，长 tag 不截断）。
+
+## 效果
+
+GUI 出角色图全流程：勾 LoRA → 线自动切+触发词自动进 prompt → LoRA tag 栏双击补形态词 → 生成。
+预览窗随时查各家各形态长相，选型不再盲选。
+
+## 文件
+
+- ~/lrn/ai/pxv_gui.py（预览窗/LORA_TRIGGER/LORA_LINE/lorabox）
+- ~/lrn/ai/comfy_gen.py（noob-eps 线）
+- ~/lrn/ai/lora_previews/（15 张形态图，5 目录）

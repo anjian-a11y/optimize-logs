@@ -1,0 +1,41 @@
+# 记忆与挤兑改进落地日志（2026-10-11 23:00）
+
+背景：用户批准"你觉得有必要的都能加"——两条改进方向拍板执行。
+
+## 改进 1：SYS 记忆行升级（commit 1b1a32a）✅
+
+问题（1011 实测）：hindsight 检索准（跨词面命中 score 1.099）但 agent 用法浅——
+recall 5 次全是探活/自测，因为 SYS 只说"踩坑拿不准时先查"，agent 不知道记忆域里有什么。
+
+改动（bonsai_agent.py L61-66，patch + chmod 555 + py_compile + commit 全纪律）：
+- 记忆域目录：已存三类——①本机服务部署坐标/端口/启动脚本（hindsight 8888/bonsai 18087/bge 18088/hs CLI）
+  ②踩坑教训（GPU 档/CUDA OOM/HF 下载/venv 借壳）③工具 API 用法
+- 触发条件强化："任务涉及本机服务、历史部署、旧坑复查时开工必查一次，拿不准再查"
+- 字段修正：max_results→budget（agent 1011 读源码实证 max_results 是无效参数）
+
+## 改进 2：hindsight LLM 后端换独立端点 ❌ 判死（双重理由）
+
+原动机：retain 期间 agent 变慢（挤 bonsai 单 slot）。
+
+理由 A（外部不可行）：中转站实测全灭——
+- 2 key × 5 模型矩阵：deepseek-v4-flash-0731=502，deepseek-v4.1-flash=502/403，
+  kimi-k2.6/minimax-m2.7/qwen3.8-27b=403（"API Key is not assigned to any group"）
+- glm 永不入围（禁令）。中转站 key 组又漂了（0930/1002 已两次换组，这次三换未修复）
+
+理由 B（改动无增益，关键实证）：
+- hs recall "部署坐标" 实测 0.305s，服务端日志 [RECALL] Complete: 0.302s——
+  纯向量检索（store_recall=6ms + embedding 0.15s），**不走 LLM**
+- agent 只读 recall → 零挤兑。挤兑只发生在 retain（38.9s LLM 调用）+ consolidation（47.5s）
+  ——即主人喂记忆的低频后台操作，影响面 = "retain 瞬间 agent 恰好在跑"的小概率事件
+- 结论：唯一受益场景过于边缘，不值得换。中转站恢复后若要切，一行改 hindsight_srv.sh 即可
+
+## 附带
+
+- pip cache purge：3.3G 残缓已回收（现剩 13M）
+- git ~/lrn/ai HEAD = 1b1a32a（本段 +1 commit）
+- 服务现状：hindsight 8888 / bonsai 18087 / bge 18088 全在跑
+
+## 下次检验方式
+
+再派 bonsai_agent 干一个涉及本机服务的真实任务（如"查 hindsight 服务为什么慢"），
+观察 recall 是否从"探活"变"真查"——记忆域目录提示的直接验证。

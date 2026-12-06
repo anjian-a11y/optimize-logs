@@ -1,0 +1,45 @@
+# skill 采纳反馈环 + rag_log 增量入库落地
+时间：2026-10-20 23:40（接 池模式采纳追踪-dsh对照-ragskill增项 日志，增项清单①②当天落地）
+
+## 一、skill 采纳反馈环（推→吃→学闭环，1020 用户批"开干"）
+
+问题：mem_warm/rag_on_write 每轮推 skill，但"推≠吃"（r42 实证）——推了没人知道用没用上，排序永远纯语义分。
+
+改动（bonsai_agent.py 7 处 + skill_find.py 2 处，commit 1bf9a7e，49 insertions）：
+- `_skill_push` dict：mem_warm / rag_on_write 推 skill 时入账 path→name
+- 命中即采纳：agent_loop 采纳检测处（原 push_adopted 行），命中路径在 `_skill_push` 里 → `_fb_add(p, True)` 即时回写（防中断丢账）
+- 收程负反馈：run_goal 三出口（无验收 final / 验收过 final / 3程上限）`_fb_apply()` —— 推送过却零采纳的 skill 记 use+1；staged 中间程不 flush（防程2推程3吃的跨程误判）
+- 账本 `~/lrn/ai/agent_skills/skill_fb.json`：`{path: [采纳数, 零采纳推送数]}`
+- skill_find.find 排序消费：采纳 +0.15/次封顶 0.5；推≥3 零采纳 -0.1（旁路失败不挡）
+
+冒烟：反馈环闭环（采纳[1,0]/零采纳[0,1]）✓；排序消费（studio-perf 提权→#1、remotion-render 降权↓）✓
+
+## 二、rag_log 增量入库（日志库保鲜）
+
+改动（rag_log.py，非 git 仓）：build 增量——旧库按 `文件名+最大片号` 指纹跳过已入片，只嵌新片后合并 vstack。
+shortcut 注释：追加日当日重建前缀片号可能错位，损一片旧文本可容忍；不可靠时全量重建。
+挂点：run_goal 验收过 final 收程 `_raglog_sync()`（harvest_skill/mem_digest 之后）——每任务收尾桌面新日志自动入库。
+
+冒烟：7 新片 12s 合并 1066→1073；二次跑"无新片，库已是最新"幂等；search "池模式 采纳追踪" 0.7040 命中今晚日志 ✓
+
+## 三、遗留
+
+- 读码闸（大段 cat/sed 推定位提示）：r42 一证在手，再攒一证升闸
+- 失败路径沉淀（harvest_skill 只沉成功）：待做
+- skill_fb.json 账本首战待下批任务攒数据；--pool 池模式同样待新池实战
+- 环境：bge-18088 / bonsai-18087 / qemb-18091 三服务全活
+
+## patch 纪律执行记录
+
+/tmp/patch_fb.py：锚点 assert 唯一 + 同目录临时文件 os.replace + bonsai_agent 回 444 + py_compile 三文件全过 + 冒烟 + 立即 commit（1bf9a7e）。
+
+## 四、1021 后续修复：崩溃路径丢账（commit 5970a0b）
+
+- 实证：r43b/r43c 两夜跑均死于 400 raise——收程出口（run_goal 三出口 final）全跳过：
+  ①skill 负反馈账丢（skill_fb.json 空仓实证）②桌面日志不入 rag 库（当晚 6 片积压）
+- 修：main 的 goal 调用包 try/except——崩溃也跑 `_fb_apply()` + `_raglog_sync()` 再 raise
+  （两钩子均不需 hist，崩溃栈里拿不到 hist 也不碍事；save_sess/mem_digest 仍只在正常收程，
+  崩溃会话本体不救——压缩价值低）
+- 补账：手动 `rag_log.py build` 6 新片入库（1073→1079），"cwd 硬锚"段 search 0.4826 命中当晚日志 ✓
+- 关联改动（同夜，见 harness增强 日志）：块会话 cwd 硬锚 6828e3f（mem_warm 推送旧项目内容
+  误导 cd，r43b 死因/r43c 验证锚生效）+ 400 body 取证埋点 e4a269d

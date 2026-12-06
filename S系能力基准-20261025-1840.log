@@ -1,0 +1,43 @@
+# S 系能力自动基准 落地日志（2026-10-25 17:20-18:40）
+
+> 任务：keep_abilities.py 扩成 S 系自动基准（可持续跑分能力测试集），纯测试基建不动 bonsai_agent.py 主逻辑。
+> 交付：commit 2033140（net +347/-17），PK_TABLE.md §十六，results.jsonl 追加制跑分账。
+
+## 一、S 系清单（常量固化于 keep_abilities.py，改即基线漂移）
+
+| 用例 | 内容 | 引擎 | 首版基线 |
+|---|---|---|---|
+| S1 存续 | 原双参保全闸原样并入 + 双 fixture 断言（9/10 放行 / 6/10 拦截），双参旧入口一并回归 | 无需 | RC=0，秒级 |
+| S2 goal 全生命周期 | -S staged 三程（程2 块会话=委派形态）+ 6×60KB 独立 cat 诱发压缩；2B-5 验收口径三硬断言：goal 状态机事件序列（running→complete）/ 块会话 ≥2 / 产物谓词独立重跑 rc=0 | 真引擎 | RC=0，63 步，首错 0，compact=0（microcompact 层先消化，3A-1 同源实证） |
+| S3 改码 | 三固定任务（bench.py compose_port 加 exclude / agent_watchdog.py read_tail 加 head / card_compiler.py compile_one 加 raw），git HEAD 检出到沙箱防基线漂移；收步数/token/首错数 | 真引擎×3 | RC=0，128 步 / 13256 tok / 首错 2；T1 38步8548tok / T2 22步4708tok / T3 68步崩返RC1但谓词过 |
+| S4 记忆 | A 会话 file 直写哨兵 S4_SENTINEL=rosewood-7719 → 机械构造超窗 hist 直调 compact（头保/condense/截断/回取四断言，零 LLM）→ B 新会话 mem_warm 最长词 rg recall（注入+答中双断言） | 真引擎×2+机械段 | RC=0，注入✓答中✓，机械段截断 21 条 |
+
+## 二、关键设计裁决
+
+1. **验收只信谓词独立重跑，不信进程 RC**——goal 3 程烧完进程也 RC=0、崩溃退出 RC=1 但产物可能已好（S3-T3 当场实证）。谓词重跑在 verdict() 单点。
+2. **fuse 行号水位收账**（时间窗内 goal_tok 行含 child 子程合计），不按 task 前缀（块会话 ask 前缀是 anchor 非任务头）。
+3. **compact 在 S2 是观测列**（模型随机性过敏会让基准不可用），硬覆盖放 S4 机械段（构造 hist 直调 compact 零 LLM 全硬断言）。
+4. 引擎离线 S2/S3/S4 记 SKIP RC=2（基准不自动拉引擎，编排归 llm）。
+5. S4 哨兵文件落生产 MEM_DIR（agent_mem/s4_sentinel_基准.md，幂等固定内容）——mem_warm rg 只搜该目录，落别处 recall 不可复现。
+
+## 三、施工中实锤的坑（已修）
+
+- T1 初选 ask_md.py：import 即执行全流程（build_index + question 空 sys.exit）→ 换 bench.py compose_port（main 保护 + HERE 相对路径随沙箱）
+- T2 谓词 endswith('TAILMARK') 永假（文件尾带 \n）→ agent 改对了被错谓词绕圈 600s 烧死一轮；修为 'TAILMARK\n'
+- S4 机械段：EvList 构造参数不 emit（哨兵条须 append 进）；单行长内容两层截断都不吃（按行数判）→ 300 行多行 fixture 后预算层 17 条+mech 层均动刀
+- compose_port 夹具必须列表式（`- "8080:80"`），内联数组不匹配其正则
+
+## 四、挂账
+
+1. kill/crash 路径 fuse 无 goal_tok 行 = gen_tok 观测盲区（S2 人工收割轮 gen_tok=0、S3-T3 崩溃轮 0）；可从 events.jsonl assistant content chars//3 粗估替代，未做
+2. S2 程2 块僵等 23 分钟（plus.py/repeat.py 均已落盘但块进程不退）→ 手工收割；staged 块退出逻辑是否真有僵等待复跑一轮观察
+3. S4 第三轮（18:31）被 S2 收割 kill 误伤中止不计；S4 基线=17:42 端到端轮 + S4mech 机械段单测拼合（口径已标注 PK_TABLE）
+4. 3A 各批与后续大改验收：改码前后各跑一轮 S 系（python3 keep_abilities.py S1..S4）对比 results.jsonl，此纪律已写入 PK_TABLE §十六
+
+## 五、产物坐标
+
+- 基准本体：~/lrn/ai/keep_abilities.py（入口 `python3 keep_abilities.py S<N>`；原双参保全闸入口不变）
+- 跑分账：~/lrn/ai/run/s_suite/results.jsonl（追加制，含 HEAD 短哈希）
+- 表节：~/lrn/out/harness_upgrade/PK_TABLE.md §十六
+- 沙箱：~/lrn/out/s_bench/S1..S4（每跑 rm 重建）
+- commit：2033140（bonsai_agent.py 零改动，444 锁未触碰）

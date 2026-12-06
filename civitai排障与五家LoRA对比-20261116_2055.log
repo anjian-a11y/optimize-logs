@@ -1,0 +1,72 @@
+# civitai 排障 + cookie 通道 + 五家 LoRA 对比矩阵 战报
+时间：2026-11-16 20:55 | 框架：anjiancode（ComfyUI API 线）
+
+## 一、civitai 拉黑排障闭环（用户坚持"绝对有token"推动）
+
+### 现象
+- aria2c 下 LoRA：meta 端点（API key）200，download 端点一律 curl 000
+- `curl -v` 展开：TLS Client Hello 后服务端掐断（`decode error 562 + unexpected eof`）
+
+### 排除路径（全灭）
+1. 机场出口轮换：mihomo API `PUT :9090/proxies/Proxy` 5 地区节点扫——全 000
+2. python urllib 指纹换 curl——无效
+3. TRAE 内置浏览器（真 Chrome，出口 103.139.192.149 印尼数据中心独立通道）——同样 ERR_CONNECTION_CLOSED
+4. WARP——灭
+
+### 对照实验定性
+同出口同指纹：cloudflare/discord/google/youtube 全 200，**唯独 civitai 000**
+→ 排除"机场出口段拉黑"（用户判断正确），定性 **civitai 域名级针对性拉黑**（密集请求触发 CF 动态冷静期）
+→ 探活脚本（civitai_probe.sh，240s/轮）round1 即 200：**~20 分钟自愈**
+
+## 二、401 登录墙攻破（三层凭证体系，1018 记忆立功）
+
+| 层 | 凭证 | 能过什么 |
+|---|---|---|
+| 1 | API key `anjian20120704`（~/.config/civitai_token） | 查元数据 |
+| 2 | API key `?token=` 拼下载 URL | 作者未开登录墙的资源 |
+| 3 | **cookie `__Secure-civ-token`（JWT）** | **作者级 RequireLogin（401 对 API key 一律拒）** |
+
+- JWT 从 1018 记忆文件 `~/lrn/ai/agent_mem/261018-1640-civitai登录下载法与坑.md` 翻出
+- 用户两次坚持"有 token"是对的——`anjian20120704` 是 API key 不是密码，401 真因是登录墙要 cookie
+- 下载模板：`aria2c --header="Cookie: __Secure-civ-token=$JWT" "https://civitai.com/api/download/models/{ver}?fileId={fid}"`
+- JWT 时效：exp=1794899377（北京 2026-11-17 ~07:09 过期）；过期后重取：浏览器 F12 → Application → Cookies → `__Secure-civ-token`（不是 civitai_session）
+
+### 下载坑
+- **fileId 坑**：一版本多 files 时不带 `?fileId=` 默认给非 files[0]（3194197 默认给了 files[2] V2anima）
+- **完整性铁律**：aria2 只验长度不验内容，下完必 sha256sum 对 version files 元数据官方 hash
+
+## 三、五件 LoRA 到手（~/bigdata/comfyui_models/loras/）
+
+| 文件 | 大小 | ver/fileId | SHA256 |
+|---|---|---|---|
+| teliboka-noob-e05 | 49M | Maikazi（昨天） | - |
+| tlipokaV5-step1500 | 132M | 3194197 / 3075153 | 2a5242b2 ✓ |
+| teliboka-il | 386M | 1503420 | 3dac9d54 ✓ |
+| yog-noobai-4in1 | 218M | 2411305 | 3b42e3fa ✓ |
+| tpolikaV2anima | 87M | 3194197 默认档（意外白捡） | 69b2f98c ✓ |
+
+触发词：3194197=`tpolika`(+服装细节词)；1503420/2411305=空（靠角色 tag）
+
+## 四、对比矩阵复跑（comfy_compare.py 改造）
+
+### 改造点
+1. VARIANTS 6→10 变体，元组加 lora_file 字段
+2. build_wf 参数化 lora_name（原硬编码 teliboka-noob-e05）
+3. POS 触发词 `tlipoca, teliboka, tpolika` 三词并放（保公平）
+4. 网格 3x2 → 5x2
+- 教训：同消息并行 SearchReplace 三连，后两笔被前一笔的旧缓冲覆盖（build_wf 签名/POS/cols 三处丢），逐笔重打+grep 验证才收口——**同文件多处编辑必须串行**
+
+### 矩阵（seed=42，animagine-xl-3.1，832x1216，dpmpp_2m/karras/25步/cfg6.0）
+1. maikazi0.6 / 2. maikazi0.8 / 3. maikazi1.0 / 4. ipa0.6（IPAdapter PLUS 0.6 参 1042）
+5. maikazi0.8+ipa42 / 6. maikazi0.8+ipa43（ipa 0.5）
+7. V5x0.8 / 8. ILx0.8 / 9. 4in1x0.8 / 10. V2animaX0.8
+
+### 执行
+- 起服：`nohup comfyui_venv/bin/python main.py --port 8188`（PID 1117825），25s 就绪
+- 跑批：10/10 全出（~4 分钟），GRID: lora_compare/1116_2048/compare_grid.png
+- 交付：`~/Desktop/特莉波卡LoRA五家对比网格.png`（2.4M）
+- 停服：kill 后 curl 验证 SERVER_STOPPED（显存纪律）
+
+## 五、挂账
+- 同人图归档：等用户从 art_sheet.png 挑编号 → 05_社区同人/ + 同步 D 盘
+- JWT 过期（11-17 早）后重取流程已记

@@ -1,0 +1,48 @@
+# PHASE3G 基线对照 夜班战报（2026-10-26 02:00-03:00）
+
+用户双令：①自主发车基线对照并持续监控；②写 PHASE3K（GUI H 战役 zcode 发车 goal）。两项均完成。
+
+## 一、四步法执行记录
+
+1. **换入基线**（01:50）：`out/harness_upgrade/baseline_pre_zcode/bonsai_agent.py`（md5 d468180f，10-21 干净底座 2670c03）→ 同目录中转 `.3g_incoming.py` + os.replace 原子换名（/tmp 直跨设备 EXDEV，坑已记）
+2. **基线轮 S1-S4**（02:02-02:34）：`;` 链发车（非 &&，S4 预期崩不阻 S2）
+3. **换回现版**（02:34）：md5 263f21de ✓ py_compile ✓ `class EvList` 真体恢复 ✓
+4. **双样补拍**（02:35-02:56）：S4+S3 换回即拍，results.jsonl 追加 4 行
+
+## 二、跑分全数据（同引擎 ptq10+own42 lora 同夜）
+
+| 项 | 基线（10-21） | 现版（a974808） |
+|---|---|---|
+| S1 | RC0 通过 | RC0 平 |
+| S2 谓词 | **True**（964s / 13159 tok） | 三轮全 False（~1500s 跑满 blocked） |
+| S3 | 3/3 RC0 / 10385 tok / 676s | 常态 3/3 / ~30000 tok / ~1000s |
+| S4 | A 段 5896 tok 重试过；compact 崩 keep_abilities.py:314（raw_back 读档无守护，预期内） | mem_warm 直注+file 直写 190-262 tok 全绿；compact 机械段有 |
+
+## 三、核心发现三则
+
+1. **S2 回归信号实锤（挂账①）**：基线谓词 True vs 现版三轮全 False → 旧定性"模型能力面"作废，改判 **harness 面嫌疑**（staged 三程块化的块 blocked 根因待深挖）
+2. **S4 现版结构性碾压**：施工件 tok 直接度量 20-30 倍（5896 → ~200）；compact 机械层从无到有（基线崩在读档即结论）
+3. **S3 RC 同档但 SYS 面增重**：tok 重约 3 倍、耗时 +50%——SYS 瘦身评估挂账
+
+## 四、观测盲区（跑前侦察定案）
+
+基线无 events.jsonl（0 处）→ 步数/首错/goal 状态机/condense 不可观测；fuse_log 30 处同源 → tok 可比；基线块会话 `blk{ts}_{n}.json` ≠ 探测谓词 `blk*.events.jsonl` → S2 块计数必 0。
+
+## 五、PHASE3K 交接（晨 6:00 取件）
+
+- **文件**：`~/lrn/out/harness_upgrade/PHASE3K.md`，第 28 行起"发车 goal 全文"代码块——复制粘贴给 zcode 即发车
+- **窗口**：6:00-9:00 token 窗，8:50 收尾铁律；delegate 子 agent 分发分担网络不稳
+- **战役**：H-0 bootstrap(≤60min) → H-1 四段配置(≤30min) → H-2 env 换芯 L1-L3 验收（断点可续）→ H-3/H-4 富余才开
+- **纪律**：18087 引擎勿停；bonsai_agent.py 若需 patch 走 os.replace；战报落 `~/Desktop/logs/PHASE3K-zcode晨班-20261026.log`
+
+## 六、挂账清单
+
+- ①S2 staged 三程块化块 blocked 根因深挖（唯一回归项）
+- ②S4 注入 flaky（双样 RC1 注入=False，前三轮 2 绿 1 红）+ A 段 tok 波动
+- ③S3 SYS 面瘦身评估
+- 旧挂账不变：垃圾档清理 / smoke 存量红 / T1 首档基线
+
+## 七、状态
+
+- bonsai_agent.py 现版在位（md5 263f21de），引擎 18087 常驻，results.jsonl 已收 4 行新档
+- PK_TABLE §二十八 落账完毕（`out/harness_upgrade/PK_TABLE.md`）

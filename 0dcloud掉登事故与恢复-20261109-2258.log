@@ -1,0 +1,30 @@
+# 0dcloud 掉登录事故与自动恢复战报（2026-11-09 22:58）
+
+## 事故链
+1. 22:30-22:44 /home 磁盘 0 剩余（chown -R 引爆 overlayfs copy-up，21x1GB 实拷）
+2. 期间 0dcloud 旧实例写 shared_preferences.json / database.sqlite 失败或半写
+3. 22:44 系统重启（受控正常，fsck clean）
+4. 22:48 0dcloud 自启 → 检测配置损坏 → 出厂重置：
+   - currentProfileId=null、disclaimerAccepted=false
+   - database.sqlite 重建，profiles 表清空
+   - auth_email/auth_password/auth_sub_url/custom_proxy_domains 四键被清
+5. 表象：掉登录 + 17891/9090 不监听（mihomo 无订阅可载）
+
+## 恢复过程（自动，无需 GUI 重登）
+1. 侦察发现 shared_preferences.json.bak（10-05 用户备份）含完整加密登录凭证
+2. 备份全目录 → /tmp/0dcloud_backup_1109
+3. 杀进程（15268/15551）→ 合并 .bak 四键回 prefs + currentProfileId 复位 357067003833556288
+4. nohup 拉起 → app 自动登录成功并自动重建 profiles 表行（url 明文回填）
+   url: http://dingyueba.fdsjknn.top/link/g7ax3PQONd1DMw5l?clash=2
+5. .dat（52KB 18:36 加密订阅缓存）被 app 重新认领
+
+## 恢复后验证
+- 17891/9090 监听 ✓
+- google generate_204 = 204（出墙正常）✓
+- GLOBAL 节点 74 个（事故前 71，订阅方加了 3 个）✓
+- github.com 403 系 api 端点对共享出口限流，HTTP 层通
+
+## 教训
+- 磁盘满对常驻 app 的状态库是静默毒药：ext4 0 剩余时写 sqlite/prefs → 半写态 → 重启后自愈逻辑判坏重置
+- shared_preferences.json.bak 救了命：flutter prefs 的手动备份值得常备（本轮后应再备一份恢复态）
+- overlay 上永不 chown lower 大文件（已另立纪律）

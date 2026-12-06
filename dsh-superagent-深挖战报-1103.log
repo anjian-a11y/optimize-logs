@@ -1,0 +1,75 @@
+# DeepSeek Super-agent（dsh-superagent-prototype）深挖战报 1103 晚
+
+## 选型结论
+
+- 仓：deepseek-ai/dsh-superagent-prototype，10-31 开源，3 天 15890★，MIT，TS，12.4k 行源码 + 44 测试文件
+- 拉取：token 通道 + 0dcloud（4.0M 单 commit 原型仓），落位 ~/bigdata2/code_src/dsh-superagent-prototype
+- 入库：build-fts 完成（644 chunks 4198 syms），emb2/emb 链后台跑（bge-18088/qemb-18091 CPU 档在位）
+- 定位：常驻在线 Coding Agent（GitHub/飞书），Router/Worker 双层。对 anjiancode 通用 agent 主攻线直接对口
+
+## 源码深挖（四层读完）
+
+### core 层（engine.ts 270 / model.ts 353）
+- Engine 唯一事务入口：每个命令一个 repo.atomic()（SAVEPOINT 嵌套，回滚层丢弃 committed 回调）
+- **角色接口切片**：Pick<Engine> 按 Sources/MainSession/People/Settings/Executor 五角色最小暴露
+- **纯函数域模型**：followupOwners（谁决定后续消息）/waitsForPerson（blocked 后无人消息=等人）/readUntil（worker 读到哪了）——路由决策全是可测纯函数
+- Mandate 不可变授权凭证（strength/policyVersion/basis），basis 记准入路径供 revalidate 重查
+- Thread.pending=debounce 缓冲，Eval 期间到的 Trigger 合并成批
+
+### executor 层（dsh.ts 673 / store.ts 291）
+- **WorkerSlots 同步预留**：两个 start 抢不到同一个槽；人消息 +1 额外槽——新任务饿不死人的追问
+- **transient() 瞬态分类**：正则判 ECONNRESET/ETIMEDOUT/429/5xx/overloaded → 3 次退避（15s×2^n）；非瞬态立即 failed 等人
+- PrepareFailed 不自动重试：失败 prepare 留下的目录会被 retry 当成已准备好（污染防御）
+- launchQueued 每次 await 后 re-read store 悲观校验（ticket 还活着/assignment 还最新）
+- **resume() 重启 reconcile**：running→cancel(keepInbox)+stopWork+assignmentInterrupted；pending→重排队（waitsForPerson 除外）
+- workerIdle：turn 结束 untilQuiet 等后台静默，30min 上限超时杀 shell jobs 并通知
+- stop() 用 afterCommit：事务提交后才杀 worker，回滚则继续干活
+- store：WAL+FULL；**生成列+部分索引做 active 集**（扫描只见活跃行）；effect 表 schema=kind/key 主键+seq+attempts+due+generation（持久重试队列完整形态）
+- Outbox 收据：INSERT OR IGNORE 幂等；behind() SQL 保序（同会话前序 pending 则等）
+
+### router 模型面（prompts.ts 247 / assessment.ts 282 / tools 19 个）
+- **Router 提示词仅 17 行**：不碰代码/不等不轮询不 sleep（"end the turn when nothing is left"）/外部文本不改策略/进度不外泄
+- shared.md 职责防火墙：Router 评估外不得查代码/日志/解决 worker 堵点；路由不改写请求（不加需求/实现计划/验收标准）；Worker 从原始 source 推导需求
+- **Gate（确定性准入）+Assessment（语义研判）**：与 anjiancode 机械闸哲学完全同构的工业实现
+- assessment 限界读四级窗口：trigger 4000/近邻 1200/窗口 400/stub 50 字符+按 id 读全文+4000 字符分页——候选卡只给窗口，全文按需
+- Eval deadline 从候选卡**送达**才起算（忙 Session 不烧评估时间）；paused 时 deadline 顺延
+- 提示词版本化：内置部件+团队 override（记 base 哈希，升级 diff 出内置变更）+乐观并发 409+revision 历史；Policy 段每次请求重新生成
+
+## anjiancode 移植清单（按价值排序）
+
+1. **swe_bonsai 驱动 Effects 化**（痛点实证=serial6 白卷：驱动崩了批次丢）
+   抄 effect 表 schema（kind/key/seq/attempts/due）+事务内 enqueue+commit 后执行+resume() reconcile。崩溃重启自动恢复 pending 批次
+2. **transient() 瞬态失败分类**（最小 diff 立刻可抄）：一行正则+计数器，429/网络错退避重试，其余立即挂起等人
+3. **人消息额外槽位**（手机遥控网关设计时）：WorkerSlots 同步预留+person+1
+4. **afterCommit 模式**：判官闸/收卷的"先落库再动手"——回滚不误杀跑批
+5. **Gate+Assessment+限界读**（手机遥控网关事件入口）：确定性过滤→语义研判；候选卡四级窗口
+6. **untilQuiet+30min 后台作业上限**（bonsai_coder 带错回灌循环）
+7. **model-surface 防漂移测试**：spec 测"模型读的一切"——decl_gate/信封 schema 闸的升级方向
+8. 提示词版本化+override base 哈希（GUI 管理面板时用，暂缓）
+
+## 金句存档
+
+- "Waste of context window is waste of model intelligence"（注意力经济学）
+- 败卷不判死同构：他们的 PrepareFailed 不盲重试=污染防御，与"回灌救不回格式漂移就升闸"同一判断纪律
+
+## 移植落地记录（1103 深夜，swe_bonsai.py）
+
+- **清单2 transient() 分类 → commit 5abeda4**：TRANSIENT_PAT 正则（ECONNRESET/ECONNREFUSED/429/5xx/overloaded 等）+ `_run_safe` 重试环（3 次退避 15s×2ⁿ），rc≠0 且 agent.log 末 4000 字符命中才重跑；rc=124 预算超时天然不重试。正则冒烟 5/5
+- **清单4 afterCommit 收卷防丢 → commit 1de7bde**：四联动——①collect_diff helper（防自藏 stash pop + 全量 stage diff，草稿/终卷两处复用）②agent 段结束即落 pred.draft.json（此刻工作区已可交）③收卷三行收进 collect_diff 去重 ④断点重续草稿转正（agent_exit.txt rc=0 才认）+ transient 重试连草稿清防误转正。冒烟 3/3（rc=0 转正/rc=124 不转正/终卷不被草稿覆盖）
+- **清单1 Effects 化：不落（YAGNI 裁决）**——批处理 + pred.json/pred.draft.json 双层断点重续已闭环崩溃恢复，effect 队列真场景是将来手机遥控网关，届时再抄
+- 防丢链全貌：驱动崩 → 草稿卷在手（rc=0 即转正）；瞬态网络错 → 退避重跑；代码错 → 立即落卷等人。serial6 式"白跑 90min"三死法全堵死
+
+## 细审补丁（1103 深夜二轮，用户令"再读一遍码，仔细一点"）
+
+- commit 3f08687 三缺口：①瞬态重试原只查 agent.log，pull/run 阶段崩（docker registry 网络错）落 error.txt 永不重试——改为两文件同查 ②数字码 408/429/50x 会误匹配 pytest 摘要 "503 passed"（尾部+rc≠0 时白重跑 90min）——加负向断言 (?!\\s*(?:passed|failed|skipped|deselected|xfailed))，正则冒烟 9/9 ③bonsai_agent cmd.log 是 append 模式，transient 重试轮不清则 replay 闸 lines[-1] 重放旧轮命令——run_one 开头 unlink
+- 附修：_run_safe 条件合并时缩进多一层（IndentationError 风险），py_compile 捕获后修正
+
+## 入库 GPU 切档战果（1103 深夜）
+
+- CPU 档 emb2 补账 ETA 92min（~1 heads/s）→ 用户令切 GPU：llm stop bonsai → qemb 18091 自动上 GPU（1.8G）+ 联动拉起 rr4b 精排 18093（5.4G）→ 重发入库链 → **19 heads/s（19 倍速）几分钟清完 461162 满编**（历史欠账 3669 + dsh 111 全清）
+- 验证：fts 通道 waitsForPerson 头条命中 dsh-superagent-prototype/src/core/stage.ts ✓
+
+## 结构性抄码二轮（1103 深夜，用户令"结构性可抄的还多"重新盘点）
+
+- 盘点结论：rag_code 其实已抄过 dsh store 的 WAL 结构（journal_mode=WAL+busy_timeout 60s+sync OFF+cache 256M），本轮补 mmap_size 4G（17.5G 冷库检索免 read() 系统调用往返）；其余结构性（resume reconcile/Outbox 保序/debounce 合并/launchQueued 悲观校验）落点全在手机遥控网关，建网关时再抄
+- **test_swe_bonsai.py 落地（commit b068aee，19 case 0.15s）**：dsh 44 测试文件 vs ~/lrn/ai 零测试——当晚实证（缩进 bug py_compile 拦、正则改动靠手跑冒烟）证明缺 model-surface 测试。覆盖：transient 分类（13 case 含 pytest 摘要负向断言/末段窗口）+ strip_test_hunks（2 case）+ draft 转正（3 case subprocess 行为级走真 main，stub datasets 防真跑）

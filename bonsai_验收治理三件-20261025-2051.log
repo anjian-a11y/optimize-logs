@@ -1,0 +1,46 @@
+# bonsai_agent 验收治理三件（主题"agent 说完成≠真完成"）—— 2026-10-26 commit 3812fd8
+
+## 交付
+件1 判官信封 goal-verifier（+~95 行）：
+- goal complete 断言从"模型自报"升"独立判卷"：main chat 通道一次无工具纯判分调用
+- 输入=goal 原文+证据摘要（尾部 12 条动作事件+产物 mtime 表 fresh/stale 分列+终答声称）
+- 强制 JSON {ok,reason,impossible}（入口 schema 循环两试；ok∧impossible 互斥；剥 think/围栏）
+- ok=false → 无验收路径回灌续轮；有验收路径降级 rc=1 走既有三振回灌链
+- cap=3 判卷否决 → blocked 显式报因（与三振对齐）；impossible → 首判即停转人工
+- weak 档短路零行为（_STRONG 同 2B-7 先例）；judge_tok 新键入 token 账本（纪律）
+- 双源：shareAI s17 Stop 判卷器 + qwen-code goal-verifier.ts:19-120/goal-evidence.ts:23
+
+件2 声明式产物 Schema 闸（+~45 行）：
+- goal 话术声明 <out_schema path="相对路径">{type/properties/required}</out_schema>
+- complete 先过闸：文件缺/旧 mtime(<发车时刻)/解析失败/缺 required 键/错型 = 判不完成回灌
+- 不 coerce；bool 不冒充 integer；闸先于判官（机械在前 LLM 在后）
+- 源：seclab output_schema.py:46-77
+
+件3 receipt 执行台账（+~55 行）：
+- delegate 回执从文本摘要升结构化 {tool,target,rc,bytes_out}（子会话事件流派生，流即账）
+- 父侧对账 rc=0 写盘记录：文件不存在/mtime 早于子发车/字节数不符 → suspicious 回灌重验
+- 台账条目补 root 随账带发车 cwd；file 事件 nbytes 对齐磁盘 utf-8 字节（原 chars 计虚报）
+- 源：deer-flow report_contract.py:42-89 + tool_receipt.py
+
+## 纪律核查
+- 三件全 goal 线旁路：无 goal 声明全短路（G0b/S2g/R2e 桩测实证）
+- weak 档零行为：件1 判卷 strong-only（G0a：llm 零调用 judge_tok 不动）；
+  件2/件3 纯机械闸仅 goal 线门控（读作"无 goal 声明时全短路"口径——如需三件全 strong-only 一行可翻）
+- judge_tok 计入账本（G1c：delta=60 实证）
+
+## 验收
+- 桩测 test_gov_verify_1026.py（~/lrn/out/harness_upgrade/）30/30 RC=0：
+  伪造 complete 无证据→ok=false 续轮（G2）/证据齐→过（G1d）
+  Schema 三反例（缺键 S2a/错型 S2b/旧 mtime S2c）全拦 + 不存在/解析失败/bool 冒充（S2d/e/b2）
+  receipt 假完成抓到 1 例（声称写但未写 R2a）+ 通过/字节不符/mtime 未动/goal off 四态
+  cap=3 blocked（G3a）/impossible 即停（G3b）/rc=0 仍判卷（G4a）
+- 回归：test_3f 17/17（run_goal 最近邻）/ test_2b7 18/18 / test_3b5 12/12 / test_gem 40/40
+- keep_abilities RC=0 / --help RC=0 / py_compile 过 / ruff 新增 3 均同款先存风格（re.S 8 处/裸 open 39 处先存）
+
+## 施工
+- patch /tmp/patch_bonsai_gov.py 10 锚点（os.replace 原子换名 444 锁纪律），净 +237 行
+- 工作树遗留 env_facts.md（今日早前 S4 基准遗留）+ env_archive.md/frame_review.py 未动未提交
+
+## 挂账
+- 强端点（中转站/BONSAI_ENDPOINT_TIER=strong）真会话判卷首验：judge_tok 画像+判卷延迟观测
+- staged 块级验收（run_goal_staged 程 2/3 块验收命令）未接三件——主题收口在 goal 线，块级待用户拍板

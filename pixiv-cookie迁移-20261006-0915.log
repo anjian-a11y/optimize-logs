@@ -1,0 +1,44 @@
+# pixiv cookie 迁移 + Firefox 登录态注入战报
+时间：2026-10-06
+目标：Windows 爬虫 cookie（PHPSESSID=118105852_...）→ Linux Firefox 登录态 + agent 爬虫原料
+
+## 一、成果
+- [x] Windows 爬虫定位拷贝：~/lrn/pixiv/pixiv_downloader_win_ref.py（D:\lrn\tcl\test\，7926B/226行）
+- [x] cookie 活性验证：curl 带 cookie 请求 /ajax/illust/143722793/pages 拿到 original 原图 URL（匿名对照返回空）→ PHPSESSID=完整登录态凭证
+- [x] Firefox 登录态注入成功（最终走 F12 Storage 手动通道），cookie 已确认落盘 cookies.sqlite（.pixiv.net 域）
+
+## 二、失败路线与根因（重要资产）
+### sqlite 外部直写 × 2 —— 判死
+- 第 1 次：竞态——Firefox 启动载 cookie 入内存后我才写库，其内存无我的行 → 请求不带 → pixiv 回发 guest PHPSESSID 覆盖我的行
+- 第 2 次：Firefox 退出后干净写入、核验正确；用户重开 3 秒内又被 guest 覆盖
+- 根因：**Firefox 156（snap 8929）读侧跳过外部进程 INSERT 的行**（未深挖内部校验细节，疑似 schemaMap/一致性校验丢弃；已排除：cookie 服务端有效性/代理出口差异/UA 差异）
+- 结论：cookie 必须经 Firefox 本尊写入路径（DevTools Storage / Marionette AddCookie / Set-Cookie）
+
+### Marionette 自动注入 × 3 —— 未走通
+- 有头 + 初始页 pixiv：NewSession 永久卡死（等页面 load，pixiv 未登录页 load 事件不触发）
+- 有头 + about：blank：NewSession 同样卡死 → 非页面问题
+- headless + about：blank：仍卡死；且 snap wrapper 吞掉 --headless 参数，实例照常弹窗
+- 协议层修正记录：v3 响应取 value 字段（非 result）；pageLoadStrategy=none 是正确防御但没机会验证到这一步
+
+### 进程清理死局（环境级发现）
+- /snap/bin/firefox 是 wrapper：启动请求转发到宿主 user@1000.service，实际进程为宿主侧 PID
+- 我的 shell 在隔离 PID namespace：kill/sudo kill 对宿主侧 Firefox 全部 EPERM
+- xdotool 无效（Wayland 会话）；D-Bus Quit Access denied（policy 限 snap caller）；Marionette 死锁无响应
+- 唯一清理通道：用户桌面手动关窗 / 用户终端 pkill
+
+## 三、最终成功路径
+1. 用户终端 pkill 清理（或直接复用 marionette 实例的窗口）
+2. F12 → 存储 → Cookies → https://www.pixiv.net → PHPSESSID 值替换 → F5
+3. F12 Storage 面板不受 httpOnly 限制（JS document.cookie 改不了 httpOnly，DevTools 可以）
+4. Firefox 每 300s 周期 + 退出时自动落盘 cookies.sqlite
+
+## 四、遗留
+- [ ] agent 写 pixiv 爬虫派活（llm agent -w ~/lrn/pixiv，参考 win_ref 写 Linux 增强版：收藏夹批量+画师全量，代理 17891，ID 143722793 实测）
+- [ ] 全量 eval 131 题 rerank=True 复验（两次被杀未出数，~79min）
+- [ ] rag_code 日志补记档位事故（8192 降级档误判与修复）
+
+## 五、关键坐标
+- cookie 值：118105852_03AOm63B5rFExYHaynQhThmcHwpMRkww（user_id=118105852）
+- cookies.sqlite：~/snap/firefox/common/.mozilla/firefox/oka731uc.default/（备份 cookies.sqlite.bak_pixiv）
+- Marionette 注入脚本（未成功，留档）：/tmp/mar_setcookie.py
+- 判死备忘：Firefox cookie 注入只有三条活路——DevTools Storage 手改 / Marionette AddCookie（本环境 NewSession 卡死待解）/ 让 pixiv Set-Cookie 自己写

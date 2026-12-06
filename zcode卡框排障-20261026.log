@@ -1,0 +1,44 @@
+# zcode GUI 卡框排障第二层（2026-10-26 晚 21:30）
+
+## 症状
+GUI 新会话发话：消息发出（accepted）但界面不进对话任务框。第一层修复（4adfd4b updatedSessionCount strict 连坐）已生效，21:11 复现仍卡。
+
+## 取证链
+1. dev.log 21:11:02.5 sendText accepted（Host 转发 8.2ms）——命令链通
+2. 21:11:03-08 引擎 turn 全程在跑（A 路判定→思考→"你好"回复→exit_reason done）——引擎链通
+3. 21:11:04.5 renderer v4-store 判 "accepted input projection silent"（发话后仅 2s）→ resync
+4. 读 renderer 源码 conversationProjectionStore.ts:47/83-93：
+   - ACCEPTED_INPUT_PROJECTION_GRACE_MS = 2000（2s 宽限）
+   - hasAcceptedInputProjection 只认 snapshot.queue.items 或 userInput row 的
+     **sourceCommandId === commandId**（origin=realUser）
+5. rows.ts:151 schema 证实 sourceCommandId 是 "realUser/guided 必带；overlay 收口锚"
+
+## 根因
+appserver 的 user 事件投影（project_event k=="user"）产出的 userInput row **不带
+sourceCommandId**；ack 里的 inputId 是 appserver 自造随机 uuid，与 GUI 的 commandId
+（UUIDv7）无关。→ renderer 2s 宽限内锚点永远 miss → 判 silent → recovery 也无锚 →
+optimistic 消息永不 settle → 界面卡在"发出话"不进任务框。
+
+stdin 直驱测试（h2_dual_test.py）证伪不了本层：它只验"帧到达"，不消费 sourceCommandId
+锚——直驱全绿与 GUI 卡死不矛盾，差异在消费方契约。
+
+## 修复（commit 391ca37）
+zcode_appserver.py 三处：
+1. _Sess.__init__ 加 pending_cmd 字段
+2. handle_command sendText 分支：起线程前 sess.pending_cmd = cid
+3. project_event user 分支：userInput row 挂 row["sourceCommandId"] = sess.pending_cmd
+   （一次性消费后清空）
+
+## 冒烟（/tmp/h2_anchor_test.py）
+sendText ack @0.05s → userInput.sourceCommandId==cmd @**0.04s**（<2s 宽限）
+row: kind=userInput origin=realUser scid=656da38c text=只回复两个字：好的
+PASS
+
+## 生效条件
+appserver 由 Host spawn，改源码需重启 dev 链（关 GUI 重开）。
+
+## 遗留
+- turnHeader 的 sourceCommandId 未带（schema optional，renderer 收口只查 userInput/queue，
+  未消费；带上是正规化项，未做）
+- [diag] session/list 临时打印（:372-374）仍在，待撤
+- 会话持久化 rows 内存态 / L3 面板 / task-index warning（PHASE3K 未竟项不变）

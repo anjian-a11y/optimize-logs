@@ -1,0 +1,19 @@
+特莉波卡官方 CG 画质提升（Real-ESRGAN anime 6B）
+==============================================
+输入：~/Desktop/特莉波卡官方CG/*.png（8 张 1920x1080）
+输出：~/Desktop/特莉波卡官方CG_画质提升/（每张 _4K.png 3840x2160 + _2560x1440.png）
+对比图：~/Desktop/特莉波卡CG画质对比_ESRGAN.png
+
+流程
+- 模型：RealESRGAN_x4plus_anime_6B.pth（18MB，GitHub 经 0dcloud 下载）→ ~/lrn/comfyui/models/upscale_models/
+- ComfyUI：LoadImage → UpscaleModelLoader → ImageUpscaleWithModel（内置 512 tile/32 overlap，8G 安全）→ 4x 输出 7680x4320
+- 交付：ffmpeg lanczos 降采样到 3840x2160 / 2560x1440（4K 空间加工，降采样消伪影）
+- 脚本：~/lrn/ai/upscale_all_cg.py（8 张全自动，单张约 7s）
+
+验证
+- 清晰度 Laplacian 方差：Lanczos 放大 158 → ESRGAN 390（1440p，约 2.5 倍）；2560 全图 1334 → 2999
+- 目视：线稿、睫毛、发丝明显更实，无明显光晕
+
+备注
+- Windows 那边的 Topaz Gigapixel / waifu2x 属同族方案；anime6B 专为二次元线稿训练，此处效果已接近其水平
+- 若嫌"过锐/塑料感"，可换 4x-UltraSharp 或叠加 1% 噪声

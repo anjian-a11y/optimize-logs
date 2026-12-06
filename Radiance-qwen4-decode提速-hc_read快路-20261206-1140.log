@@ -1,0 +1,69 @@
+# Radiance qwen4-35B decode 提速 —— hc_read LR=256 快路回灌（2026-12-06 11:40）
+
+## 结论一句话
+v2.5.0 骨架的 `halo_hc_read.hip` 只实例化 lowrank=320，本模型 lowrank=256 的 hc 混流每次
+都掉到「通用回退路」（128.8 µs/次，66 GB/s）。把 main 分支带 256 实例的同名文件回灌后，
+单次 24.4 µs（5.3x），**trunk 单步 18.0 ms → 8.3 ms**，单流 decode 整体 +60~160%。
+
+## 实测（同一台，同 prompt，temperature 0）
+| 负载 | 旧库 spec3 | 新库 spec3 | 新库 spec7+adaptive |
+|---|---|---|---|
+| 代码生成 | 141–146 t/s | 210–234 | **227–276** |
+| 散文解释 | 96–98 | 145–161 | 149–151 |
+| 高重复（贴代码/复述） | 162 | 250–253 | **386–391** |
+| 步长 | 22.1–23.3 ms | 13.4–15.4 | 15.6–17.7 |
+| 纯 trunk（spec 0） | 18.0 ms / 58 t/s | **8.3 ms / 120 t/s** | — |
+
+长上下文：396,048 token 通过（prefill 5763 t/s，68.7 s，kv streaming overflow no，preemptions 0）。
+
+## 做了什么
+1. **定位**：`profile-ops: true`（per-model 键，放 server: 下会报错）+ `debug-selection: true`，
+   聚合 879 ms/34 步 → hc_read 43.2%（138 µs/次 × 81 次/步）、moe_gemm_q 14.9%、gemm_nt_q 14.3%。
+2. **单核复现**：`rad-kbench -m <model> --op hc_read --timing-only`：M=1 128.81 µs / 8.12 MiB
+   = 66 GB/s，而卡冷读 8 MiB 能到 ~500 GB/s → 不是带宽问题，是走了慢路。
+3. **根因**：`hcf_launch()` 只认 `lr==320`，返回 1 → `halo_rad_hc_read` 落到通用路径
+   （N/D/U 三缓冲 + 逐元素 kernel）。
+4. **回灌两条**：
+   - `cp radiance-src/libhalo/halo_hc_read.hip → radiance-250/libhalo/`（809 行差异全在该文件；
+     新增 `hcf_down_dec1_gemv_kernel` / `hcf_upmix_gemv_kernel` 等 decode GEMV 形态）
+   - `radiance-250/libhalo/halo_common.h` 补 main 的 `halo_ldg<T>()`（12 行，global_load 语义）
+5. **构建**（头文件改动 → 180 个 .hip 全量重编，约 5 分钟）：
+   ```
+   cd ~/bigdata3/radiance-build/halo-build
+   export TMPDIR=~/bigdata3/tmpbuild
+   export LD_LIBRARY_PATH=~/bigdata3/radiance-build/shim:$LD_LIBRARY_PATH
+   make -j8
+   cp radiance_home/kernels/libhalo.so ../raw.so
+   python3 ../elf_verpatch.py ../raw.so          # GLIBC_2.43 → 2.2.5
+   cp ../raw.so ~/bigdata2/bd/radiance-gfx1100/kernels/libhalo.so
+   bash ~/bigdata3/radiance-build/restart.sh
+   ```
+   *不带 `LD_LIBRARY_PATH=shim` 会误报 `clang++: unable to execute command: No such file or directory`
+   （lld 起不来，缺 libxml2.so.2）。*
+6. **验证**：`rad-kbench --op hc_read`（去掉 --timing-only）：40 checked / 40 passed，worst rel_l2 2.6e-3。
+
+## 配置改动（`~/lrn/ai/radiance/radiance.yaml`）
+- `num-speculative-tokens: 7`（原来 3）
+- `draft-window: adaptive` + `draft-depth0: on`
+- 其余保持：409600 ctx / kv-resident 98304 / kv-host-tokens 420000 / i8 KV /
+  host-pool-mib 2048 / deterministic / draft-min-accept 1.2 / checkpoint-slots 0 / headroom 768
+
+**spec 只能 1 / 3 / 7**：DFlash2 的卷积用 `block_size-1` 掩码位置，查询块必须是 2 的幂
+（1+drafts ∈ {2,4,8}）。设 2/4/5 直接 `rad_arch_declare returned unsupported`，容器起不来。
+7 = 训练值（block 8）。
+
+## 回退路径
+```
+cp ~/bigdata2/bd/radiance-gfx1100/kernels/libhalo.so.bak-320only \
+   ~/bigdata2/bd/radiance-gfx1100/kernels/libhalo.so && bash ~/bigdata3/radiance-build/restart.sh
+```
+（旧库 = 只有 320 实例的版本，decode 回到 96–146 t/s）
+
+## 还没拿下的
+- `kernels_moe.rkb` 里没有 qwen4-35b-a3b-iq4r 的调优条目 → MoE 一直跑保守默认核
+  （26–33 µs/次 × 80 次/步 ≈ 2.6 ms）。`rad-tune --op gemm_nt_q` 会在
+  `[r4d] gemm_w2a8_nt: MB*NPW > 8 would spill` 后死锁 11 分钟以上（`--dry-run` 正常）。
+- 主板 IOMMU 是 DMA-FQ 且页 4 KiB：host 侧读（host-pool 专家 384 MiB、embedding、kv 镜像）
+  吃 10–21%。`iommu=pt` 能拿回，但要改内核启动参数重启。
+- 每步 ~500 个小 op，launch 底价 2.4 µs；h_c_read 一次仍是 4 个 launch（可融合）。
+- PLE 表 41 GB（160M×128），每次 `embed_lookup_q` 711 µs ≈ 5% 步时，纯 IO 随机读，RAM 装不下。

@@ -1,0 +1,4 @@
+omnigent 蒸馏完成 20261029-053811
+产出: ~/bigdata2/code_src/omnigent-ai_omnigent/distill.md (60 行, 无 TODO, 45 路径全验证)
+修正: 骨架②节 harness_capabilities.py 等实为 omnigent/ 顶层非 harnesses/ 下; QUEUE_STEER_DESIGN.md 在 docs/ 非 designs/
+③节 top3: 声明式能力矩阵 harness_capabilities.py / 三层 compaction / runner 策略闸 PolicyVerdict 三态

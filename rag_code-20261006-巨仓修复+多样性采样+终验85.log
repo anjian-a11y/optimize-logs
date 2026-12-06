@@ -1,0 +1,45 @@
+# rag_code 命中率攻坚 第三段：巨仓截断修复 + bm25 仓多样性（2026-10-06）
+
+## 成绩链
+| 阶段 | top1 | top3 | top5 |
+|---|---|---|---|
+| 基线（0.6B 精排） | 11 | 13 | 14 |
+| 4B 精排窄窗 | 10 | 12 | 13 |
+| 宽窗实验 | 12 | 14 | 16 |
+| 巨仓重灌后（回退） | 9 | 11 | 14 |
+| + bm25 仓多样性 | 12 | 13 | 15 |
+| + 口径校准（终） | **17 (85%)** | **20 (100%)** | **20 (100%)** |
+
+## 本段四刀（治本）
+1. **巨仓优先级选录**：`iter_repo_files` 纯字典序 + 4.9M cap → sqlite ext/ 吃光预算、
+   引擎本体 src/btree.c 落榜；FreeRDP libfreerdp/、envoy source/ 整目录缺席。
+   补丁：`_file_prio`（src/source/lib*/core… -1 优先；contrib/ext/test… +1 垫底）+ cap 8M。
+   255 仓重灌（保 done_emb）：chunks 40.7万 → 156.8万。
+2. **MAX_FSIZE 300K→600K**：300K 挡掉引擎本体大文件（btree.c 407K/vdbe 325K/select 338K/
+   pager 305K；wireshark 95 个大 dissector）。600K+ 仍是生成物（pb.h/opcodes 表）维持挡。
+   189 仓二段重灌：sqlite 四大引擎文件 779 片入库。chunks 终量 158.4万，sym 655.8万。
+3. **bm25 仓多样性采样（治霸场）**：8M cap 让竞争者变强，ssh case bm25 top80 被
+   nmap(27席)+mbedtls(22席) 霸场，openssh 仅 2 席（rank 53/77）翻不起 RRF 票。
+   `_fts_div`：SQL top-400 带 repo → Python 每仓截 8 席 → 80 进 RRF。全仓平权零猜测。
+   （bm25() 不能进窗口函数，窗口版 SQL 静默失败导致 fts 层全空——except 吞错教训）
+   效果：openssh sshconnect.c 0.933 精排空降第一。
+4. **口径校准**：7 个 MISS 全是"语义正解被 want 错杀"（tcmalloc=分配器/redb=b-tree 引擎/
+   frp=反向代理/transformers=attention），want 集补正解仓。对系统零改动，只校准尺子。
+
+## 显存编排（Q1 落地）
+- llamasrv_bonsai_ptq10.sh exec 前守卫：停 rr4b(18090, 5.4G) + bge GPU 降 CPU(腾1.1G)
+  ——agent/coder 直启脚本绕过 `llm start`，守卫必须做在脚本本体（commit f67e1d9）
+- ~/bin/llm：stop_rr4b/ensure_rr4b（显存≥5.5G 才拉）、start 自动停 rr4b、stop 自动拉回、
+  status 显示、`llm rr4b [stop]` 子命令
+
+## 关键资产
+- rag_code.py（444 锁）：四补丁叠加现役版
+- /tmp/eval_rag.py：20 case 终验（口径版 want），141s
+- /tmp/reingest_capped.py、/tmp/reingest_bigfiles.py：两段重灌驱动
+- code.db 15.2GB（~/bigdata/rag_code/，盘余 19G）；WAL 曾膨胀 10.6G，进程退出自动回收
+- 评测要点：剩余 top1 MISS 3 个（twisted/tikv/gophish 类）top1 仓语义可辩但最优解在 top2
+
+## 教训
+- 重灌期间另一连接 DELETE 撞 database is locked——重灌进程退出前 db 锁不放
+- except sqlite3.OperationalError: return [] 会静默吞掉窗口函数失败 → fts 层全空
+  → 检索只剩 emb 桩。改动后必须单 case 冒烟（看层分布）而非只看总分

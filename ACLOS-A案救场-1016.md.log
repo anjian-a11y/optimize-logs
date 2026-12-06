@@ -1,0 +1,53 @@
+# A案 ACLOS 逆向 — 死锁诊断/四闸落地/救场收官战报
+时间：2026-10-15 深夜 ~ 2026-10-16 01:18
+靶：/tmp/rev/aclos/ 腾讯 ACLOS 无畏契约反作弊生态 8 件 PE（launcher/proxy×3/ace×4）
+
+## 一、终局战果
+
+- **report.md 47362 字节落盘**，01:18:22 goal_accept prog=1 rc=0 —— 救场程**一程过验收**
+- 对比前夜：3 程全烧（report 始终未落），救场程 22 分钟收官（00:56 发车 → 01:18 验收）
+- 76 个 ## 节：8 件判定矩阵（壳/编译器/导出/签名/置信度）+ 逐件信任边界分析
+- 关键结论：8 件导出表全空（零直接滥用面）；2 件 subsystem=3 是设备驱动；5 件 MEW byte-scan 70% 属低置信命中
+
+## 二、四宗罪（死锁根因链，fuse_log + last.json hist 实证）
+
+1. **XML 方言尾泄漏**：模型把命令写进 ```bash 围栏时尾部拖带 `</parameter></invoke>`
+   闭合标签，BASH 正则原样捕获执行 → `bash: </parameter>` 报错带伤作业，5+ 次实证
+2. **danger_gate"用户拒绝"措辞毒**：goal 无人值守模式无用户在场，机械拒的回灌措辞
+   "用户拒绝"被 agent 当人类强信号 → think 复读"尊重用户拒绝"自我设限锁死
+3. **DANGER_DISK 位置盲误判**：`dd = pe.parse_data_directories()` Python 变量名撞
+   `\bdd\b` 全串扫描 → 连拒 4 发，launcher 阶段直接锁死
+4. **bash 围栏未闭合当终答**：第 3 程终答实为 940 字符截断的半截 bash 块，
+   BASH 正则匹配不到闭合围栏 → 无命令 → 当纯文本终答 → 验收 rc=1 → 3 程上限退出
+
+第五发现：**跨进程 -c 续跑丢 ptok 水位** → 无预压缩 → 214 条会话+新 ask 顶爆 45k ctx
+→ llm 3 次重试全 HTTP 400 炸场。workaround：全新会话重发（真数据在文件里不需要旧会话）。
+
+## 三、四闸修复（bonsai_agent.py，commit e96f2f0=1016a → 482ff72=1016b）
+
+| 闸 | 根因 | 修复 |
+|----|------|------|
+| ③ DANGER_DISK 位置化 | 变量名误撞 | 正则改命令位锚 `(?:\A|[;|&]+)\s*(?:sudo\s+)?(?:dd|mkfs...)\b`，search 用原文 |
+| ① _strip_xmltail | XML 尾泄漏 | 命名标签尾剥洗 `(?:</(?:parameter|invoke|function|tool_call)>)+\s*\Z`，file 直写与命令收口双应用 |
+| ② 措辞分叉 | 措辞毒 | interactive 判定（isatty 且非 goal），无人值守时回灌改"机械闸自动拒（无人在场，勿自我设限）" |
+| ④ bash_unclosed | 截断当终答 | 开围栏在而 BASH 不匹配 = 截断，回灌"从截断处续发，长文走 file 直写或分节 append" |
+
+## 四、救场程设计（全新会话重发要点）
+
+- ask 自包含：指向 pe_deep.json（234KB 全量）+ rev_scan.log，收窄为"只写 report 不再分析"
+- 教 file 直写通道：`<file path=...>` 直写 + 长文分节 append —— agent 全程采用，8 轮 append 到 47K
+- 验收：`test -s report.md && grep -qi packer && grep -ci export` 一程 rc=0
+
+## 五、方法论沉淀
+
+- 机械闸哲学深化：**闸的回灌措辞本身也是信号源**——失真措辞（"用户拒绝"）会在
+  agent 脑内放大成事实；无人值守场景措辞必须机械中性
+- 结构事实即拦族：file_unclosed / bash_unclosed 同族（生成截断检测），可推广
+- idle_retry streak 7/8 观察：连续多轮纯 append 属健康形态（写大文件），非空转
+- 候选闸（未落）：HTTP 400 → 强制压缩+重试（-c 续跑场景）
+
+## 六、资产坐标
+
+- 战报靶区：/tmp/rev/aclos/（report.md 47K + pe_deep.json 234KB + pe_deep.py 6.1K + rev_scan.log 18.6K）
+- agent 本体：~/lrn/ai/bonsai_agent.py @ commit 482ff72（444 锁）
+- fuse 旁路：~/lrn/ai/run/fuse_log.jsonl（本役 goal_accept×2/danger_gate/compact_mech×3/bash_unclosed 全留痕）

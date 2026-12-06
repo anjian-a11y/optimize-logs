@@ -1,0 +1,70 @@
+# bonsai2.5 速度扫参定档（2026-12-01 23:50）
+
+模型: Ternary-Bonsai-2.5-27B-PQ2_0-mtp-fixed.gguf (7.48G)
+引擎: ~/lrn/llama-prism-src/build/bin/llama-server (PrismML fork)
+测法: curl 非流式, Fibonacci 代码 prompt, max_tokens 400, temperature 0, 3 轮均值, 数据取自 print_timing 行
+
+## 扫参结果（同口径 A/B）
+
+| 配置 | tok/s | vs 基线 |
+|---|---|---|
+| 基线: 非链式 n4 (n_slots=4) | 96.4 | — |
+| 链式 n4 | 97.3 | +0.9% |
+| 链式 n6 | 84.0 | **-12.9%** |
+| 非链式 n3 | 103.9 | +7.7% |
+| 非链式 n2 | 104.4 | +8.3% |
+| 非链式 n1 | 90.8 | -5.8% |
+| 链式 n3 | 105.4 | +9.3% |
+| **链式 n3 + backend_sampling** | **106.5** | **+10.5%** |
+| 链式 n2 + backend_sampling | 106.4 | +10.4% |
+
+换口径验证（最优档, 数学推理 prompt）: 113.9 tok/s —— 跨 prompt 成立, 散文/数学类更可预测接受率更高。
+
+## 定档（终跑法）
+
+```bash
+export LD_LIBRARY_PATH=~/lrn/llama-prism-src/build/bin${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}
+export LLAMA_MTP_CHAIN=1
+setsid nohup ~/lrn/llama-prism-src/build/bin/llama-server \
+  -m ~/bigdata/gguf_dl/Ternary-Bonsai-2.5-27B-PQ2_0-mtp-fixed.gguf \
+  --host 127.0.0.1 --port 18099 \
+  -c 16384 -b 256 -ngl 99 -fa on -t 8 --no-webui \
+  --parallel 1 \
+  --spec-type draft-mtp --spec-draft-n-max 3
+# 请求体加 "backend_sampling":true （采样上 GPU）
+```
+
+## 关键发现
+
+1. **n_max=4 非甜点, 降反涨**: 完整曲线 n1 90.8 / n2 104.4 / n3 103.9 / n4 96.4 / n6 84.0。
+   甜点 n_max=2~3。推演"mean len 4.33 逼近 n_max=4 → 拉高有空间"被实证推翻——draft 每步
+   host token lookup 成本线性涨 > 多吃 token 收益。与 workbuddy coder 线"spec 宽度 6 最优"
+   结论不同（不同模型不同甜点, 勿互推）。
+2. **链式生效前置条件**: LLAMA_MTP_CHAIN=1 需要 --parallel 1。n_slots=4 时引擎直接判死
+   （日志: "MTP chained drafts off: more than one sequence"）。单用户场景 --parallel 1 无代价。
+   链式收益小（n3 下 +1.4%），白拿。
+3. **backend_sampling 复现史册**: 请求级 "backend_sampling":true = 采样上 GPU, +1.1 t/s
+   （史册 1003 档 +1.3, 同量级）。8G 时代爆险顾虑在 24G 卡失效。
+4. 破案档 132.39 为"代码任务"口径且当时未扫低 n_max; 本档 106.5 为 Fibonacci 400tok 口径,
+   数学口径 113.9。口径不同勿直比, 同口径内增益 +10.5% 实证。
+
+## 第二轮：代码任务口径 + 增强旋钮扫（1201 深夜续）
+
+代码任务口径（真实编码 prompt: LRU 完整模块, max_tokens 1000, 定档配置）:
+  102.04 / 101.69 = **101.9 tok/s**（think/解释文本混合, 接受率略低于纯代码）; 数学口径 113.9。
+
+增强旋钮（全扫, 均对定档档 A/B）:
+| 旋钮 | tok/s | 判定 |
+|---|---|---|
+| -td 16（draft 专用 16 线程） | 106.0 | 持平, CPU 非瓶颈 |
+| --spec-draft-prio 2 --poll-draft 1 | 106.2 | 持平 |
+| -ctkd/-ctvd q4_0（draft KV 量化） | 103.6 | **-2.7% 弃**（量化反量化开销>省的带宽） |
+
+结论: 引擎/请求级旋钮全部挖尽。瓶颈 = GPU 侧 draft+verify 往返本身, CPU 侧（draft host
+token lookups）与 KV 带宽均非卡点。106.5（Fibonacci 400tok）/ 101.9（真实代码任务）/ 113.9
+（数学）为当前架构天花板。再上一个台阶只剩草稿层重训（归 workbuddy MTP 线, 不本档范围）。
+
+## 边界
+
+- MTP 线本体（草稿头校准/词表缩表/重训）归 workbuddy/coder 线, 本档不碰。
+- 测试服务已杀（18099）, 显存已还。

@@ -1,0 +1,35 @@
+# 池模式+采纳追踪 patch 收口 & dsh 对照 & rag/skill 增项清单
+时间：2026-10-20 23:21（接 rag_log建库-r42暂停 / r42收口-互锁首战 两日志）
+
+## 一、本段落地：池模式 + 采纳追踪（bonsai_agent.py，commit 76 insertions）
+
+背景：用户三连问调度员退役问题——"每次都得靠你来分发是不是不合理"→ 池模式；"skill和rag每轮推了吗？推了他用上了吗？"→ 采纳追踪（推≠吃盲区实锤：r42 写前参考 query 用文件名抽词没吃上任务语义、r40 无采纳证据、agent 主动调 rag_code 四轮全零）。
+
+改动 12 处：
+- `_GOAL` 加 task 文本槽；run_goal 入口灌 `hist[-1]["content"][:200]`
+- 写前参考 query：`_GOAL["task"] or 文件名兜底`（任务语义 >> 文件名抽词）
+- mem_warm 返回前推送统计行：`[mem_warm] 推送 N 条（rag_code+skill/记忆线）`
+- `_pushed` 集 + `_track_pushed()`：从推送文本抓绝对路径码文件；agent_loop 命令执行处检测命中 → 打 `[闸] 采纳：命令命中推送路径` + fuse_log("push_adopted")——采纳实证开始攒账
+- 池模式 `--pool`：`_pool_next()` 正则取第一个未勾项拆验收命令；`_pool_tick()` 机械勾选回写；每项重置 mem/wr_seen/pushed；run_goal 后重跑验收 rc=0 才勾——勾选权从 agent 收归 harness（r40/r41 漏勾三证）
+- NEXT.md 4/4 清空，池模式待下批新池实战
+
+patch 纪律：/tmp/patch_pool.py assert 锚点唯一 + 同目录临时文件 os.replace（/tmp 跨设备 Errno18 教训）+ chmod 444；py_compile + 冒烟（_pool_next/_pool_tick 单测过）+ 立即 commit。
+
+## 二、dsh（DeepSeek Harness）对照结论
+
+- 2026-08-13 开源 MIT，npx @deepseek-ai/dsh；Cordis 插件架构（plan/subagent/权限/MCP/主循环全插件，core 8 包）；V4-Pro DeepSWE 12.8→62.7；API 8/17 涨价 cache-hit 12x
+- 同向实证：minimal mode 两工具打榜 = 工具面窄不挡强模型，印证弱脑+强闸路线
+- 可借鉴：① Claude Code skill 兼容层——skill 格式对齐可白嫖 agent-skill 爆仓仓（mattpocock 293K 批）② 主循环插件化，换模型时闸层复用
+- 不装来配 bonsai：它没给弱模型做的事正是我们闸在做的；涨价影响中转站 v4-flash 成本，降级序不变
+
+## 三、rag/skill 增项清单（按质量增益排序）
+
+1. skill 采纳反馈环——_pushed 攒账，被采纳 skill 提权、零采纳降权，mem_warm 排序闭环"推→吃→学"（最顺）
+2. rag_log 增量入库——现 1066 片静态快照，今晚起过时；收尾挂新 mtime 增量嵌入
+3. 读码闸——大段 cat/sed 时推定位提示；r42 一证在手，再攒一证升闸
+4. 失败路径沉淀——harvest_skill 只沉成功，"什么路不通"也是知识
+5. 混检去重——rag_log×rag_code 同主题撞车，挂起观察
+
+## 四、环境收口
+
+bge-18088:200 / bonsai-18087:200 双活，下轮 mem_warm 可跑。NEXT.md 池空，等用户定下批方向（新池可试 --pool 首战）。

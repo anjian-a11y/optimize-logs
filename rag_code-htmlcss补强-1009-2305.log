@@ -1,0 +1,51 @@
+rag_code HTML/CSS 语料补强战报（2026-10-09 23:05）
+
+# 起因
+用户："还有什么能加强模型能力的吗？我看代码库内似乎没有 html 的代码吧"
+实锤验证：CORE_EXT 白名单（rag_code.py L49-53）无 .html/.htm/.css，
+chunks 168 万里 .html=0 .css=0——671 仓盘上 9.8 万 html + 9.7k css 全被
+挡在库外。agent 写前端任务（如火柴人骑车动画）时 rag_code 检索不到
+HTML/CSS 范本，JS 能命中（vscode/drawio 的 .ts/.js）但 html/css 是盲区。
+
+# 交付（用户拍板"全做"）
+
+1. 范本仓 clone（0dcloud 代理，5MB/s）
+   - mdn/learning-area（MDN 官方 html/css/js 教学全套，75MB）
+   - animate-css/animate.css
+   - IanLunn/Hover → hover-css
+   落 ~/bigdata2/code_src/
+
+2. rag_code.py 加 build-html 子命令（444 锁，patch 脚本 3 刀）
+   - build_html() pass：只收 .html/.htm/.css，lang 直写 html/css
+   - 独立断点表 html_done(repo)——不动 done_fts（重置它会全仓重扫、
+     重复插 .py chunks，这是不能用 build-fts 增量的原因）
+   - 生成物过滤：首 2KB sniff 含 rustdoc/typedoc 跳过（模板千篇一律零范本价值）
+   - BIG_REPO_CAP/MAX_FSIZE/chunks_of/_insert 全复用
+   - 过程事故：H3 anchor 写了 elif，实际 main() 里是 if，assert 拦下改后过
+
+3. 收录结果
+   - build-html：674 仓 22s 扫完插完 +78357 chunks/123MB，fts optimize 287s
+     （css 27020 + html 51337；WordPress +4497/drupal +1008 等前端密集仓大头）
+   - build-fts 增量接力：3 新仓 .js/.ts +139 chunks +20967 syms
+     （learning-area 126 chunks/864 syms 教学范本）
+   - 总量：chunks 1686423 → 1764919，repos 671 → 674
+   - 磁盘：bigdata2 111G→115G（+4G），余 41G
+
+4. 检索验证（WAL 并发读，optimize 跑着就能查）
+   - "css keyframes animation 动画 infinite" → 命中 .css 文件（RuoYi
+     transform 动画/supabase reactflow 等）
+   - "canvas drawImage stroke animation loop html5" → three.js/docs
+     .html + servo canvas .rs + drawio .js
+   - "css transition hover effect transform" → hover-css/index.html
+     范本直接命中（新仓立竿见影）
+   - 范本仓入库：learning-area 306 / animate.css 309 / hover-css 135 chunks
+
+# agent 侧零改动
+rag_code search 全库查询，html/css chunks 进库即被 agent 的 SYS 手动检索
+和错误钩子 rag_on_error 自动检索到，无需改 bonsai_agent.py。
+embed 未做（FTS trigram 词法命中够用；以后要语义检索 html 时用 GPU 补
+build-emb 增量即可）。
+
+# GPU 说明（用户问"用gpu阿"）
+卡的阶段是 SQLite FTS5 optimize（b-tree 段合并，单线程磁盘操作），GPU
+帮不上；且 optimize 期间数据已可查。GPU 用得上的嵌入层本 pass 未走。

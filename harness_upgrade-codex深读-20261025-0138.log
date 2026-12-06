@@ -1,0 +1,19 @@
+# codex 深读移植清单 战报 20261025-0138
+
+## 产出
+- ~/lrn/out/harness_upgrade/digest_codex.md（17277 字符，7 条机制，48 个 file:line 引用，TOP3 优先级）
+
+## 七条机制一览
+1. 工具 JSON Schema 协议 + RespondToModel/Fatal 错误二分（tools/tool_definition.rs:7-14 等）——补差距①源头治理
+2. 压缩丢留：用户消息倒序预算制 + 交接棒总结 + 旧史落盘（core/compact.rs:690-755）——补差距②
+3. 逐轮校验点 post-sampling 状态机 + TurnContext 配置冻结（session/turn.rs:562-616）——补差距③
+4. 传输错误分类重试：RetryPolicy 分类表 + 指数退避 jitter + 尊重 Retry-After（codex-client/retry.rs:19-47）——补差距⑤
+5. 变更级检查点：apply-patch delta 记账制 old_content 全留（apply-patch/lib.rs:262-278）——补差距④
+6. 审批四档 + 命令前缀批准学习 exec_policy（protocol.rs:1092 / exec_policy.rs:478-510）
+7. update_plan 工具化计划管理（handlers/plan_spec.rs:11-58）
+
+## TOP3
+P1 机制1（地基，成本最低收益最高）→ P2 机制2（对准 think 烧干事故线）→ P3 机制4+3（HTTP 500 自动恢复 + ctx 轮前拦截）
+
+## 纪律执行
+- codex 仓只读未改；rg 定位非全量遍历；追加制落盘；行号已抽查 6 处核对修正 4 处偏差

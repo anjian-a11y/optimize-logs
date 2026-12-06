@@ -1,0 +1,54 @@
+# 2026-10-05 会话日志：code_src 批5终批收工 + 全库纯代码验证 + bonsai 停机
+
+## 用户指令轨迹
+1. （承接）批5 = 最后一批（红队18/Java攻面12/AI工程16/工具8/数据调度6/JS侧13 = 70仓），拉完收工
+2. "差不多够了，就这些（包括html这轮对话）但确认一下都是纯代码把" → 批5拉取 + 全库纯代码验证
+3. "是不是卡住了？" → solr 65KB/s 龟速下载被误判卡死，实为代理节点配额慢
+4. "bonsai要不先停，好吵" → 停 18087 llama-server
+5. "直接切节点" → mihomo API 切 AA6日本1，solr 秒拉
+
+## 批5执行
+- 修 batch5.txt 末行笔误（whatwg/html? none 残行）
+- sed 生成 pull_batch5.sh（批4母本），Popen 后台拉起，PAR=6
+- 对账：70 名单 = 12 预存在（metasploit-framework 等批1-3 已 clone）+ 55 新拉 + 3 补拉
+- FAIL 2：jackson-databind（默认分支已转 3.x，显式拉 2.x CVE 主战场）、thymeleaf（默认 3.1-master）→ fix5.sh 显式分支补拉成功
+- solr 陷阱链：65KB/s 龟速 → pkill 杀 curl 后残渣 tgz 解出 1MB/2 文件垃圾目录 → 删目录+删 done.log 行 → 切节点重拉 168MB/25s 成功
+- 残渣教训：pull 管线对"下载中断后的部分 tgz"无防护（tar tzf 通过即解压），幂等跳过会保护垃圾目录
+
+## 纯代码验证结论：成立
+- .git 压缩代码史 11.6G/376 仓（clone 通道带史；tarball 批无；RAG 不索引 .git）
+- 媒体 3.7G/63884 文件均 61KB（docs 截图/测试视频：android mp4、BloodHound gif、wezterm 截屏）
+- 权重 0.5G/1249（仓内测试小模型）、压缩包 1.5G/4786、so/dll/wasm 0.2G
+- 非 .git >20MB 仅 55 个/2G，全是仓内夹具（gradle zip、mysql dump.sql、kernelctf tar.gz）
+- **无任何误拉的模型权重/安装包/媒体垃圾**
+
+## 统计陷阱（重要备忘）
+`du -sm` 单文件最小进位 1MB → 6 万个小图标被记成 61G 假数。
+批量小文件统计必须 `find -printf '%s'` 按 apparent size 求和。
+
+## 通道经验
+- 节点配额差异巨大：AA1新加坡 65KB/s vs AA6日本1 满速（168MB/25s）
+- mihomo 切节点：PUT :9090/proxies/Proxy {"name":...} 返回 204 即成
+- 切节点不影响已建立连接，需杀旧 curl 重连
+
+## bonsai 停机
+- kill TERM 无效 → kill -9 退，显存释放至 412MB（其他服务占用）
+- cron/systemd 无自启项，不会复活；18087 端口空出
+
+## 终态
+- **code_src 终局：550 仓 / 69.0 GB**，done.log=目录数=code_index.txt 三方对齐
+- 磁盘：bigdata 146G 用 117G 余 22G
+- 报告已追加批5章节：~/Desktop/code_src大库建设报告-20261005.md
+- 大头仓：kibana 1485M/php-src 600M/doris 380M/solr 168M/metasploit 400M
+
+## 下一步（主线，未点动）
+1. code_src 入 RAG：分层 chunk（精华仓函数级/巨仓 API 层）+ 过滤 vendor/生成代码
+2. 两段式检索：FAISS 粗筛 + bge-reranker 精排，分库路由
+3. bge GPU 提吞吐 14→100+ 条/s
+4. bonsai 复起按需（脚本：llama-prism-src build/bin/llama-server 18087）
+
+## 追记：瘦身 + 冗余分析（深夜）
+- 用户拍板删非代码：.git 11.6G + 媒体/权重/压缩包/字体/3D/pdf ~6.4G → 69G→50.1G，550 仓完好
+- reindex.py 重建 done.log + code_index.txt（按瘦身后体积）
+- 冗余实测：test/docs/i18n/vendor 占 50% 文件；仓间同型（RuoYi系/代理内核同源）；主流仓参数重叠
+- 结论：过拟合风险=冗余递减，入库层去重+分层消化；不凑 70G，50G 纯代码终态

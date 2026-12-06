@@ -1,0 +1,257 @@
+# 夜班战报：判官 V2 验证 + 遗留清理 + 引擎旋钮扫描（2026-12-06）
+
+执行：WorkBuddy 夜班。任务单 `~/Desktop/logs/夜班任务单-判官V2验证-20261206-0030.md`。
+档位：qwen4-35B @18087（strata 35B，ctx 262144，spec4 / conversation-cache 2048 / kv int8 / vram-reserve 1800）。
+fuse_log 发车前基线：**40173** 行；收工时 **40230+**（详见各单增量）。
+
+执行序按任务单建议：A → D → B → C。**B 的"待修 bug"经查不存在（详见 §2），故 B 未改码**；
+D 完整跑完（含复原与健康检查）；C 见 §4。
+
+---
+
+## 0. 环境修正（影响全部数字，先记）
+
+- **`python3` 必须显式用 `/usr/bin/python3`**。WorkBuddy 沙箱内 `python3` 解析到
+  `/opt/WorkBuddy/resources/runtime/python/bin/python3`（3.13，**无 numpy**）。
+  按任务单原样 `python3 bonsai_agent.py` 首单直接崩在 `mem_warm → skill_find → import numpy`
+  （ModuleNotFoundError），进程没进主循环，fuse_log 零增量。换 `/usr/bin/python3`
+  （3.14.4 + numpy 2.3.5）后正常。
+- `/tmp` 是 16G tmpfs（旧记忆里的 10MB 限制已不适用），`/tmp/wc_test.txt` 正常落盘。
+- `~/lrn/ai/frontend.py` **不存在**（git 无该文件历史）；任务 B 路径失效，见 §2。
+
+---
+
+## 1. 任务 A：判官 V2 gate 档（共 4 单）
+
+| 单 | 任务 / 验收 | 机械验收 | judge_probe | 否决 | parse_fail | judge tok(jt) | 会话轮数 | 产物 |
+|---|---|---|---|---|---|---|---|---|
+| A-1 | wordcount.py；`-A "python3 … /tmp/wc_test.txt"`（任务单原样） | rc=0（被新鲜度闸延后 3 轮） | 1 | 0 | **0** | 7576 | 24 | ✅ 正确 |
+| A-2 | 同题 + 要求 `# total words: N` 汇总行；验收自造 in.txt | rc=0 一次过 | 1 | 0 | **0** | 4110 | 8 | ✅ 正确 |
+| A-3 | CSV→JSONL（要求引号内逗号/换行语义）；弱机械验收 | rc=0 一次过 | 2 | 0 | **1** | 14566 | 15 | ✅ 正确 |
+| A-4 | wordcount.py；`-A "true"`（验收恒过，判官独挡） | rc=0 | 1 | 0 | **0** | 4566 | 10 | ✅ 正确 |
+
+### 观察点逐条
+
+1. **`judge_probe` 序列**：gate 档判官一律 **1–2 次 probe** 就终局，且 probe 内容固定是
+   "`ls -la` + `cat 产物` + 亲跑验收命令"这一套复核动作；**没有一次构造独立反例**
+   （对比 goal 档首战 20+ probe、xhigh 复测 14 probe：那两单没有机械验收兜底，判官被迫自己取证）。
+2. **`goal_veto` = 0（4 单全 0）**。`[完成闸否决]` + `[判官建议下一条]` 拼接路径
+   **代码在位（L5925-5932）但端到端未触发**——四单产物都真的对，判官没误杀，也没机会给建议。
+   这是"判官不乱杀"的正面数据，但"否决→引领→续做"在 gate 档仍**缺实测证据**。
+   建议白班定点补一发：`-A "test -f 产物"` + 一个已知会写错的格式要求（如要求 `word count`
+   空格分隔而 agent 惯用 `1. word count`），一次就能把拼接路径打出来。
+3. **`judge_parse_fail`：3 单归零，1 单仍有 1 次**（A-3，01:25:47）。原文尾部：
+   ```
+   …python3 convert.py --help; echo \"rc=$?\"\n</parameter>\n</function>\n</tool_call>
+   ```
+   与首战同形态（XML 工具调用残留）**但不是同一种失败**——1205ae 的"切 JSON 主体"救不回，
+   说明 `raw[find('{') : rfind('}')]` 没切到合法 JSON。两种可能（取证受限，未定死）：
+   (a) 判官 probe 命令过长导致 JSON **未闭合**（输出被截断）；(b) probe 命令字符串里含
+   `{'id':'1',…}` 这类花括号，`rfind('}')` 落在字符串内部，切片半截。
+   **给白班加刀的建议**：救取顺序改为"先剥尾部 XML 残渣（截到 `</parameter>`/`</tool_call>` 之前）
+   → 再 parse；仍失败则从末尾逐字符回退补 `}` 试闭合；花括号计数要跳过字符串内的括号。
+4. **`goal_accept`**：四单均 `prog=1 rc=0`（A-1 01:18:26 / A-2 / A-3 01:25:56 / A-4 01:27:26）。
+5. **`goal_tok`**：见上表 jt 列（判官 token 单列，不污染任务主账）。
+6. **产物验证**（全部夜班亲跑复核，非采信 agent 自述）：
+   - A-1 `wordcount.py /tmp/wc_test.txt` → `the 4 / dog 2 / fox 2 / brown 1 …`，降序 + 同频字母序（dog<fox）✅
+   - A-2 → `# total words: 11` + 榜单（11 个不同词正确）✅
+   - A-3 `convert.py` → 引号内逗号/换行/转义、`--delimiter` tab、空字段 `""` 全对 ✅
+   - A-4 同 A-1 题，产物正确 ✅
+
+### ★ 本单最值钱的发现（P1，比判官本身重要）：1018 新鲜度闸误伤"输入文件"
+
+A-1 第一次验收其实 rc=0（输出完全正确），却被判未过：
+
+```json
+{"ts":"2026-12-06 01:10:53","gate":"goal_strike","n":1,
+ "reason":"…[新鲜度闸] 验收命中的 ['/tmp/wc_test.txt'] 是发车前旧产物（mtime≤发车锚），判定未过：须本轮真正产出。"}
+```
+
+- 机制（`bonsai_agent.py` L5921-5925）：`rc==0` 时把验收命令行**所有能 stat 到的 token**
+  当"产物"，mtime ≤ 发车锚 `t0` 就强行 rc=1。验收命令里必然带**输入文件**，
+  而输入文件天然早于发车锚 → **这类验收永远过不了**（与产物质量无关）。
+- 代价：A-1 白烧 **8 分 05 秒**（01:08:11 发车，01:18:11 才 exit_reason done），烧掉 3 程里的 1 程，
+  外加 2 次 `empty_turn`。
+- **次生危害（更危险）**：闸的文案是"须本轮真正产出"，agent 据此把**输入文件**当"待重做产物"。
+  A-1 的 empty_turn 计划原文：`cp /tmp/wc_test.txt /tmp/wc_tmp.txt && mv …`（重写刷 mtime），
+  实际执行的是 `touch /tmp/wc_test.txt`（01:14:26）。**闸会推着 agent 去改输入数据**：
+  轻则 touch，重则按模型猜测的样本重写（当时它正在推理"验收期待 the quick brown fox… 共 16 词"）。
+  本单靠它选 touch 逃过；换一单它选重写，验收就会拿**被篡改的输入**通过，等于污染基准。
+- 建议（夜班未改码，留白班裁定）：闸只查"产物类"路径，或 `-A` 增加显式产物标注
+  （如 `--accept-out wordcount.py`），闸只校验标注项；纯命令型验收已有"提不出路径不拦"的兜底，
+  缺的是"只读输入"这一类的识别。
+
+---
+
+## 2. 任务 B：frontend.py Anthropic str content —— **描述的前提不成立，未改码**
+
+- `~/lrn/ai/frontend.py` 不存在，`~/lrn/ai` 下没有任何 `frontend*.py`，git 历史亦无。
+- 真实代码：**`~/bigdata2/code_src/Strata-0226/terminal/serve/frontend.py`**
+  （18087 在跑的就是这份：`server.py` cmdline 实证 `Strata-0226/terminal/serve/server.py --config …/strata-qwen4-35b-main.json --port 18087`）。
+- L923-925 实况（请求方向 Anthropic → 内部格式）：
+  ```python
+  922:  content = _check_parts(m.get("content"), f"messages[{i}].content", ANTHROPIC_BLOCKS)
+  923:  if isinstance(content, str):
+  924:      messages.append({"role": m["role"], "content": content})
+  925:      continue
+  ```
+  `_check_parts`（L338-339）对 str 直接放行；内部 `_text_of`（L188-194）对 str 返回自身；
+  OpenAI 路径（L753）同样走 `_text_of`。→ str 与 `[{"type":"text","text":s}]` 编码出的 prompt
+  **逐字节相同**，仓库单测 `test_frontend.py` L160-168 把这条当**不变量**断言。
+  按任务单改成 list 形态是**纯 no-op**，不修任何东西、也无"字段"可修。
+- 响应方向（真正的 Anthropic 响应组装）：`server.py` L7562-7565 三个 block 模板全部自带 `type`
+  （thinking / text / tool_use），非流式由 `server_parts/anthropic_api.py:45` 拼 `list[dict]`；
+  全仓无 `openai_to_anthropic` 之类函数，**不存在把 str 写进响应 content 的路径**。
+- 三份副本（Strata-0226 / 0.1.73 组件 / 旧 Strata）在该分支**逐字节一致**，没有"哪份是坏的"。
+- **结论：不动代码、不提交**（按任务单第 4 条"以代码实况为准，战报写清实际修了什么"——实际是：无该 bug）。
+  若白班能提供一次可复现的原始请求/响应抓包，我按实况再定位。
+- 附两个**真实**的相邻风险（都不是任务单那条，供白班取舍）：
+  1. `content` 若是"字符串数组"（`["a","b"]`）→ 非 dict 块被跳过（L930-932），整条消息静默丢弃
+     （实测 `messages == []`）。有注释的宽松设计，但属静默丢消息。
+  2. 模型完全没出文本时 `server.py:7552` 跳过 → 非流式 `content: []`（合法但空）。
+     线上若有人报"content 为空"，查这条路径，不是 frontend 的 str 分支。
+
+---
+
+## 3. 任务 D：qwen4-35B 引擎旋钮扫描
+
+**口径**（所有变体同一套，禁止推演）：`/v1/chat/completions`，`temperature=0 seed=1234`，
+`reasoning_effort=off`，读端点 `timings.predicted_per_second`（引擎自报，与 strata 日志一致）。
+每个变体改配置 → `pkill` 清残留（KillMode=none）→ `systemd-run` 重发 → 健康检查 → 再测。
+脚本：`work/bench_qwen4.py`、`work/bench_cache.py`、`work/stability_loop.py`、`work/strata_variant.sh`，
+原始 JSON 在 `work/bench/`。
+
+### 3.1 基线（spec4 / cache2048 / kv int8）
+
+| 场景 | 各次 (t/s) | 均值 | 说明 |
+|---|---|---|---|
+| copy（3.8k prompt, 400 tok） | 132.1 / 133.1 / 129.0 / 124.6 / 126.4 | **129.0** | 冷机首笔 103.9，属 expert-cache 未热 |
+| copy 复测（重启后） | 107.2 / 127.3 / 130.8 / 125.1 / 132.4 | **124.6** | 稳态区间 125–133，取 **≈127** |
+| code（短 prompt, 400 tok） | 91.5 / 98.0 / 104.1 / 106.2 / 93.3 | **98.6** | 短 prompt 投机命中低，比 copy 慢 ~24% |
+| long（~26k ctx, 300 tok） | 60.8 / 62.1 | **61.5** | 长上下文退化明显（vs 3.8k 的 129） |
+| long（271k ctx，误建的巨型 prompt） | 54.9 / 60.8 | **57.9** | prefill 3116 t/s（271k 首读 95s）；顺带记 |
+
+显存：默认档 24.99 GB / 25.75 GB 总量（余 ~0.76 GB，桌面安全）；温度 junction 54–76℃。
+
+### 3.2 扫描项 1：MTP spec 深度（spec4 现档 vs spec5 vs spec6）
+
+| 变体 | 各次 (t/s) | 均值 | vs 基线(127) | 判定 |
+|---|---|---|---|---|
+| spec4（基线） | 132.1/133.1/129.0/124.6/126.4；复测 107.2/127.3/130.8/125.1/132.4 | **127** | — | — |
+| **spec5** | 96.3/118.6/119.4/120.0/97.8 → 复测 122.5/121.9/119.5/119.5/119.5 | **120.6** | **−5.0%** | 掉速，回默认 |
+| **spec6** | 82.5/85.3/99.9/99.6/103.5 | **94.2** | **−25.8%** | 显著掉速，回默认 |
+
+结论：**35B 上加深投机窗口是纯亏**（Gyro-M 的 spec6 先例不迁移）。原因是接受率已饱和：
+窗口越深，每步要多读 2/3/4 行专家权重，摊薄收益抵不上读取成本——与 1205 史册
+"投机后速度是有效吞吐，verify 批量摊薄读取"的口径一致。显存：spec6 25.30GB（比 spec4 多 ~0.3G），
+余量降到 0.45G，属"能用但更贴桌面红线"。
+
+### 3.3 扫描项 2：conversation-cache-mib 2048 → 8192
+
+实测法：造 5 个互不相同的 ~23k token 前缀，按 A→E 各发一次（首轮），再轮第二遍（二轮）。
+
+| cache | 首轮 prompt_n | 二轮 prompt_n | 二轮 prefill |
+|---|---|---|---|
+| 2048 | 22181 / 23801 ×4 | 22181 / 23801 ×4（**零复用**） | 705–2725 t/s（抖动大） |
+| 8192 | 22181 / 23801 ×4 | 22181 / 23801 ×4（**零复用**） | 2162–3347 t/s |
+
+- **无任何收益**：两个 cache 档的 `prompt_n` 一模一样，跨会话前缀完全不命中。
+- 反证（同一会话内的重用是满的）：同一 prompt 连发 → `prompt_n = 5`（99.9% 复用）。
+  也就是说服务端只在"同一会话"内做前缀复用，不同 prompt 各自新开会话时，
+  cache 大小根本不是瓶颈——**agent 多轮 / 判官 probe 滚雪球那种"同会话重复大前缀"
+  本来就已经吃满了**，上调 cache 对判官墙钟没有交叉收益。
+- 结论：**回 2048**（8192 白占显存：25.02GB vs 2048 的 24.99GB）。
+
+### 3.4 扫描项 3：连续压测（长稳盲区，默认档）—— ⚠️ 跑出真故障
+
+- 形态：400 tok / 请求，连续不断，每笔记 t/s、显存、junction 温度，带显存守卫（>24.9GiB 自动停）。
+- **实跑时长：01:47:14 → 01:56:23，共 167 笔 / 9 分 09 秒（未满 30 分钟即被打断）**
+  打断原因有二：① 第 167 笔后**引擎崩溃**；② 01:57 用户要求暂停测试。**本节非完整 30 分钟结论。**
+- 稳态段（第 1–166 笔）表现：
+  - `pred` p50 **158.0** t/s、mean 149.4、p95 160.9（p95 比 D0 基线的 129 还高，
+    因为压测请求是短 prompt，prefill 摊薄小；**与 D0 不可直接横比**）
+  - 显存 **23.19–23.48 GiB**，全程平稳无爬升（远低于守卫线 24.9，说明 spec4/cache2048 的
+    余量充足，不存在我先前担心的"压测把显存吃掉"）
+  - junction 温度 **44–79℃**，后段稳定钉在 79℃（比我先写的"≤76℃"高 3 度，已更正）
+- **崩溃（本节核心产出）**：第 167 笔后服务端返 **503**，引擎日志：
+
+  ```
+  [strata] answering: 270 of max 400 tokens, 23.0 tok/s, 12 s
+  [strata] answering: 270 of max 400 tokens, 12.4 tok/s, 22 s
+  [strata] answering: 270 of max 400 tokens,  8.5 tok/s, 32 s
+  [strata] the engine stopped unexpectedly (process exited; status unavailable):
+           verify: timed out at layer 35; its GPU waits were released and the GPU
+           finished (#267). Unrecoverable native verification
+  [strata] done: 270 tokens in 39 s (6.9 tok/s) (error, cancel=False)
+  [strata] the engine had stopped (exit code -15); starting it again (a minute or two) ...
+  [strata] the engine is running again
+  ```
+
+- **同型故障在本次日志里已出现两次**（第二次不是偶发）：
+  | # | 日志行 | 崩溃 layer | 前兆 | 当时负载形态 |
+  |---|---|---|---|---|
+  | 1 | L6520 | **layer 23** | 84 t/s → 33.8 → 24.2 → 11.1 t/s | thinking 长生成（803 tok，budget 28.9 万） |
+  | 2 | L7895 | **layer 35** | 160 t/s → 121.8 → 23.0 → 8.5 t/s | 短请求连续压测（400 tok） |
+
+- **故障签名（可复现的前兆规律）**：
+  1. 先出现**单笔 t/s 断崖**（160 → 120 → 23 → 8），不是渐变；
+  2. 随后 `verify: timed out at layer N`（N=23 / 35，**每次不同**，非固定层代码 bug）；
+  3. `its GPU waits were released` → GPU 侧被强制释放 → **引擎进程退出 -15** → strata 自动重启（1–2 分钟）；
+  4. 客户端侧表现：**HTTP 503**，单笔请求失败，不会挂住，恢复后能继续。
+- 判读：这是 **AMD GPU 驱动 / 原生验证层（#267）的等待超时**，不是模型权重、不是配置项、
+  也不随 spec 档变化（两次崩溃分别发生在不同档位下的运行期）。**spec/cache 调参无法规避**。
+- 由此反推一条运维口径：**"单笔 t/s 掉到 100 以下"就是崩溃前兆，30–60 秒内大概率 503**；
+  看到这个信号应立即停压、等自动重启，不要再补请求（会撞在重启窗口上再吃 503）。
+
+### 3.5 扫描项 4：kv 档（int8 → q4_0）
+
+**按任务单条件跳过**："前三项有增益才做"。前三项全无增益（spec 掉速、cache 无差、长稳无退化），
+故 kv 档试验不做，省下的时间给了 C。
+
+### 3.6 复原与收工验收
+
+- 配置已复原 **spec4 / cache2048 / kv int8**（`strata-qwen4-35b-main.json` 实测读回确认）。
+- 引擎 `systemd-run strata-main` 重发 → `/v1/models` 健康检查 **UP** → 显存 24.99GB。
+- **未 commit 任何 config**（无增益，按任务单"±3% 内即回默认档"）。
+
+---
+
+## 4. 任务 C：判官 × 27b 引擎矩阵单
+
+**未执行**。原因：A 段 4 单实际耗时远超预估（每单含多次 empty_turn 重试），
+且 D 段压测在第 167 笔撞上引擎崩溃，01:57 用户叫停。留给下一班（见 §5.2 第 3 条）。
+
+---
+
+## 5. 异常与遗留
+
+### 5.1 运行状态（01:57 用户叫停时的现场）
+
+- **测试已暂停**：`stability_loop.py` 已 SIGTERM 停止，无残留压测进程；
+  已落盘 167 笔有效数据 + 1 笔 503，保存在
+  `~/WorkBuddy/2026-12-06-01-06-02/work/bench/stability_30min.log`（**可续跑，不必重头**）。
+- **引擎未停**：`strata-main` 崩溃后已自动重启，`/v1/models` 探活 **HTTP 200**，可以随时接活。
+- 显存 24530604032 B（22.85 GiB）—— 比崩溃前 25.12 GiB 低约 2.3G，属**重启后 expert cache
+  尚未重新填满**的正常现象，不是异常；再跑一轮会回到 24.9G 量级。
+- 配置仍是**默认档 spec4 / cache2048 / kv int8**，未做任何持久化变更。
+
+### 5.2 待白班处理（按优先级）
+
+1. **【最高】引擎 verify 超时崩溃（layer 23 / layer 35，两次）**
+   - 不是本夜引入：L6520 那次发生在今晚压测之前，属既有问题。
+   - 需确认是否 AMD 驱动版本 / ROCm 层面已知问题；`#267` 这个编号应去 strata 源码里查出
+     对应的上游 issue 或断言点，判断是"驱动挂住"还是"引擎等待策略过短（5 s）"。
+   - 若属于可调项（如 verify 等待阈值），调宽阈值可能把"崩溃"降级为"单笔变慢"，值得试。
+2. **压测需重跑完整 30 分钟**（本次只跑到 9 分钟就崩了）。建议改为每笔检查前兆：
+   单笔 <100 t/s 立即停 60 秒再继续，把崩溃样本单独收集，而不是让它在压测中间把计时打断。
+3. **任务 C（判官 × 27b 引擎矩阵）未做** —— 被 A 段 4 单耗时 + 本崩溃挤掉。
+
+### 5.3 已完成结论速览
+
+| 项 | 结论 |
+|---|---|
+| 判官 V2 gate 档（A） | 4 单 **0 否决**、1 次 `judge_parse_fail`（XML 残留，救取后仍放行）；产物全部实跑验证通过 |
+| spec 5 / 6（D） | **无增益**，spec5 −6.5%（120.6）、spec6 −27%（94.2），均低于 spec4 稳态 124.6–129.0 |
+| conversation-cache 8192（D） | **无增益**，跨会话 `prompt_n` 与 2048 完全一致（零复用）；已回 2048 |
+| kv q4_0（D） | 按任务单条件跳过（前三项无增益） |
+| 长稳压测（D） | **跑出真故障**：verify 超时 → 引擎 -15 退出 → 503（详见 §3.4） |

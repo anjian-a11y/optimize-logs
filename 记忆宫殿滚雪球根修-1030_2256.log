@@ -1,0 +1,66 @@
+# 记忆宫殿机制重修（滚雪球根修）——1030 夜
+
+## 案情
+
+用户：记忆多次泄到别的 agent 对话（10-28 质数任务泄入 10-30 测试会话两起 + S4 哨兵双注入）。前修 1eee215 只堵了 guide 相关度死透一洞；本轮全量取证定根修。
+
+## 取证（m1：4 会话注入全景）
+
+| 会话 | 现象 |
+|---|---|
+| s1030-223017 | 质数记忆泄入，27B 当新任务执行（判官 seq23 否决留痕） |
+| s1030-222404 | 首问"好"吃到全套注入（质数+palace 垃圾+rag_code 噪声），seq6 真文 def normalize_path 被带偏 |
+| 834cb6ef53/smoke-205559 | S4 哨兵注入两次（guide_block 一次 + 实体记忆观测内嵌一次）；2848 字注入对建 a.txt 琐事 |
+| s1028-220247 | 质数本尊（注入正常） |
+
+## 根因（m2：通道审计）
+
+**滚雪球主根**：mem_flush（L2708）把含 [活动指导]/[历史经验] 注入头的会话原文原样落库（palace sessions wing + memory `bonsai_session_*` 实体）→ 后续会话 mem_warm 检索命中注入原文 → 再注入新会话 → 新会话日志又含注入 → 无限复制。S4 双注入 = agent_mem md（guide 源）+ 实体观测（含注入头的会话 dump）双路同注。env_facts 污染回流（条目嵌 [历史经验] 头）同链。
+
+所有蒸馏/落库钩子唯一喂料口 = mem_closeout（唯一例外 L3860 recap_failure 纯机械喂料干净）→ 单点收口可行。
+
+## 修法（m3，commit f6917a2，+28/-6）
+
+1. **注入块带尾标**：guide_block/mem_warm 输出尾加 `[/活动指导]`/`[/历史经验]`——机械块界，跨进程/存档稳定
+2. **_strip_inject + hist_clean**：正则剥头两块（旧格式无标记原样不动防误伤）；hist_clean 收口 mem_closeout 入口，env_facts/digest/harvest/flush/hindsight 全链只见真文；删原 [历史经验] 窄剥死纵深（split("\n\n") 对块内空行的质数 md 会断错位）
+3. **mem_warm 弱信号闸**：无英文词且无中文二字滑窗（"好"型首问）→ 五通道全停
+4. **palace 低密谓词 _junk_frag**：唯一字符<10 或无汉字/三字母词 → 整条弃（拦 254×'y' 垃圾与 '}' 碎片段）
+5. **guide env 采集 dict.fromkeys 去重**（behavior_test_ok ×2 实证）
+
+## 存量清理（m3b）
+
+- env_facts.md：175→173 行（弃嵌注入头条 + 全同重复行各 1），备份 /tmp/env_facts.bak.1030
+- memory MCP：222→202 obs，污染观测 20→0（6 个 bonsai_session_* 实体的含标记观测整条删；蒸馏层 agent_mem md 已持干净任务知识，原文 dump 是带毒重复副本）
+
+## 验证
+
+- 单元：strip 新格式双块剥净（含块内空行质数 md 实文）/旧格式不动/单块/garbage 谓词两向/弱闸三型/env 去重/guide_pack 1eee215 三拦三留回归——全绿
+- E2E：伪造注入 hist 走真实 mem_closeout("flush") → 落库观测 `user: 在 /tmp/e2e_smoke 下创建 a.txt 内容 aa` 零注入标记 → 验后删观测恢复库
+- py_compile 过；ruff 全存量类别零新增
+
+## 挂账
+
+- llama-server RAM 泄露重启仍等用户会话退出（前案挂账不变）
+- mem_warm 记忆线与 guide 记忆源同 md 双注路径无实证（查询需含英文词且相关）——YAGNI 不修，出现实证再上 _recalled_paths 跨通道去重
+
+## palace 存量清理（m3c，1030 深夜续，用户批"可以干"）
+
+**架构侦察**：mcp_cli → mempalace-light-mcp → `~/.config/mempalace/palace`（chroma 1.x，151MB sqlite + HNSW，双 collection：drawers/closets）。枚举走 sqlite 只读快照（embedding_metadata join，秒级全量），删除走进程内 `mempalace.mcp_server.tool_delete_drawers`（批 500，保向量索引一致）。
+
+**全量扫描双谓词**（junk 同 `_junk_frag` 口径 / 污染=内容含 `[活动指导]`/`[历史经验]` 标记）：
+
+| 类 | 数量 | 构成 |
+|---|---|---|
+| junk 低密 | 4056 | `out_387872_{1,2,3}.txt` 数字序列垃圾 4050（seq spam 切片，每片 149 字符纯数字）+ ` }`/`skills."}}` 碎片段 5 + 尾巴 1 |
+| 污染 | 382 | `.bonsai_agent` wing 会话 mine 件 362（`[bonsai ...] user: [历史经验]...` 原样入库，migrated-1027 99 个/last.events 40 个领衔）+ `bonsai_agent` wing mem_flush 落件 20 |
+| 交叉 | 0 | 两类零重叠 |
+
+filed_at 分布 1017~1030 与滚雪球窗口吻合；1030 来源 0（当天修复会话未被 mine，无自指误删）。污染样例全是"注入原文进库"的喂料本体，非修复讨论。
+
+**执行**：先整库备份 `~/.config/mempalace/palace.bak.1030`（188M，删除不可逆）→ 单删冒烟（19962→19961 行真删）→ 批删 4437 个逻辑抽屉（9 批，141s，0 错）。
+
+**复核归零**：junk 0 / 污染 0；行 19962→15490（.bonsai_agent 19334→14917、bonsai_agent 612→558、closets 16→15）；MCP 活口 wings 读数与 sqlite 一致（14917/558）。
+
+**残留与备忘**：
+- 备份目录 palace.bak.1030 保留（确认无误数日后可删）；会话源文件（~/.bonsai_agent/sessions 原 events.jsonl）未动——将来若再跑 palace mine 全量重灌，注入原文会随源文件回来，届时须先对源做 _strip_inject（hist_clean 已保证新会话干净，旧档源文件不在其覆盖内）
+- `.bonsai_agent` wing 剩 14917 行里仍有 SYS 提示词整段入库样例（closet_.bonsai_agent_sessions_* 开头即 env 指令 JSON）——属 mine 摄取面而非注入污染，未在本案口径内；若后续 mem_warm 命中 SYS 原文再立案

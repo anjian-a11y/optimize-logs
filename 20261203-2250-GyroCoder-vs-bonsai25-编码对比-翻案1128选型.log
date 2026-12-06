@@ -1,0 +1,102 @@
+2026-12-03 22:50  Gyro-Coder vs bonsai2.5 编码对比（翻案 1128 选型基准）
+
+## 背景
+1128 结论"bonsai2.5（100.9 tok/s）无优势"基于旧二进制旧速度。现 bonsai 165 t/s
+（两轮 gfx1100 调优后），用户要求重测 Gyro-Coder（strata @8082, 125B MoE noPLE）对比。
+
+## 测试设计
+3 题可机器验证任务 + 1 题改版（用户质疑 B 题后加）：
+- A_lru：LRU 缓存类（get/put O(1) 淘汰）→ 操作序列断言
+- B_logstat：nginx 日志 top10 IP 统计 → stdout 精确比对（含列序）
+- C_rotfind：旋转数组二分查找 bug 修复 → 全旋转×全 target 断言
+- B_logstat_v2：B 改版（格式指令前置 + 示例行锚定）
+runner：/tmp/coder_vs_bonsai/runner.py（同 prompt 同参 temperature=0，verify 三题全自测通过）
+swap off；换挡串行（qwen38→gyro→bonsai→gyro→bonsai→qwen38 已恢复）。
+
+## 关键发现（过程）
+1. B 原版题两边同错（"IP 次数"列序反）——用户质疑成立：格式指令埋长句中间被
+   语义惯性覆盖，题目无区分度；v2 版格式前置+示例锚定后分开差距
+2. bonsai think 默认开且思考走 reasoning_content（content 空）——C 题思考烧穿
+   4096/8192 两次截断（非复读，推理有效），16384 够（思考 ~5.3k tok + 正文）
+3. max_tokens 不影响 tps 口径（token/墙钟跑到哪算哪），只影响质量判分截断
+4. Gyro-Coder 第一轮 think 开（comp 626-3230 tok 含 reasoning）；no-think 轮
+   reasoning 确认空，输出 127-232 tok 紧凑但质量崩
+
+## 结果（两口径）
+
+生产口径（think 开）：
+| 题 | bonsai2.5 | Gyro-Coder |
+|---|---|---|
+| A | PASS 108.1 t/s (832tok) | PASS 94.1 t/s (626tok) |
+| B 原版 | FAIL 格式反 | FAIL 格式同错 |
+| C | PASS 114.2 t/s (5667tok/49.6s) | PASS 115.9 t/s (3230tok/27.9s) |
+
+快答口径（no-think，chat_template_kwargs enable_thinking:false）：
+| 题 | bonsai2.5 | Gyro-Coder |
+|---|---|---|
+| A | PASS 130.2 t/s (207tok) | PASS 92.1 t/s (232tok) |
+| C | PASS 102.4 (146tok) | **FAIL** NameError b 未定义 |
+| B_v2 | **PASS**（遵从格式） | **FAIL** 格式仍反 |
+| 均速 | 111.2 | 75.1 |
+
+纯 decode 长跑史册：bonsai 165 vs gyro code 106。
+
+## 追记 12-03 23:40：Gyro-M 三方入表（用户"大招gyrom也测试"）
+
+Gyro-M（strata old 引擎 632f80db，preset gyro-m-fast @8080，--spec 6 + kv q4_0）：
+
+think 开（16384）：
+| 题 | Gyro-M |
+|---|---|
+| A | **FAIL** `OrderedDict.popist` 拼写错（popitem） |
+| B 原版 | **FAIL** stdout 空（列序也反） |
+| C | PASS 65.2 t/s |
+| B_v2 | FAIL 格式反 |
+| 均速 | 58.8（1/3） |
+
+no-think（16384）：
+| 题 | Gyro-M |
+|---|---|
+| A | PASS 54.1 |
+| B 原版 | PASS 55.9（think 开反空输出，关了才对） |
+| C | PASS 41.9 |
+| B_v2 | **FAIL** 格式反（`10.0.0.5 3`，与 gyro-coder 同病） |
+| 均速 | 51.4（3/3） |
+
+## 追记 12-03 23:50：Gyro-Coder think 开 B_v2 补跑（"开思考呢"收尾）
+
+85.7 t/s（2115 思考 tok + 667 正文），**FAIL**：代码本身把 `if __name__`
+写成 `if __ == "__main__"`（NameError 直接退出 → stdout 空）。B_v2 格式指令
+（count 前置）倒是遵从了——错因从"格式不遵从"移到"标识符拼写"。
+
+## 三方总表
+
+| 口径 | bonsai2.5 | Gyro-Coder | Gyro-M |
+|---|---|---|---|
+| think 开 pass | 3/4（B 原版格式反） | 2/4 + Bv2 补跑仍错 | **1/4** |
+| think 开均速 | ~110 | ~115 | 58.8 |
+| no-think pass | 3/3 | 1/3 | 3/3 |
+| no-think 均速 | **111.2** | 75.1 | 51.4 |
+| 纯 decode 史册 | **165** | 106 | —（strata 档无独立实测） |
+
+## 结论（翻案）
+1. **速度**：bonsai 全面占优——快答 +48%（111 vs 75）、纯 decode +56%（165 vs 106）；
+   think 开同题吞吐打平（114-116），但 gyro token 效率高 1.75 倍（思考更省）
+2. **质量**：no-think 快答档 bonsai 完胜（3/3 双双，gyro-coder 犯低级 NameError +
+   格式不遵从；Gyro-M 虽然 3/3 但全是最短路径题）；think 开档 bonsai 最稳
+3. **画像**：bonsai = 快答+质量双稳档（27B dense PQ2_0 吃 16.6G）；gyro-coder
+   = think 依赖档（no-think 质量崩，think 开也犯 `__` 拼写错），优势在 128k
+   ctx + MoE 大 ctx 场景；**Gyro-M = 编码外档**——同 prompt 下比 bonsai 慢
+   一半、think 开质量最差（1/4），"大招"定位在通才/长 ctx，不在编码
+4. 1128"bonsai 无优势"作废：本地编码首选 bonsai（速度质量双优）；需要 128k
+   超长上下文编码时才换 gyro-coder；Gyro-M 不入编码选型
+5. B 原版题教训入方法论：模型同错 → 先查题目（弱指令诱导），格式类要求必须
+   前置 + 示例锚定；gyro 系两模型 B_v2 全格式反 = 系谱性弱点（指令遵从弱于
+   bonsai/格式惯性）
+6. Gyro-M think 开 B 原版空输出 vs no-think 反而 PASS——think 反噬个例，
+   与 bonsai think 烧穿同为"think 非稳态收益"证据
+
+## 产物
+- /tmp/coder_vs_bonsai/：runner.py + answer_*.py + result_*.json + run_*.out
+  （run_gyrom_think.out / run_gyrom_nothink.out / gyro-think-bv2 结果）
+- 战报：本文件

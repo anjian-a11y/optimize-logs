@@ -1,0 +1,43 @@
+# agent 能力实测：写 ~/bin/hs + hindsight 记忆检验（2026-10-11 晚二段）
+
+任务设计三步闭环：SYS 挂 recall 只读行 → 喂真经验 → 让 agent 写 hindsight CLI（任务本身要求它查 hindsight API）。
+
+## 落地
+- SYS recall 行 commit e166805（agent 只查不写；patch 脚本带 chmod 555 回锁）
+- retain 3 条真经验（一次批量）：hindsight API 用法 / build-emb GPU 档教训 / llama-server 半死特征
+  —— 单批吃 bonsai 16908 token（3 条，事实抽取+实体消解）
+- 发车：bonsai_agent.py -a goal 模式 + -A 验收闸（bash -n && hs health | grep ok）
+
+## agent 战报（全程 ~14 分钟，ctx 触发 1 次压缩）
+**产出**：~/bin/hs（75 行 bash，三子命令自测+验收全过）
+- 质量点：jq -cn 构体（防注入）、超时分档（recall 30s/retain 300s——正确反映 LLM 时延）、
+  无命中 UX、健康码判断 rc、usage/die 齐整
+- 我复验 hs recall "build-emb" → 命中 GPU 档教训 score 1.097（记忆已被 consolidate 拆成
+  world 事件 + 原文 chunk 双视图）
+
+**诊断深度**（比冒烟挖得深）：
+1. retain 空响应之谜 → 读服务源码 http.py L10013-10319 → 抓到 `RETAIN CANCELLED
+   reason=client disconnected`：curl -m 30 超时断开导致服务端取消抽取——真因是 retain
+   吃 bonsai ~5000 token 单次 119s
+2. **发现我冒烟时的错误**：recall 的 max_results 是无效参数（服务端 unknown ignored），
+   真字段 budget/max_tokens——agent 从源码 RecallRequest 定义确认
+3. **挤兑发现**：hindsight 的 LLM 后端和 agent 本身排队同一个 bonsai 单 slot——retain
+   期间 agent 思考也变慢。以后 hindsight 或该指独立小模型端点
+
+**纪律执行**（SYS 行照做）：长耗时 retain 转后台+条件轮询（不 sleep 干等）、大段写盘走
+file 直写通道分节、验收前 bash -n
+
+## 检验结论
+- **监督（连击闸）**：0 触发——agent 无复读，保险丝未熔（正常态；价值兑现要等真复读场）
+- **记忆（hindsight）**：管道好用但 agent 用法浅——recall 5 次全是探活/自测，retain 端点是
+  它从 URL 结构推的（memories/recall → memories），**没把记忆当知识源主动查**
+  （记忆里明明存了完整 API 用法含 retain 端点）。判定：记忆系统本身检索准（跨词面命中），
+  但 SYS 措辞"踩坑拿不准时先查"不够强，agent 不知记忆域里有什么
+- **改进方向**（未做）：SYS 行加一句"记忆域已存：本机部署坐标/API 用法/运维教训"类目录
+  提示，或 recall 触发条件改为"任务涉及本机服务/历史决策时必查"
+
+## 资产
+- ~/bin/hs（755，三子命令）
+- git ~/lrn/ai HEAD = e166805
+- 会话档 ~/lrn/ai/run/（goal 模式自动落）
+- /tmp/agent_hs_run.log（全程记录）

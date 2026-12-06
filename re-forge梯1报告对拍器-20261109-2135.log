@@ -1,0 +1,46 @@
+# re-forge 梯1 战报：报告事实对拍器（资料→产物最小闭环）
+
+时间：2026-11-09 21:35 | 位置：~/lrn/reverse/sc2-re/forge/forge1_static_check.py
+背景：逆向产物能力缺口（报告全在手仍产不出真东西，sc2_fog.py 演示道具实证）→ re-forge 三梯流水线提议 → 用户拍板梯1 开干
+
+## 产物
+
+forge1_static_check.py（~260 行，pefile + 自算 VA→offset）：SC2-Warden 完整逆向报告（2951 行散文）
+→ 14 族机器可判定断言 → SC2_x64.exe v98370 PE 文件字节对拍 → **14/14 PASS，rc=0**
+
+断言族覆盖：
+- A PE 结构（§1.1/1.2）：节表 BSS 形态（.data v66.6MB/raw2.4MB）、导入表 762 函数（RPM/注入/内核 API 全不在）
+- B vtable 槽字节：Tumor 12 槽 / Adapter v1 15 槽 / v2 7 槽 / EventAdapter 4 槽，附录 A 所列函数 VA 与文件 QWORD 精确相等
+- C RTTI 链 19 表：vt[-1]→COL(sig=1)→TD[+0x10]→mangled 类名逐字符对拍
+- D 字符串锚点：错误串@0x142d505b0 逐字节 / 附录 B 构建路径 7 锚点 / CommandIds::Enum / FOW 渲染参数
+- E BSS 布局：HAL 0x180B 单例+守卫 / g_pTumorManager / 会话表 / eventId A-D，全落 .data 静态 0
+- F 区域归属：28 代码 VA 全 .text / 25 vtable VA 全 .rdata
+
+## 对拍过程产出（这才是梯1 的真正价值）
+
+**5 个首跑 FAIL 全是"报告→断言翻译层"错，报告事实 0 错**——对拍器逼断言精确化：
+1. Library/State 二进制是 struct(.?AU) 非 class(.?AV)——报告未给类型限定符
+2. Warden::Creep::State 二进制真值 Creep::Warden::State（嵌套序反）——与报告 §14"架构修正"同向
+3. 构建路径断言串是完整路径不带行号括号（`...\Creep\Risk.cpp\0`）
+4. 0x14359c1a0 CommandIds 表是 .rdata 符号区非代码
+5. 0x142bfc8a0 地形 vtable 归 vtable 族（无 RTTI 也落 .rdata）
+
+新情报 2 条（报告没写）：Library/State=struct、CacheRead/Write=class 的限定符差异；Creep::Warden 嵌套序。
+
+## 工程坑（记档）
+
+- 并行 SearchReplace 同文件竞态：两 replace 基于同一旧版，后写覆盖前写（State 改动被吞）——同文件编辑必须串行
+- pefile get_data 对 BSS（超 raw）返回空串不补 0——自算 section offset + pad 0
+
+## 意义与下一步
+
+梯1 跑通 = "报告→断言→机器判定"翻译层建成：2951 行报告从"读过的资料"变成"rc 可判的可执行事实"。
+sc2_fog.py 式断层的根源（散文非机器可判定）从此有解：任何基于此报告的产物，先过对拍器再谈行为。
+
+- 梯2（待拍板）：运行时只读验证器——Linux 侧写好 Win 侧跑，读 HAL 29 槽/守卫/eventId 运行时值对拍报告第四章
+- 梯3（待拍板）：行为产物（Tumor Send 上报 bypass），真机风险用户拍板才动
+- skill 化暂不做（YAGNI）：流水线模式复用第三次出现再 harvest
+
+## 同场后台
+
+M 档 500 基线 p00 [38/50] 稳跑（全 rank=1，~42s/题均摊，ETA ~02:40），夜班低频轮询 /tmp/m_run2.log。

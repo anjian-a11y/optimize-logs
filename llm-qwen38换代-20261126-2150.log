@@ -1,0 +1,29 @@
+# llm 主力换代：bonsai 27B → Qwen3.8-27B（UD-Q4_K_M）
+时间：2026-11-26 夜 | 触发：用户"bonsai模型已经被取代，把agent文件内设置改调，同时llm start改为27b"
+状态：配置切换完成，**未启动**（用户禁令）；显存被 strata tune thorough 占用中
+
+## 资产（已下载校验 SHA 全过）
+- 主模型：~/bigdata2/dl/qwen38-27b/Qwen3.8-27B-UD-Q4_K_M.gguf（16.5G）
+- 标准 MTP：mtp-Qwen3.8-27B-Q4_0.gguf（1.37G）
+- DSpine b16：dspine-b16/Qwen3.8-27B-DSpine-b16-Q4_K_M.gguf（1.26G，Qwen3.8-27B 特化 MTP，近期发布）
+- 退役：Ternary-Bonsai-2-27B-PTQ1_0.gguf（1.75bpw 量化损伤/think 不收敛/快答复读三大历史伤）
+
+## 改动（4 文件，验证 bash -n ×2 + py_compile ×2 + llm status 渲染全绿）
+1. 新建 ~/lrn/ai/llamasrv_qwen38_27b.sh：PrismML fork 引擎（Q4_K_M 原生支持），
+   18087 承接 bonsai 端口（agent/coder/proxy 下游 BASE 零改），--alias qwen38，
+   ctx 32768 首版保守（24G 账 16.5 模型+KV+compute+bge1.3+qemb2.2），-b 2048 -ngl 99 -fa on
+   draft 挂账注释：-md <file> --spec-draft-type-k q4_0（flag 名已从 fork help 核实：--spec-draft-model/-md）
+2. ~/bin/llm 9 处：PORT/SRV 表 bonsai→qwen38；status/start_flash/switch/comfy 四处互斥循环；
+   start 默认 m=${2:-qwen38}（llm start 无参=起 27B）；记忆链条件 [ "$m" = qwen38 ]；
+   llm agent 别名 qwen38 主名 + bonsai 史册别名兜底
+3. bonsai_agent.py 4 处：MODEL 默认 "qwen38"；ENGINE 换新脚本；
+   探针(L1189)与 no_think 逃生阀(L1325) enable_thinking 条件扩 qwen38（Qwen 系模板认此 kv）
+4. bonsai_coder.py 2 处（444 锁走 chmod u+w → 改 → 444 回）：ENGINE、拉起文案
+
+## 首跑清单（待用户放行）
+- llm start（默认即 qwen38）→ health → PASSAGE 复述对拍正确性 → tg/pp 基线
+- ctx 32768 按显存余量上调（7900XTX 24G 活动空间 ~4G）
+- draft A/B：裸 vs -md MTP vs -md DSpine b16（DSpine 是用户主要兴趣点：Qwen3.8-27B 特化 MTP）
+- enable_thinking 探针：qwen38 模板若不认 chat_template_kwargs 会 400 → 探针误降 B 路（文本通道），
+  首跑留意"[agent] 端点 tools 400"字样，若出现改回 MODEL == "bonsai" 单名条件
+- TIER=weak（PTQ 病弱门）暂保持：27B Q4_K_M 智商正常，测强后可升 strong 短路弱门

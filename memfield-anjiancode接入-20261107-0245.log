@@ -1,0 +1,29 @@
+# memfield → anjiancode(bonsai_agent) 接入战报 2026-11-07 02:45
+
+## 任务
+用户令"要的是接anjiancode(llm agent)"——把 v2 全自动定案（工具下架/钩子写/注入读）从 dsh 外挂移植进自家 agent 正主 bonsai_agent.py。
+
+## 改动六处（bonsai_agent.py，6067 行，未 commit 按用户令）
+1. **写侧单点**：EvList.append 末尾挂 `_mem_autoput("用户"/"agent", content, os.getcwd())`——user(非 obs)/assistant 全量 put，obs（执行结果）噪声不进
+2. **`_mem_autoput` 钩子**：剥注入前缀（`_MEM_INJECT_RE` 匹配 [历史经验]/[活动指导] 块防自召回污染）→ 截 4000 字 → fire-and-forget 守护线程（timeout 10s，挂了静默）→ **atexit join `_mem_flush`**（防 goal 单发模式终答即退杀掉末条 daemon 写入——真丢数据口，按"永不省防丢数据"补）
+3. **读侧第六通道**：mem_warm 实体记忆后插 fieldd /recall（q[:300] 整句，k=3，timeout=5s 静默降级），verbatim/gist/ambient 三级 → `_junk_frag` 判 what 本体（冒烟发现判整行时 id 前缀虚高字符数漏碎行，已改）→ [:5] → 与五通道竞争 hits[-5:] 窗
+4. **[历史经验] 头行**加"场记忆"点名
+5. **工具下架四处**：TOOLS_SCHEMA mem_put/mem_recall 条目、RE_TOOLS 注册、TOOL_DETAIL["mem_"] 教学块、SIG 档两函数+TOOL_SIGS 注册——`_mem_http` 加 timeout 参数留用（工具函数全删）
+6. 验证：py_compile ✓ / ruff 改段零报错（32 个全存量）/ --schema-check 漂移 0
+
+## 端到端铁证（goal 模式单发）
+- 问："我是谁？我有什么使用偏好？直接回答"
+- 读：会话事件流（~/.bonsai_agent/sessions/slots/e86626dd60/s1107-021437.events.jsonl）注入块实证含"场记忆·fieldd 三级召回"+`[550] 用户: 用户的名字是安剑，喜欢夜间模式，常用语言是中文`
+- 答：**安剑 / 夜间模式 / 中文** 全对（判官 ok=true）
+- 写：fieldd 554→562 atoms（+8），`[555] agent: 你是安剑。使用偏好：夜间模式、常用语言：中文。 | where=~/lrn`——终答钩子写入且 atexit flush 扛住进程退出
+
+## 里程碑
+dsh 侧（where=dsh:session-*）与 anjiancode 侧（where=仓路径）写同一场 fieldd :18095——**跨生态记忆共享成立**：dsh 里聊过的，bonsai_agent 冷启动"想起"。
+
+## 挂账（不主动做）
+- mem_warm 仍是首问单发（冷启动语义）；会话中途问题不触发 recall——按需升每轮注入（对照 memory-tiers 每轮注入，需预算账防膨胀）
+- bash curl 直查 fieldd 教学行未加（v2 纯机械哲学，保持零感知）
+- fieldd 挂时静默降级无告警日志（TTY [mem_warm] 行不显式区分通道）
+
+## 夜班新令（02:45 用户）
+"继续提升头能力，你自己干"——主攻 LongMemEval 塌方项 single-session-preference（R@5 .133/R@20 .267 全类垫底），战报另行落盘。

@@ -1,0 +1,28 @@
+# 上下文工程四件（4E）施工日志  commit 202886f  2026-10-26
+对象: ~/lrn/ai/bonsai_agent.py（444 锁，patch /tmp/patch_bonsai_4e.py 14 锚点，+298/-56，4101→4343 行）
+
+## 四件
+件1 WM 节级合并（源 OpenViking working_memory.py:81-165）
+  记忆区从整块快照升七节 identity/task/facts/decisions/artifacts/open_questions/next_steps
+  纯函数 wm_parse/wm_apply/wm_render/wm_ops_from；_llm_merge 改节级 KEEP/UPDATE/APPEND
+  决策 JSON；一次性摘要头换七节；旧四节档 _WM_ALIAS 迁移（-c 续跑兼容）
+件2 确定性活动指导块（源 cognee session_context_builder.py:92-211）
+  会话头 [活动指导] 零 LLM：三源（agent_skills/agent_mem/env_facts 碎条）五维加权
+  （来源/相关度/频次 skill_fb/时近度 mtime/否决 net<0 出局），每源400/总1200 装箱
+  整条弃不截半；注入 goal/tty 会话头，child/staged 不注入；mem_warm 注入线一字未动（2C 边界，已字节级验证）
+件3 三层渐进披露（源 vercel agent-skills AGENTS.md:71-79）
+  L1 索引常驻 / L2 TOOL_DETAIL 12 键首用随执行结果回灌（rea 词边界正则防误触）/
+  L3 附属文件路径引用；SYS: tty 11144→8682(-22.1%) goal 9738→8595(-11.7%)；正文全文平移零损失
+件4 全历史并发摘要对拍（源 crewAI agent_utils.py:870-1145，实验位未接主链）
+  6×60KB 行结构夹具+行对齐抽取桩：A 增量rolling 保真4/18 终态3399c 成本285812c/5call
+  B crewAI 保真2/18 终态6341c 成本371019c/9call → B 三轴全败，不胜保持现状只留评估记录
+
+## 验收
+run/test_4e_ctx_eng.py 桩测 33/33（新纪律：桩测落 run/ 不进 /tmp）
+keep_abilities 0/0 RC0 + S1 RC0 + --help RC0 + ruff 110→113（+3 全 SIM115 同既有风格）
+施工记录 PK_TABLE.md §二十二（含 SYS 对比行 + 件4 对拍表）
+
+## 挂账
+①agent_mem/agent_skills 测试残留垃圾档（behavior_test_ok echo 蒸馏）待清理——真语料 smoke 实证会进指导块
+②S2/S3/S4 引擎级回归未跑（引擎被在跑 staged 会话占用；桩测全零 LLM 已覆盖）
+③件4 强端点真并发形态可复评

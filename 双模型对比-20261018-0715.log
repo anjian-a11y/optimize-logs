@@ -1,0 +1,68 @@
+# 双模型对比实验（ds41 vs bonsai）+ 夜班自续强化循环 战报
+时间：2026-10-17 晚 ~ 2026-10-18 07:15
+任务：Remotion 25s 视频（AI 机器人传送带 + 代码打字面板）双模型同题迭代，夜班无人值守自续强化
+
+## 一、总体战况
+
+### ds41 车（ofm 免费池 deepseek-v4.1-flash-free）
+- r3 版成片质量获用户认可（"还不错"），但 r4 开放性任务（背景科技感五件套 + 面板串行打字 + Clawd 迈步）两轮 think 暴毙
+- 换通道救援全灭：ultra550（nemotron-550B）104 轮零正文、mimo 120 轮零正文、longcat 120 轮零正文
+- 中转站（<relay>）key 分组失效：kimi-k2.6 / gpt-6-astra 报 "API Key is not assigned to any group"，deepseek-v4-flash-0731 空响应
+- 终局：夜班停跑，源码保持 r3 版（tsc 验证完好）
+
+### bonsai 车（本地 Ternary-Bonsai-2-27B-PTQ1_0）
+- r4 完成（面板串行打字 CHAR_GAP 44→28 / PL_GAP 14→32、Clawd 迈步动画、PIX 函数化）
+- 夜班自续 30 轮：28 OK / 2 FAIL，01:48 → 07:08 约 5.5 小时
+- 最终版 r29（last_good.tsx 43KB，已重渲染 25.0s 成片 out/video_final_r29.mp4）
+- 2 次失败（r9/r30）均为 agent 侧偶发 HTTP 400，验收四关其余全过，自动回滚零损失
+- orange 稳态 7578-7740，无黑屏无劣化
+
+## 二、核心发现
+
+### 1. ofm 免费池系统性 think 病（本实验最大方法论产出）
+四通道（ds41/ultra550/mimo/longcat）在 goal 模式下全部 think 烧干：40-120 次零正文轮、40 步上限、3 程验收 rc=1。
+规律：**转录型任务（网格照抄、参数定值替换）能过；开放性任务（自选改进点 + 设计实现）必烧**——任务开放度触发深度思考，think token 吞掉正文。
+对比：bonsai（无 think 通道）同框架 30 轮 28 成。
+结论：免费池只适合派转录型任务，开放性任务必须本地模型或有 think 开关的通道。
+
+### 2. 夜班自续循环机制（可复用模板）
+- NEXT.md 候选池自续：每轮 agent 选 1-2 条实现并重写候选池，无限续命
+- 脚本层四关验收：agent rc=0 + mtime>T0 新鲜 + ffprobe 25s + PIL 橙像素>1000 防黑屏
+- 过则快照 last_good / 败则回滚；setsid 脱离发车 + watchdog 300s 心跳看护
+- 5.5 小时 30 轮零人工干预，回滚 2 次全部正确执行
+
+### 3. 快照滚动 bug（待修）
+`ls $SNAP/video_r*.mp4 | tail -n +8 | xargs rm` 按字母序排（r1<r10<r15<r2<r29），导致 r16-r29 成片被误删、旧的 r1/r10-r15 留下。
+修法：`ls -t`（mtime 序）或 `ls -v`（版本序）。本次无损（last_good.tsx 完好可重渲染）。
+
+### 4. 环境坑位备忘
+- ffmpeg 双版本：PATH 首位 Trae 内置残缺版无 png muxer，抽帧必须 /usr/bin/ffmpeg
+- PIL 对比口径：全屏步长采样 vs 局部逐像素会造 4 倍差异假象，对比机器人必须局部（ROBOT_X±45 × y460-640）逐像素
+- 验收 cwd 三重保险：发车 cd $DIR + -w $DIR + -A 内 cd $DIR
+- 夜班脚本 heredoc python 读环境变量需前置 DIR=$DIR 传参
+
+## 三、双模型对比结论
+
+| 维度 | ds41（ofm 免费） | bonsai（本地 8G） |
+|---|---|---|
+| 转录型任务 | 能过（r3 网格照抄） | 能过且更稳 |
+| 开放性任务 | think 暴毙（四通道全灭） | 30 轮 28 成 |
+| 稳定性 | 依赖外部池，key 失效即全断 | 本地自持，唯一风险偶发 HTTP 400 |
+| 夜班无人值守 | 不可用 | 可用，回滚机制完整 |
+| 成片质量 | r3 获用户认可 | r29（用户验收中） |
+
+结论：无人值守长跑场景本地 bonsai 完胜；ofm 免费池只能做受控的转录型任务。
+
+## 四、遗留事项
+1. 中转站 key 分组失效需用户处置（联系管理员/换 key），ds41 车恢复依赖此
+2. think 死循环 harness 机械闸提案：连续 N 轮零正文直接判败换轮（四通道实证已够"两次实证落闸"门槛）
+3. night_loop.sh 快照滚动 bug 修一行（ls -t）
+4. 验收 cwd bug harness 正式修复（本轮只堵未修）
+
+## 五、资产坐标
+- 夜班循环：~/lrn/out/night_loop.sh、~/lrn/out/night_watchdog.sh
+- 战报：~/lrn/out/night_bonsai.log、~/lrn/out/night_ds41.log
+- 最终源码：~/lrn/out/vs_bonsai/src/Composition.tsx（= last_good r29）
+- 最终成片：~/lrn/out/vs_bonsai/out/video_final_r29.mp4（25.0s）
+- 快照：~/lrn/out/night_snaps/{bonsai,ds41}/
+- ds41 r3 成片基准：vs_ds41/out/video.mp4

@@ -1,0 +1,86 @@
+2026-12-04 01:30  HumanEval 难题集：think vs no-think 定论（续 20261203-2250 编码对比）
+
+## 背景
+上一轮自出 4 题（简单 pattern-match 级）结论"think 打不过 no-think"，用户质疑
+"难题呢"→ 改用现成基准 **HumanEval 官方 164 题**（OpenAI，题目/prompt/test 全原样，
+判分 = 官方 test + check(entry_point) 拼跑），排除自出题偏置。
+seed=42 随机抽 20 题固定列表（含 163/151/129/139/154 等难段题）。
+runner：/tmp/coder_vs_bonsai/humaneval_run.py（薄壳，判分器自测：官方
+canonical_solution 20/20 全过才开跑）。temperature=0，max_tokens 16384。
+
+## 三方双口径总表（20 题）
+
+| 口径 | bonsai2.5 | Gyro-Coder | Gyro-M |
+|---|---|---|---|
+| think pass | **20/20** | 17/20 | **20/20** |
+| think avg tps | **106.4** | 79.5 | 46.9 |
+| no-think pass | 18/20 | 16/20 | 18/20 |
+| no-think avg tps | 102.4 | 71.3 | 42.5 |
+
+## 追记 12-04 02:30：qwen38-27B 补测入表（用户"27b是不是没有测"）
+
+qwen38（@18087，DSpine draft-dflash + ngram-simple 投机已挂，tg ~48 t/s）：
+- think：**20/20** @52.7（22 题思考 5.2k 字符 28s，全程无格式崩）
+- no-think：**20/20** @97.4
+
+## 四模型终表
+
+| 口径 | qwen38-27B | bonsai2.5 | Gyro-Coder | Gyro-M |
+|---|---|---|---|---|
+| think pass | **20/20** | **20/20** | 17/20 | **20/20** |
+| think avg tps | 52.7 | **106.4** | 79.5 | 46.9 |
+| no-think pass | **20/20** | 18/20 | 16/20 | 18/20 |
+| no-think avg tps | 97.4 | **102.4** | 71.3 | 42.5 |
+
+qwen38 是**唯一双口径满贯**：no-think 20/20（163 银行家舍入这种三模型裸做
+全挂的 edge case 题它直答就对）——直答质量四模型最强；think 同满贯但吞吐
+只有 bonsai 一半（52.7 vs 106.4）。
+
+## 最终分工（已写入 rule 1204）
+
+- **qwen38-27B**：agent/通用主档（非唯一主力）——直答质量最强 + no-think
+  97 t/s，快答场景质量速度双优
+- **bonsai2.5**：编码吞吐档——深思考编码 20/20 @106 t/s 第一
+- **Gyro-M**：编码必开 think（think 20/20 vs no-think 18/20）；吞吐一半不选
+- **Gyro-Coder**：编码选型出局（think 格式崩 + 慢），仅 128k 超 ctx 保留
+
+挂题明细：
+- bonsai no-think：163（银行家舍入）、129（迷宫 DP 最短路）
+- gyro-coder think：163/6/108 全 "no code"（**格式崩**非烧穿，comp_tok 才
+  130-870：正文空 / 'Shallow' 纯文本 / 代码块不闭合）
+- gyro-coder no-think：163、6/139（语法错）、62
+- Gyro-M no-think：163、57（语法错）
+
+## 核心发现
+
+1. **难题集上 think 全面正收益**：三方 think pass 全部 > no-think
+   （20>18、17>16、20>18）——与简单题集"think 打不过 no-think"完全镜像。
+   定论成立：**think 赚不赚 = 题是否真需要推理**；简单题 think 纯亏
+   （烧 token + 拼写污染），难题 think 稳赚（edge case 推理 + 自我校验）。
+2. **163 题（round to even 银行家舍入）是 think 收益的铁证**：三模型
+   no-think 全挂，think 全过（gyro-coder think 挂在格式不是解法）——
+   edge case 密集题必须靠思考链扫边界。
+3. **Gyro-M think 翻盘最猛**：简单题集 think 1/4 → HumanEval think **20/20
+   满贯**。MoE 大模型直答脆、思考链强——"大招"的真实形态：开 think 才能打。
+4. gyro-coder think 唯一短板仍是**输出格式纪律**（3 挂全是格式崩，与上轮
+   Bv2 `__` 拼写错一脉相承）：think 轮 code fence/正文生成不稳。
+5. bonsai think 20/20 + 106 t/s，速度质量双冠地位不动摇。
+
+## 生产口径修正（对上轮结论的增补）
+
+- 编码任务**默认开 think**是对的（HumanEval 难度带全赢）；只有明确
+  pattern-match 级小任务才值得关 think 抢速度
+- Gyro-M 编码能力重估：不开 think 是废档（上轮 1/4），开 think 是满贯
+  （20/20）——上轮"Gyro-M 不入编码选型"修正为"Gyro-M 编码必开 think"，
+  但 46.9 t/s 速度仍是 bonsai 的一半
+- gyro-coder：think 能力有（17/20），但格式崩风险 + 速度慢，仍不换
+
+## 坑
+- `llm stop`（无参）报"行 360: PORT 数组下标不正确"，qwen38 没停 → bonsai
+  OOM；显式 `llm stop bonsai` 正常。绕法：pgrep 拿 PID 直接 kill
+- HumanEval jsonl 在 repo 的 data/ 子目录（根目录 404）
+- 走 0dcloud 代理拉 raw.githubusercontent 正常；gh-proxy 返回缓存 404
+
+## 产物
+- /tmp/coder_vs_bonsai/humaneval_run.py + HumanEval.jsonl + he_{tag}.json × 6
+- 换挡链：qwen38→bonsai→coder→gyrom→qwen38（已恢复 @18087，engine 已切回 new）

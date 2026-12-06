@@ -1,0 +1,27 @@
+[项目] harness_upgrade Phase 2 / Goal 2A：机制 PK 决策表
+[产物] ~/lrn/out/harness_upgrade/PK_TABLE.md（245 行 / 中文 6770 字）
+[耗时] 单会话完成（六份 digest 逐条消化 + bonsai_agent.py 2193 行全文实读交叉对照）
+
+[验收对照]
+1. ≥3000 字 ✓（中文 6770）
+2. 六份 digest TOP 机制全覆盖 + 每份 ≥2 条非 TOP 进表 ✓
+   （codex 4TOP+3非TOP / goose 3TOP+4非TOP / openhands 3TOP+2搭车 / claudecode 3TOP+5非TOP /
+    minimal 判定表全承接 11 件 / zcode 六增量点+subagent+dsh 生态 10 件）
+3. 主表 40 行每行带净行数估算+风险标注 ✓
+4. 批次表 P1-P4 四批，每批三连验+专项验收命令 ✓
+5. 冲突判定 6 条全带新论据（不照抄不裸推翻）✓
+
+[核心判定摘要]
+- 主表 40 行：上 19 / 缓 9（全带触发条件）/ 砍 12（强端点挂账 3 + 已有等价物 5 + 规模未到 4）
+- 六大冲突裁决：
+  ① codex TOP3 逐轮校验点→砍（实盘 :180/:1250/:2041 三处轮前校验已在，digest 现状对照偏粗）
+  ② goose TOP1 SQLite ledger→上但形态改 jsonl（PHASE2 2B-2 已锁；收益全兑现+4-slot 无锁）
+  ③ goose TOP2 delegate→上但排 P3（采纳 OH 序：staged 已覆盖主场景+委派三难事依赖事件地基）
+  ④ claudecode TOP2 九段式摘要→砍非缓（700tok 快答稳定区 vs 4K+ 摘要需求的量化矛盾+56tok/s 吞吐账）
+  ⑤ minimal 三相 checkpoint→砍（bonsai 每步 save_sess 已是步级密度，超 nanobot 相位级）
+  ⑥ OH 事件流分类学→上但不照搬 27+17 union（内容前缀已是判别式，采纳地基语义）
+- 行数总账：2193 → P1 ~2371 → P2 ~2641 → P3 ~3041 → P4 ~2956（全四批净 +763）
+- 2B 序列外增量发现 13 件（P1 捎带 7 / P2 并批 3 / P3 独立 5 等），建议补进 PHASE2 话术
+
+[纪律]
+零改码 ✓（未碰 bonsai_agent.py）/ 源仓只读 ✓ / 追加制落盘 ✓（骨架+主表先落，冲突节+批次节后追加）

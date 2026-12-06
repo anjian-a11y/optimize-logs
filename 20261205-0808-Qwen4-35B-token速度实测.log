@@ -1,0 +1,222 @@
+# Qwen4-35B-A3B token 速度实测台账（2026-12-05 08:08）
+
+> 本篇只讲**速度**，质量判定见 `Qwen4-35B-A3B-入列评测-20261204.log` §十~§十八。
+> 所有数字都是本机单卡实测，取自引擎自报（`strata serve: ... generated in X ms (Y tok/s)`）与 `/v1/chat/completions` 的 `timings` 字段，两边一致。
+
+## 0. 被测对象与口径
+
+| 项 | 值 |
+|---|---|
+| 模型 | Qwen4-35B-A3B，Q4_K_M / q4_lite 几何（n_embd 2048, n_ff 512, 40 层, 256 专家 top-8） |
+| 引擎 | strata 0.2.26 源码，`-DSTRATA_GEOMETRY=q4_lite -DSTRATA_ENABLE_HIP=ON`，产物 `build-q4lite/strata` |
+| 硬件 | 单卡 RX 7900 XTX 24G（gfx1100）+ i5-14400F，30G RAM |
+| 服务 | `terminal/serve/server.py`，端口 18091，max-context 32768，kv int8 |
+| 温度/采样 | temperature 0，`reasoning_effort=off`（除标注） |
+| 计量 | 引擎自报 `timings.predicted_per_second`（decode）、`prompt_per_second`（prefill）；每次请求先暖机再取稳态 |
+
+## 1. 一句话结论
+
+**裸 decode 73 tok/s，MTP 后 130~147 tok/s（+78%~+101%）；prefill 30k 达 4303 tok/s。**
+裸跑不快不是 GPU 菜，是**投机窗口税**：原生 IQ pack 强制 `--spec>=2`，lookup 投机接受率只有 2.5%，引擎不弃权仍按 4 行窗口跑，73 被打到 51。这是本次最值钱的归因。
+
+## 2. 单流 decode 主表（四场景，稳态）
+
+| 场景 | 裸（窗口2） | MTP `--spec 4` | 增益 | MTP 接受率 |
+|---|---|---|---|---|
+| code 短文（prompt 55，300 tok） | 73.4 | **130.5** | +78% | 194/315 = 62% |
+| copy（prompt 2010，400 tok） | 71.1 | **142.6** | +101% | 282/351 = 80% |
+| tools（prompt 91，76 tok） | 73.2 | **116.8** | +60% | 46/87 = 53% |
+| 30k 上下文（prompt 30091，248–260 tok） | 69.7 | **86.2 ~ 87.1** | +24% | 139/324 = 43% |
+
+数据来源：
+- 裸：`strata-serve2.log` — `300 generated in 4081 ms (73.5 tok/s)` / `400 generated in 5622 ms (71.2 tok/s)` / `77 generated in 1052 ms (73.2 tok/s)` / `131 generated in 1879 ms (69.7 tok/s)`
+- MTP：`strata-serve-mtp.log` — `300 generated in 2298 ms (130.5 tok/s)` / `400 generated in 2805 ms (142.6 tok/s)` / `93→` tools `(116.8)` / `260 generated in 3017 ms (86.2 tok/s)`
+- 30k MTP 复测（两次）：`248 generated in 2849 ms (87.1)`、`260 generated in 3017 ms (86.2)`
+
+**注意**：短 prompt 的 code/copy/tools 场景是 MTP 的主场（草稿能连中）；上下文一长（30k），专家槽被 MTP 挤掉，接受率跌到 43%，增益收窄到 +24%。
+
+## 3. 投机窗口台账（解释"为什么裸跑只有 73"）
+
+同一 prompt（112 token 左右）、同一引擎、同一模型，只改投机参数：
+
+| 组 | 配置 | 窗口 | 接受率 | decode | 判定 |
+|---|---|---|---|---|---|
+| A | `--spec 2`（lookup 默认开） | 4 行 | 5/197 = 2.5% | **51.28** | 纯税：每轮算 4 行只吐 1.03 token |
+| B | `--lookup-max-t 0`（无 spec） | — | — | **被拒** | `native (IQ) pack needs --spec T (T >= 2)` |
+| C | `--spec 2 --lookup-max-t 0` | 4 行 | 6/200 = 3.0% | 31.61 | 更差，窗口未被压小 |
+| D | `--spec 2 --suffix-draft 0 --mtp-max-t 1` | 2 行 | 0/0 | **67.93** | 无草稿纯 decode，逼近单流上限 |
+| E | 裸 + `--spec 4 --mtp mtp/rt` | 动态 | 62~80% | **130.5~142.6** | 草稿真命中才有收益 |
+
+引擎原始自报（A 组）：
+```
+speculation   195 rounds of 4, drafts accepted 5 of 197 (0.025), 1.03 tokens per round
+accepted per round  0:191 1:3 2:1 3:0
+decode        200 tokens in 3899.9 ms  ->  51.28 tok/s
+```
+D 组：
+```
+speculation   200 rounds of 2, drafts accepted 0 of 0 (0.000), 1.00 tokens per round
+decode        200 tokens in 2944.4 ms  ->  67.93 tok/s
+```
+
+推论：**没有 MTP 时，工程上限就是窗口 2 的 68~73**；做了 `--spec 2` 却不开 MTP，等于白交 28% 的窗口税。这条要写进档位配置默认值。
+
+## 4. prefill 表（首读、非命中缓存）
+
+| prompt 长度 | 裸 | MTP | 官方对照 |
+|---|---|---|---|
+| 2010 tok | 3317.8 | 2401.0 | 1x V100 2498（4K 档） |
+| 3465 tok | **3764.4** | — | 3x V100 2550~2626 |
+| 30036 tok | **4303.4**（6980 ms） | 4168.4 ~ 4371.5（6883~7206 ms） | 3x V100 2550~2626 |
+
+- prefill 是本机唯一的**全面超越**项：单卡 4303 tok/s ≈ 官方 1x V100 的 1.7×，摸到 3x V100 的 16K 档。
+- MTP 对 prefill 是 **−3% 的税**（草稿层占 VRAM，主模型 page 少），可忽略。
+- 首读 vs 后缀复用：`prompt 30036 = 0 reused + 30036 read in 6980 ms` → 之后 `30031 reused + 5 read in 38 ms`，说明 prefix cache 生效，多轮对话不重复付 prefill 钱。
+
+## 5. HumanEval 20 题的平均 t/s（含思考）
+
+| 口径 | 对题数 | avg t/s | min | max |
+|---|---|---|---|---|
+| no-think（off） | 19/20 | 73.1 | 72.3 | 73.6 |
+| think=low | 18/20 | 71.3 | 39.7 | 73.4 |
+| think=xhigh | 17/20 | 73.1 | 71.8 | 73.7 |
+| **MTP + no-think** | **19/20** | **139.7** | 123.1 | 152.7 |
+
+- MTP 档 20 题复跑，**对题数与挂题完全一致**（19/20，仅 108）→ 投机验证不改答案，速度是真赚。
+- think 档平均 t/s 基本不掉（71~73），因为思考链也在 decode 同样速率；low 档 min 39.7 是个别长思考题碰上内存迁移的长尾。
+
+## 6. 与现役档位对照（同机、同测量壳）
+
+| 口径 | Qwen4-35B（MTP） | qwen38-27B | bonsai2.5 |
+|---|---|---|---|
+| code 场景（20 题均） | **139.7** | 147.8 | 106.4（think） |
+| copy | 142.6 | 249.4 | — |
+| tools | 116.8 | 195.0 | — |
+| prefill 30k | **4303** | 33k 档未见同量级记录 | — |
+
+速度侧结论：**code 差 5%（139.7 vs 147.8），copy/tools 差 30~40%**；只有 prefill 反超。所以"用速度换质量"不成立——它是"速度略低 + 质量略低"。
+
+## 7. 速度的结构性代价
+
+1. **VRAM 槽位互斥**：MTP 草稿层吃 1959 MiB → 专家驻留槽从 9955 降到 8923（−10%），这是 30k 上下文 decode 只有 86 的直接原因。
+2. **内存被打穿**：非 mmap 模式专家 arena 常驻 18.77 GiB + 23GB GGUF 页缓存，30G 机器不够；两份日志各记 **5 次** `the graphics driver paused the GPU ... while Linux moved memory the GPU uses`（最长 2745 ms）。
+   - `--mmap-experts` 后内存健康（used 10G / cache 19G / available 19G），但 decode 43~68 噪声大、未变快 → 内存迁移是**长尾**不是稳态瓶颈，最终仍用 arena 路线。
+3. **专家 kernel 未覆盖 (2048,512)**：`strata expdec: CUDA0 gate/up type 23 (n_embd 2048, n_ff 512) not covered: the default kernel runs`，快路径没命中，HIP 单流只到 1x V100 的 0.94×。这是裸 73 上不去的第二层原因（第一层是窗口税）。
+
+## 8. 复测命令（可直接搬）
+
+```bash
+# 宿主起服务（沙箱无 /dev/kfd，必须 --pipe）
+systemd-run --user --pipe --wait --collect --unit=strata-serve \
+  --setenv=HOME=~ --setenv=XDG_RUNTIME_DIR=/run/user/1000 \
+  --property=KillMode=none /bin/bash -c \
+  'exec ~/WorkBuddy/2026-12-05-00-56-32/work/serve_host.sh \
+   > ~/WorkBuddy/2026-12-05-00-56-32/work/serve.out 2>&1'
+
+# 四场景（--tok-gguf 走真 tokenizer 精确计 token）
+cd ~/WorkBuddy/2026-12-05-00-56-32/work
+./venv/bin/python3 bench_scen.py --base http://127.0.0.1:18091 --think off --runs 1 \
+  --long-tokens 30000 --tok-gguf ~/bigdata2/bd/gguf_dl/Qwen4-35B/qwen4-35b-a3b-trunk40.gguf \
+  --out bench_qwen4_mtp.json
+
+# HumanEval（seed=42 的 20 题固定集）
+./venv/bin/python3 humaneval_run.py --base http://127.0.0.1:18091 --model strata \
+  --think none --max-tokens 16384 --out he_qwen4_mtp_nothink.json
+```
+
+## 9. 一句话给决策者
+
+> 单卡 7900XTX 上，Qwen4-35B-A3B 的**裸速度（73）与 1x V100 同档**，**MTP 后（130~147）反超 1x V100 的 82.7 一大截**，**prefill（4303）是全家族最高**。但它的 speed-per-quality 不如现役 qwen38-27B 档，且与 27B 档 VRAM 全互斥。速度不是拦路虎，质量和 think 档反噬才是。
+
+---
+测量壳与原始 JSON：`~/WorkBuddy/2026-12-05-00-56-32/work/`
+引擎与 pack 坐标：`~/bigdata2/bd/gguf_dl/Qwen4-35B/`、`~/bigdata2/code_src/Strata-0226/build-q4lite/strata`
+
+---
+
+# 追加：显存预留标定 / max_tokens / think 档复测（2026-12-05 08:30）
+
+## 10. 显存预留：桌面崩溃复盘（这次是真事故）
+
+**症状**：服务跑起来后 `rocm-smi` 报 used 25.73 GB / total 25.75 GB —— **只剩 22 MiB**。GNOME 拿不到 scanout 显存，屏幕崩、桌面会话死亡。
+
+**根因（我自己的锅）**：引擎的默认预留就是 **700 MiB**，源码注释写得很明白：
+
+```
+engine/src/program/generate.cpp:977:  int vram_reserve_mib = 700;
+978:  bool vram_reserve_given = false;   ///< --vram-reserve-mib on the command line (#496: no smaller automatic reserve)
+```
+而我在服务配置里写死 `--vram-reserve-mib 512`，**把引擎自带的安全阀调小了 188 MiB**。这不是引擎抢显存，是我手动关掉了保护。
+
+**标定（同一份 pack、同一组参数，只改预留）**：
+
+| 预留 | 专家槽 | 专家显存 | 空闲（静置） | 空闲（负载中） | 桌面 |
+|---|---|---|---|---|---|
+| 512 | 8906 | 16.32 GiB | **22 MiB** | — | 崩 |
+| 1200 | 8548 | 15.66 GiB | 454 MiB | — | 勉强 |
+| 1500 | 8380 | 15.36 GiB | 788 MiB | ~567 MiB | 可用但紧 |
+| **1800（当前）** | **8229** | **15.08 GiB** | **1006 MiB** | **791 ~ 832 MiB** | 安全 |
+
+**关键认知：预留 ≠ 剩余**。专家 cache 填完之后，KV、CUDA/HIP graph、碎片还会再吃 **约 750–800 MiB**，所以：
+
+> 实际空闲 ≈ `--vram-reserve-mib` − 800 MiB
+
+要净剩 700 MiB 给桌面，预留必须 **≥1500**；要给负载波动留余地（实测负载中会再掉 200 MiB），取 **1800** 才稳。当前实测负载中 791–832 MiB，达标。
+
+**代价**：专家槽 8906 → 8229（−7.6%），decode 只掉 2%（copy 142.6 → 137.0–139.7，code 130.5 → 129.9–132.9）。**用 2% 速度换桌面不死，值。**
+
+**守卫**：`work/vram_guard.sh` 常驻（15 s 一采），<500 MiB 告警、<200 MiB 自动停引擎救会话，日志 `work/vram_guard.log`。
+
+## 11. max_tokens：设了，且没有截断
+
+| 位置 | 值 | 证据 |
+|---|---|---|
+| HumanEval 判分壳 | `--max-tokens 16384` | 20 题实测最长 **1222 token**（xhigh 档），离上限还有 13 倍 |
+| serve 配置 json | **没有** `max_tokens` 字段 | 文本生成不钳；`DEFAULT_MAX_TOKENS={"gpu":1024,"cpu":300}` 只用于 vision reader |
+| 请求级 | 精确生效 | copy 要 400 → 吐 400；30k 场景要 260 → 吐 248/260；tools 要 76 → 吐 75/76 |
+| `--max-context 32768` | 自设（官方原生 1,048,576） | 大 prompt 下 max_tokens 会被剩余空间钳（server 注释：`the room left (less CTX_SLACK)`） |
+
+**结论**：think 档分数低**不是 max_tokens 截断造成的伪影**——思考链本身只有 100–460 字符，答案最长 1222 token，根本没碰到上限。这条假设可以划掉。
+
+## 12. think 档复测：我之前的结论要修正
+
+网上测评（Artificial Analysis 25 分、官方 DeepSWE 61.8）都在 **xhigh + BF16/FP8 + do_sample** 下跑的。我此前用的是 **temperature 0（greedy）**，而官方 `generation_config.json` 明确是采样的：
+
+```json
+{"do_sample": true, "temperature": 1.0, "top_k": 20, "top_p": 0.95}
+```
+
+按官方采样重跑同一 20 题：
+
+| 档位 | 采样 | 对题 | avg t/s | 平均思考字符 | 平均输出 token |
+|---|---|---|---|---|---|
+| off | greedy | **19/20** | 73.1（裸）/ 139.7（MTP） | 0 | 166 |
+| low | greedy | 18/20 | 71.3 | 320 | 297 |
+| xhigh | greedy | 17/20 | 73.1 | 412 | 339 |
+| low | 官方（t1.0/k20/p0.95） | 15/20 | 129.7 | **7** | 191 |
+| **high** | **官方** | **19/20** | **124.8** | 101 | 273 |
+| xhigh | 官方 | 17/20 | 125.5 | 462 | 322 |
+
+两条修正：
+1. **`high` + 官方采样 = 19/20，与 no-think 完全持平** → 「think 全面负收益」的说法不成立，我 08:08 那句要收回。
+2. **`low` 档是陷阱**：思考只剩 7 个字符（连一句话都没有），既没思考也没干净直答，15/20 最差。**要开就开 high/xhigh，别开 low。**
+3. `xhigh` 在这 20 题上确实亏（17/20，挂 59/62/108）——和官方"xhigh 最强"不矛盾，只是这套单函数题集（边界条件密集）不吃长思考。
+
+**速度侧**：think 的解码 tok/s 与 off 基本一致（MTP 124.8–130.7），但输出 token 从 166 涨到 273（high）/322（xhigh），**端到端 token 税 +65% / +94%**。官方文档说 Qwen4「思维链条更加精简」，实测吻合——Qwen4 的 think 不是 Qwen3 那种上千 token 的长 CoT，所以这个税很便宜（不同于 Qwen3 系列动辄 10 倍）。
+
+## 补充（1205 10:20）：全 164 题定论 + qwen38-27b 对照
+
+20 题口径的"xhigh 亏"已作废——那是 5%/题 的采样噪声。全 164 题（0.6%/题）：
+
+| 臂 | 通过率 | decode | 输出/题 | 每题墙钟 |
+|---|---|---|---|---|
+| Qwen4-35B xhigh | **96.3%**（158/164） | 126.7 | 520 | 4.8 s |
+| Qwen4-35B off 官方 | 93.9%（154/164） | 136.9 | 190 | 1.7 s |
+| qwen38-27b nothink | 95.1%（156/164） | **193.2** | 200 | 1.8 s |
+| qwen38-27b think | **97.6%**（160/164） | 81.2 | 1318 | **24.9 s** |
+
+要点：
+1. **xhigh 是真的，且是四档第一**（96.3% > off 93.9% > greedy 93.3% > high 92.1%）；think 税的绝对值仍便宜（+330 tok/题、+3.1 s/题）。
+2. **27b think 质量最高但贵 5.2 倍**：思考 4057 字符/题（Qwen4 xhigh 的 4.5 倍），81 t/s，2/164 题跑满 16384 撞上限（最长 408 s）。要上生产必须给 think 加预算/早停。
+3. **27b nothink 是性价比王**：95.1% @193 t/s @1.8 s/题，只比 35b xhigh 低 1.2 点、快 52%。
+4. 35b 与 27b 互斥（20 GB vs 单卡余量）：这台机器上"整卡换 1 个点"不划算 → 维持不入列。

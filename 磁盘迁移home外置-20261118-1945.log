@@ -1,0 +1,58 @@
+===== Phase A: 无冲突五项 + vtuber/olt 残留 =====
+/dev/nvme0n1p8  124G  106G   12G   91% /home
+/dev/nvme0n1p7  146G  100G   39G   73% ~/bigdata
+/dev/nvme0n1p6  157G  127G   29G   82% ~/bigdata2
+--- 搬 ~/lrn/out -> ~/bigdata/lrn_ext/out
+   OK (62423 文件)
+--- 搬 ~/lrn/tb_venv -> ~/bigdata/lrn_ext/tb_venv
+   OK (30838 文件)
+--- 搬 ~/lrn/ZCode -> ~/bigdata2/lrn_ext/ZCode
+   OK (169889 文件)
+--- 搬 ~/lrn/qqbot -> ~/bigdata2/lrn_ext/qqbot
+rm: 无法删除 '~/lrn/qqbot.migrating/napcat2_data/nt_qq/global/nt_data/Log/log': 目录非空
+   OK (10082 文件)
+--- 搬 ~/lrn/refs -> ~/bigdata2/lrn_ext/refs
+   OK (10402 文件)
+--- 关停 vtuber/olt 残留服务
+Removed '~/.config/systemd/user/default.target.wants/olt.service'.
+Removed '~/.config/systemd/user/default.target.wants/vtuber.service'.
+===== Phase B: comfyui_venv（停 glm-proxy + ComfyUI）=====
+ComfyUI 已停
+--- 搬 ~/lrn/comfyui_venv -> ~/bigdata/lrn_ext/comfyui_venv
+   OK (88336 文件)
+[1] 3304629
+glm-proxy: active
+===== Phase C: hindsight_venv（停 agent-server + mem-proxy）=====
+--- 搬 ~/lrn/hindsight_venv -> ~/bigdata/lrn_ext/hindsight_venv
+   OK (81357 文件)
+agent-server: active
+mem-proxy:    active
+===== Phase D: memfield/data（停 fieldd）=====
+--- 搬 ~/lrn/memfield/data -> ~/bigdata/lrn_ext/memfield_data_parent/data
+   OK (256 文件)
+fieldd: active
+===== 验证 =====
+127.0.0.1:18095
+127.0.0.1:18089
+127.0.0.1:18090
+100.x.x.x:18090
+100.x.x.x:18089
+127.0.0.1:8188
+192.168.x.x:18090
+192.168.x.x:18089
+ComfyUI 8188: 200
+agent 18090: 500
+/dev/nvme0n1p8  124G   72G   46G   61% /home
+/dev/nvme0n1p7  146G  128G   11G   93% ~/bigdata
+/dev/nvme0n1p6  157G  138G   18G   89% ~/bigdata2
+===== 全部完成 =====
+===== 迁移收尾汇总 21:32 =====
+八项全部完成，symlink 换位，文件数逐一校验通过：
+  out(62423) tb_venv(30838) ZCode(169889) qqbot(10082) refs(10402)
+  comfyui_venv(88336) hindsight_venv(81357) memfield/data(256)
+服务验证：glm-proxy/agent-server/mem-proxy/fieldd 全 active；
+  ComfyUI 8188 HTTP 200；18089/18090/18095 端口监听正常（404=无根路由属正常）
+napcat 容器善后：qqbot 是 docker bind mount，容器重启后已切到 bigdata2 新位置
+  （login.db/msfconnseq 确认写入新路径），qqbot.migrating 残留已清
+磁盘：/home 91%→61%（剩 46G）；bigdata 73%→93%（剩 11G）；bigdata2 82%→89%（剩 18G）
+备注：agent 18090 的 /v1/models 500 与 bonsai 未跑有关（18087 只有 socat 转发无本体），llm start bonsai 即恢复，与迁移无关

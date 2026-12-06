@@ -1,0 +1,28 @@
+# 战报：星铁出图器 tag 中文翻译丢失修复（2026-10-28，commit 2fe55f5）
+
+## 现象
+
+~/pixiv 星铁出图器（pxv_gui.py）tag 列中文翻译全空；角色名中文正常。
+
+## 根因
+
+翻译备忘缓存写易失目录：pxv_tag_xlate.py L10 `MEMO = "/tmp/pxv_tag_xlate.jsonl"`。
+- 10-18 建库：bonsai 批量翻译 859 tag，断点备忘落 /tmp
+- 之后重启机器 → /tmp 清空 → 文件没了
+- pxv_gui.py L62 读它，`except FileNotFoundError: pass` 静默吞 → xlate={} → tag 中文列全空（pxv_html.py 同通道）
+- 角色名翻译 hsr_char_xlate.json 在 ~/lrn/out/（持久盘）→ 只有 tag 列丢，完全吻合现象
+
+## 修复
+
+1. 三处路径统一挪 `~/lrn/out/pxv_tag_xlate.jsonl`：pxv_tag_xlate.py（MEMO）/ pxv_gui.py / pxv_html.py
+2. 数据恢复零成本：翻译结果没真丢——`~/pixiv/pixiv_123402889_tag中英对照.md`（10-18 产物）表格全在，机械解析回填 jsonl 859/859 条，免重跑 bonsai 翻译
+
+## 验证
+
+- 载入 859 条，tag 覆盖率 98%（4669/4788 按出现次数加权）
+- Xvfb 起 GUI 8s 存活无崩溃（GUI_RC=124=timeout 正常杀）
+
+## 增量认知
+
+- GUI 类"静默吞 FileNotFoundError + 空表降级"模式：数据文件缺失时不报错、界面照常开——坏得无声。持久依赖的数据文件放 /tmp 是经典反模式（当初 MEMO 当一次性缓存设计，没料到 GUI 持久读它）
+- 同款风险排查口径：`grep -rn "/tmp/" *.py` 找持久读取 /tmp 的点

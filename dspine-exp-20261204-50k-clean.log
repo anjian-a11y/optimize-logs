@@ -1,0 +1,2 @@
+--- target=50000 actual_tokens=50000
+prefix50000 p=50034  pp=416   tg=38.1  acc=0.1699  meanlen=0.24  gen=800   draft=3379 wall=  103s

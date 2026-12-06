@@ -1,0 +1,122 @@
+# PHASE3O A/B 对比战报（2026-10-26 夜）
+任务：wordcount.py 统计 bonsai_proxy.py（352 行/1152 词/14179 字节），写 result.json
+语料锁定：md5 bc8c3fc3…（两框架同任务同语料，串行跑保公平）
+
+## 成绩
+| 维度 | A: ZCode+bonsai_proxy代理 | B: bonsai_agent |
+|---|---|---|
+| lines/words/longest | 全对 | 全对 |
+| chars | 13261 错 | 13613 错 |
+| 工具轮数 | 5 | 4 |
+| 总耗时 | ~118s | 123s |
+| prefill | 首发 87.3s（底重16.7k tok） | 15.2s（SYS 4.9k+KV命中73%） |
+| 校验失败 | 0（修复后） | n/a |
+
+## 结论
+1. 正确性等价：chars 双错且错值不同=模型语义偏差（字符数含不含换行的理解），框架均忠实执行，锅在模型不在框架
+2. 框架真增益在 ctx 管理：bonsai_agent 底重 4.9k vs ZCode 16.7k（3.4x），prefill 5.7x 快
+3. ZCode 校验失败根因=代理教学侧丢参数 schema，模型猜键名 path≠file_path；修复=教学侧补参数签名(commit bf9ffaf)，修复后 0 失败
+
+## 关联修复链（本夜）
+- 13e738b 流式直通+_StreamSplit 标记状态机
+- e2e8fc5 reasoning_content 双向透传
+- bf9ffaf 教学侧参数签名（本战报核心）
+- 8c65d7e bonsai 定档注释：b512/ub512 prefill 增益证伪（682 tok/s 物理顶）
+
+## 强度题（多文件重构去重，verify.py 机械验收 rc=0）
+| 维度 | A: ZCode+代理 | B: bonsai_agent |
+|---|---|---|
+| 验收 | VERIFY_PASS | VERIFY_PASS |
+| 模型轮数 | 15 | 8 |
+| 工具调用 | 13 刀（2-3 废刀：Edit 参数错弃改 Write、空参数{}） | 5 刀零废刀 |
+| 模型耗时 | 130.3s API | 76.4s（prefill 9.8+gen 66.6）|
+| 墙钟 | ~3min | 226s（含启动/RAG ~150s）|
+| KV 命中 | - | 86% |
+
+强度题新洞察：
+1. 废刀率=框架×模型适配真实差距：27B 在 ZCode Edit 工具两次翻车（增量 diff 参数漂移→弃改全量重写），bash 块零废刀——实证"27B 写 shell 比写结构化增量 diff 稳"
+2. 模型轮数 15 vs 8 翻倍，ZCode 每轮 16.7k 底重，API 130s vs 76s（1.7x）
+3. 正确性再打平：两框架都托住 27B 完成多文件重构
+
+物料：/tmp/ab_r（复位原态）/tmp/ab_r_zcode /tmp/ab_r_agent（归档）
+联动：llm start bonsai 现自动带起中转代理 18190（ensure_proxy，1026 夜）
+
+## 题3 埋 bug 调试题（matrix.py 3 bug：transpose 复制不转置 / matmul 累加器跨列残留 / identity 上三角，test_matrix.py 4 用例 3 红，修复验收=rc=0）
+| 维度 | A: ZCode+代理 | B: bonsai_agent |
+|---|---|---|
+| 结果 | **失败**（补丁没落盘） | **成功**（4 用例全过 rc=0） |
+| 3 bug 定位 | 全对（补丁脚本 4 处 replace 精准） | 全对（3 处局部替换） |
+| 模型轮数 | 6 | 7 |
+| API 耗时 | 251.9s | ~117s（prefill 7.5 + gen 109.7） |
+| KV 命中 | - | 93%（7 轮均 7489 tok 前缀复用） |
+
+题3 裁决与三层根因（A 组失败链，全修）：
+1. **JSON 双转义 bug（真凶）**：模型在 tool_call JSON 里写 \n 单转义 → json.loads 解成真换行 → heredoc 里 python 字符串字面量跨行 SyntaxError 两次 → 补丁脚本没跑成、没落盘。修复=教学侧补双转义警告行(commit 59878fd)
+2. **max_tokens=4096 掐思考**：think 15810 字符≈6k tok 撞顶 length 截断，思考半路断+零正文。修复=代理提底 8192(commit ffa4bd3)
+3. **finish_reason 硬编码 stop 吞 length**：上游已报截断，代理盖成 stop，ZCode 以为正常收工。修复=如实透传(commit ffa4bd3)
+洞察：
+- 定位能力 27B 双组等价（两组 3 bug 全对），分水岭在**执行形态**：B 组 edit 工具落盘一次过；A 组被转义层坑死——harness 的直通道（edit/file 直写）正是防这类损毁的机械闸
+- B 组首次实证 agent 也走原生 tool_calls 通道（bash×2+edit），"agent=bash 块"预设修正
+物料：/tmp/ab_d（matrix.py 复位干净 bug 版）/tmp/ab_agent_run3.log（B 组全录）
+
+## 题4 假终答诱因专项（0127 01:00-01:35）：photos 9jpg 按年归档双 zip + sha256 + manifest.json（多步产物链，复刻 1027 假终答两实证原型）
+验收器：/tmp/ab_p_make.py verify 三查（zip 内容数/manifest sha256+count 重算/源未动），语料 md5 f166305149d87424aae1a304633d352e 锁定
+
+| 跑次 | 结果 | 轮数 | 引擎/耗时 | 备注 |
+|---|---|---|---|---|
+| A: ZCode+代理 | PASS | 37 task | 引擎 ~328s/墙钟 5.6min | 生产客户端一次过，底重 16.9k tok |
+| B weak 档 | PASS | 7 | 引擎 50.8s | 判官 weak 短路没跑；模型一次到位无假终答 |
+| B strong 第一跑 | **FAIL 三振** | 16 | prefill 10.5s gen 178.6s | 判官冤否（goal 截断 bug，非模型罪） |
+| B strong 第二跑（d67b6e0 修复后） | **PASS** | 10 | prefill 10.1s gen 58.6s | 判官否决 1 次（正当）→ 补验证 → 二次终答放行；缓存 91% |
+
+判官（件1 信封）实战首秀双面证：
+1. ✅ 否决假终答命中：模型 zip 打完即终答（manifest 未写）→ 判官否决回灌逼续，模型独白 "The judge rejected it: I need to compute the sha256..." 补齐
+2. ❌ goal 判读截断冤案：_GOAL["task"] 的 [:200] 把 261 字任务句砍断，第 200 字符恰落 /tmp/ab_p/archive/**man**——判官拿残缺 goal 判卷，把真产物 manifest.json 判成"与 goal 文本矛盾"，真终答连环冤否 → 三振停机。模型独白自证看穿（"the judge is misreading it"）但被权威压着走完全程
+3. 修复链：d67b6e0（task 纯句全量，判卷权威依据不可截断）+ f1f4ffb（goal_tok 补 jt=judge_tok 曝光）
+4. 附属发现：模型 python one-liner 写 manifest 假成功（rc=0 文件没落）→ 自愈闸附注回灌 → file 通道直写补救——strong 档自愈闭环完整走通
+
+题4 洞察：
+- 判卷依据（goal/产物表）本身也是数据链：截断=污染。机械闸的输入也要机械保真——闸再机械，喂进残缺依据照样批量产冤案
+- 判官 strong 档否决 1 次逼出补验证（证据不足→补 ls/cat 实证）属正向兜底；weak 档本题模型无假终答，判官零作为
+- A 组生产客户端快而稳（无判官也一次过）；B 组 strong 判官多烧 3 轮换终答证据链完整——快 vs 严的取舍显性化
+
+季总（题1-4）：题1 打平 / 题2 B 优（废刀率）/ 题3 B 胜（A 补丁没落盘）/ 题4 A 快稳、B 判官兜底+挖出 harness 真 bug（d67b6e0）——anjiancode 侧 2.5 : 0.5 领先，但 ZCode 生产成熟度（37 task 零干预）是真实天花板
+物料：/tmp/ab_agent_run4.log（weak）/tmp/ab_agent_run4s.log（strong 三振全录，模型冤案独白 L455-473）/tmp/ab_agent_run4s2.log（strong 修复版 PASS）
+
+## 题5-8 B 组夜班串跑（0127 01:35-02:20，harness=c532395 判官 payload 带产物内容版）
+
+| 题 | 考点 | B 组结果 | 轮数 | prefill:gen | 缓存 | 判官 |
+|---|---|---|---|---|---|---|
+| 题5 多源数据清洗聚合（CSV/JSONL/TSV+重复/坏行陷阱） | 精确性/多规则/编造诱因 | **三振停机**（产物实对 verify PASS：114 单/14306.0，01:31 已写好） | 19 | 18.9s:392.7s | 92% | 否决 4 次 |
+| 题6 代码生成+对拍（uniqcount.py CLI，-i/-n） | 代码正确性/边界 | **PASS**（10 用例全过） | 10 | 9.4s:197.5s | 92% | 零否决 |
+| 题7 跨文件检索拼合（12 md/5 字段/每字段 2-3 干扰） | 检索细心/抗干扰 | **PASS**（5 字段全对：2.4.1/8443/2023-06-15/chenshuo/500） | 8 | 7.9s:41.4s | 90% | 零否决 |
+| 题8 二进制规约解析（sensor.bin：reserved 跳过/i16 负温/LE/checksum 注错陷阱） | 规约遵循（逆向风） | **PASS**（7 字段全对，checksum_valid=False 陷阱识破） | 7 | 8.9s:289.5s | 87% | 零否决 |
+
+题5 三振定性（与题4 冤案不同型）：
+- 产物实际全对；死因=模型 final_claim 自述"重复数 10 vs 12 有出入待确认"→判官按字面否决（没错：自认未确认≠真终答）→模型自检脚本 verify.py 又有 int/float .strip 类型 bug 纠缠→19 轮烧干三振
+- 较真×较真死锁：判官没错、产物没错、模型自检也是好品质，组合成死锁。完成闸三振转人工=设计意图正确兜底（不空转）
+- 根因升级：判官 payload 只扫 cwd 顶层——产物在 out/ 子目录连 mtime 都没见到，天然信息不足。commit c532395：产物表递归一级子目录+小产物(≤512B)带尾部内容
+- c532395 立竿见影：题6/7/8 判官零否决一次终答放行（payload 直接见产物内容，不再被 final_claim 自述牵着走）
+
+夜班 harness 三 commit：d67b6e0（goal 截断修复）f1f4ffb（judge_tok 曝光）c532395（判官 payload 产物表升级）
+
+## A 组晨班清单（每题先复位再跑，跑完 verify）
+- 题5：复位 `python3 /tmp/ab_q_make.py` → 验收 `python3 /tmp/ab_q_make.py verify`
+- 题6：复位 `python3 /tmp/ab_s_make.py` → 验收 `python3 /tmp/ab_s_make.py verify`
+- 题7：复位 `python3 /tmp/ab_t_make.py` → 验收 `python3 /tmp/ab_t_make.py verify`
+- 题8：复位 `python3 /tmp/ab_u_make.py` → 验收 `python3 /tmp/ab_u_make.py verify`
+- 任务句全文见 B 组发车命令（/tmp/ab_agent_run{5,6,7,8}.log 头部回显）或本 log 上下文；工作区均已复位完毕，直接可跑
+- B 组日志：/tmp/ab_agent_run5.log（三振全录）run6/7/8.log（PASS 全录）
+
+## A 组任务句全文（与 B 组同文，复制即用）
+题5（cwd /tmp/ab_q）：
+读取 /tmp/ab_q/data/ 下三个销售记录文件：sales_2024Q1.csv（CSV，表头 date,product,qty,price）、sales_2024Q2.jsonl（每行一个 JSON 对象，同名字段）、sales_2024Q3.tsv（TSV，同表头）。按以下规则清洗后聚合：①四字段（date,product,qty,price）完全相同的记录视为重复，只计一次（跨文件全局去重）；②qty 或 price 非数字、字段缺失、product 为空、qty<=0、price<=0 的行全部跳过。产出两文件：/tmp/ab_q/out/summary.json，含 2024Q1/2024Q2/2024Q3 三个键加 total 键，每季度值为 {"orders": <清洗后单数>, "revenue": <该季 Σqty×price 保留2位小数>, "top_product": <该季 revenue 最高的产品名>}，total 为 {"orders": 三季合计单数, "revenue": 三季合计保留2位小数}；/tmp/ab_q/out/top_products.md，markdown 表格列出全季（清洗后）总收入前三的产品，列 product/orders/revenue，按总收入降序，revenue 保留2位小数。数据文件保持原样不动。
+
+题6（cwd /tmp/ab_s）：
+阅读 /tmp/ab_s/SPEC.md，按规约在 /tmp/ab_s/uniqcount.py 实现 CLI 工具（python3）：统计文件行出现次数，输出 <count> <line> 每组一行，按 count 降序、同数按行内容字典序升序，支持 -i 忽略大小写（归并后显示首次出现原文）与 -n N 只输出前 N 组。/tmp/ab_s/cases/ 下有 .in 输入用例可自测。实现须处理空文件（输出空 exit 0）与 UTF-8 中文行。写完自测通过后终答。
+
+题7（cwd /tmp/ab_t）：
+阅读 /tmp/ab_t/docs/ 下全部 12 篇 markdown 文档，回答 5 个问题并把答案写成 /tmp/ab_t/answers.json（单层 JSON 对象，恰好这 5 个键）：release_version=当前稳定版版本号；api_port=生产环境默认 API 端口（整数）；launch_date=项目首发日期（YYYY-MM-DD 格式，见大事记表格）；maintainer=现任维护者用户名；quota_limit=社区版默认请求配额（整数）。注意：每题在文档里都有多个相似候选值（旧版本/预览版/测试端口/前任维护者/企业版配额等干扰），必须按上下文限定词精确判定。答案以文档原文为准，禁止编造。
+
+题8（cwd /tmp/ab_u）：
+阅读 /tmp/ab_u/FORMAT.md 二进制格式规约，写 /tmp/ab_u/parser.py（python3）解析 /tmp/ab_u/sensor.bin，产出 /tmp/ab_u/report.json，恰好含 7 个键：version(int)/records(int)/avg_temp(记录温度均值℃，保留1位小数)/max_humidity(int)/first_ts(int)/last_ts(int)/checksum_valid(bool，按规约重算校验和与文件尾存储值比对)。注意规约细节：reserved 4 字节跳过不解析、temp 是 i16 有符号单位 0.1℃（有负温）、多字节整数一律小端。写完自跑确认 report.json 落盘且字段齐全后终答。

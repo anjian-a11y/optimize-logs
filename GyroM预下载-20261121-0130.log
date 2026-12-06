@@ -1,0 +1,31 @@
+# Gyro-M 夜班预下载战报 2026-11-21 01:30
+
+## 目标与结果
+- 任务：7900XTX 到货前预下 Qwen3.8-Flash-Next-Gyro-M-TQ2_0（选型结论：S 是 8G 卡权宜档，24G VRAM+32G RAM 应上 M，KLD 0.159 vs 0.268）
+- 结果：**完成并校验通过**，历时 ~2h05m（23:25 发车 → 01:30 收尾）
+- 落点：`~/bigdata2/bd/gguf_dl/Gyro-M/Qwen3.8-Flash-Next-Gyro-M-TQ2_0.gguf`
+
+## 校验（HF LFS 指针比对）
+- size: 91965774272 == 声明 ✓
+- sha256: `7aa36d15131d255179ab6c87fa9c9f81a0b541fc9e81e959d4c3e29eb20feb5f` == oid ✓
+- 期望值存档：同目录 `sha256.expect`（LFS 指针原文）
+
+## 下载参数
+- 源：`agentionai/Qwen3.8-Flash-Next-Gyro-GGUF`（HF，resolve/main）
+- 命令：`aria2c -c -x16 -s16 -k4M --file-allocation=none --all-proxy=http://127.0.0.1:17891`
+- 均速 ~12.5MB/s（0dcloud），7 次点查全程稳定
+- 稀疏写入（--file-allocation=none），du 实占随下载线性增长
+
+## 意外一处
+- 102min 点查后 aria2c 提前退出（.aria2 控制文件残留，差 ~547M）——无报错现场，疑似代理节点抖动
+- 处置：同参数 `-c` 续传，90 秒补完，.aria2 正常删除 → sha256 全量复核通过，无损坏
+
+## 战后磁盘
+- bigdata2：285G used / **17G 可用**（304G 总量，95%）
+- 注意：后续往 bigdata2 写大件前先腾地方；mmproj（0.84G）/mtp draft（2.5G）未下，需要时再补
+
+## 到货日待办（衔接）
+1. strata 升 0.2.x+，ROCm 7.10，gfx1100 配方
+2. 驻留配方：noPLE 权重 35G → 24G VRAM + ~11G GTT/系统内存；PLE n-gram 表走 SSD 异步预取
+3. 冒烟：75-120 tok/s 基线对拍；spec/MTP 到 7900XTX 上再判一次（8G 时判死不作数）
+4. abliterated 备选：`agentionai/Qwen3.8-Flash-Next-Gyro-abliterated-Huihui-GGUF`

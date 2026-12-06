@@ -1,0 +1,28 @@
+# 3C-R3 长尾仓快扫战报（2026-10-25，flash 档）
+
+## 交付
+- 产物：~/lrn/out/harness_upgrade/digest_topics.md「3C-R3」节（381 行，含 R2 并行会话产物）
+- 25 仓快扫完毕：A 批 scout_1012 agent 批 9 仓 / B 批 1021 harness 9 仓 / C 批 1021 MCP 生态 7 仓
+
+## 口径考证（goal 假设修正）
+- goal 说"路径从 code.db 收编记录拉全清单"——实查 ai_rag_tool/code.db 与 ai/run/code.db 均 0 字节空库；真库 ~/bigdata/rag_code/code.db（1224 仓）repos 表无收编时间戳，**收编记录不存在**
+- 替代证据链：agent_scout_1012/findings.md（13 仓）+ 1021 战报日志（17 仓清单）+ AGENTS.md 点名 7 仓；减去 Phase1/R1/R2 已覆盖 7 仓 → R3 待扫 25 仓，全部在 ~/bigdata2/code_src/ 验证存在
+
+## 判定分布
+- Y（深读候选，留 3C-R4）6 仓：ClawMem（记忆检索五源融合，高）/ openhuman（工具输出阶梯+豁免表，高）/ SkillOpt（微软 skill 训练框架+Sleep 夜间自演化，高）/ OpenHarness（microcompact，中高）/ opensquilla（孤儿 tool_use 配对修复，中高）/ grok-build（两遍压缩+TodoGate+Dream，中）
+- 超 goal 预估 ≤5 一个：压缩/记忆/skill 三线与 2B/2C 施工线直接同题，砍任一丢真实增益；MCP-Universe 已降观察换位
+- 观察类 6 仓（各带触发条件）：MCP-Universe（PK#4 MCP>4 触发）/ LightRAG（子域图谱触发）/ Pentest-Swarm-AI（slot 共享发现触发）/ jcode（PK#24 worktree 施工触发）/ xerj（rag 栈痛点触发）/ anything-analyzer（逆向实战触发）/ agent-plugins-spec（skill 分发触发）
+- 其余 13 仓 N（挂账禁地 2：mobile-mcp/magnitude-shimmy 引擎禁地；语料仓 6；无对位产品仓 5）
+
+## 候选池增量（6 条，只登记不发车，各带触发条件）
+- mem_warm 意图路由+BM25 旁路（ClawMem）/ 矛盾衰减（ClawMem）/ cap 豁免表+阶梯化（openhuman）/ microcompact（OpenHarness，1021 可抄四件之首）/ 孤儿配对修复（opensquilla）/ hindsight replay 验证闸（SkillOpt）
+
+## 过程事件
+- **R2 会话并行竞态**：R2 goal 与 R3 同文件并行追加，R2 留注"shell append 落盘防 RMW 竞态"——R3 首次 Edit 被 RMW 竞态吞掉 B 批，改用同款 cat >> heredoc 续写，零丢失收口
+- skillshare 本地 tar 解包不完整（顶层仅 5 隐藏项），已标"需补拉才能评估"
+- grok-build/opensquilla/openhuman 部分件级定位未完成（tar 解包结构+快扫纪律），已列"升主力复读清单"5 项
+
+## 遗留
+- 3C-R1（记忆三仓深读）仍未发：等 memory 施工批收口（PHASE3C 发车顺序约束）
+- 3C-R4 未立项：6 候选待用户/验收方裁决
+- 3C 收尾后由验收方把候选池（R2 6 条 + R3 6 条）汇总并入 PK_TABLE

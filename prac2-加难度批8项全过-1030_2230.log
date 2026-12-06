@@ -1,0 +1,38 @@
+# prac2 加难度批终局战报（1030 22:30 收官）
+
+## 战果：8/8 全过（两波跑完）
+
+- 首波（1029 深夜，timeout 7200s 断点）：T1-T4，超时前 4 项完成但 T4 烧 95min
+- 二波（1030 21:51 发车，33min）：T4 复跑 10min + T5-T8 全过
+- 终验：pool.md 8/8 机械勾选 + 我方独立复核（T1-T8 逐一重跑验收命令 + T8 抽查 add/list/done）
+
+## 首波慢根因（4 题烧光 120min 预算，178 轮均 40s/轮）
+
+1. 路径闸缺失（主犯，已修 f79b1aa）：parse_log.py 写进沙箱外 ~/data/，5+ 轮往返修复
+2. 27B weak 档辩证长度：T3 去重键辩证 80min；T4 正则草稿 01:14 就有、01:48 才定稿
+3. 出题埋雷：T4 验收 \tDELETE\t 语义模糊，与完成闸真矛盾，agent 辩证十几轮
+
+## 修复（2 commit）
+
+- f79b1aa：file_write 沙箱路径白名单闸（realpath 前缀判定，越界拒写+回灌提示基目录），
+  一处收口三入口（file 直写 + edit 两策略）。冒烟四态全过
+- 26f5414：pool 每项用时随收口行打（用户要，复盘直读）
+
+## 二波提速实证
+
+- T4：95min → 10min（路径闸 + 记忆宫殿召回昨晚经验双功劳）
+- T5-T8 顺跑无挂，速度回到 prac1 水平
+
+## rag_code 使用实证（events.jsonl 挖掘）
+
+- 1017 扫榜 skills 仓真用上：Anthropic-Cybersecurity-Skills 的 web-server-logs SKILL.md
+  被 emb+skill 双通道语义召回注入（T4 写 parse_log.py 时，主题正对口）
+- 记忆宫殿：昨晚 prac2 会话 T4 经验被召回——二波提速功臣之一
+- 噪声二条（非阻塞）：FTS 字面拉来 nginx C 源码（无用）；remotion-bits skill 跑题注入
+- 1012 的 24 个 agent 框架仓本次零召回——对口场景是改 harness 本身，非跑 prac 任务
+
+## 遗留挂账
+
+- ruff 存量警告一堆（EXE001/I001/F401/PLW1510/BLE001/SIM115/B023…），非本次引入，不动
+- T4 验收语义模糊是我出题笔误，后续出题先自跑一遍验收命令
+- 召回质量：FTS 噪声通道可考虑写前参考降 FTS 权重（挂账不催）

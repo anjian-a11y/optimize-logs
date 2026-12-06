@@ -1,0 +1,5 @@
+digest_goose 深读任务日志 20261025-0051
+产物: ~/lrn/out/harness_upgrade/digest_goose.md (29428B, 7条机制, TOP3)
+核对抽查: session_manager.rs:2104/2198, context_mgmt/mod.rs:156/236, summon.rs:841, code_execution.rs:43, chatrecall.rs:17 全部命中
+五大方向: 持久化(机制1,5) 委派(3) MCP(4) 上下文(2) 提示词(6) 附加DAG答案(7)
+TOP3: 1.SQLite ledger 2.delegate工具 3.双可见性压缩

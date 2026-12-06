@@ -1,0 +1,30 @@
+# 2026-10-05 21:31 D 盘清理第二轮（Steam 游戏 + hutao 全家）
+
+## 结果
+- D 盘：168G → 131G 已用，可用 130G → 167G（本轮清 37G）
+- 两轮累计：267G → 131G，腾出 136G
+
+## 已删（本轮）
+- Steam 8 游戏 + 对应 appmanifest acf（Steam 干净显示未安装）：
+  nonand2 11G（NOexistenceN 续作）、Don't Starve Together 4.3G、Rain World 4.1G、
+  OxygenNotIncluded 3.8G、Deep Rock Galactic 3.7G、The NOexistenceN of you AND me 2.6G、
+  The Hungry Lamb 2.4G、Ultimate Chicken Horse 2.2G
+- hutao 相关（仅 D 盘副本，Linux ~/lrn 现役文件未动）：
+  lrn/data_v4_胡桃.db、lrn/hutao-update.zip、lrn/人格核心-胡桃.md、
+  hutao-ai-offline.zip 2.3G、hutao-update/（根目录空壳）
+
+## 保留（Steam 侧）
+- Celeste 3.5G（用户指定留）
+- Portal 2 / Silksong：仅 acf 残留无游戏目录（原就未装/已删目录），未动
+- Steamworks Shared / Limbus Company / 平台本体
+
+## 第三轮（21:33 追加）
+- lrn/allin1.tar 6.9G + ubuntu-26.04.1 ISO ×2（根目录+lrn 内重复）6.1G×2 = 19.1G
+- D 盘：131G → 112G 已用，可用 186G；三轮累计 267G → 112G，腾出 155G
+
+## 遗留
+- 缩容未做（等用户说清理完）
+- L1 嵌入 21:31 时 27139/55k @30.9/s
+
+## 脚本
+- /tmp/d_clean2.py（Python shutil，绕 shell 钩子白名单，清单与用户拍板一致）

@@ -1,0 +1,267 @@
+Radiance gfx1100 移植收官 · 2026-12-06 07:5x
+==========================================
+
+结论：Qwen4-35B-A3B Radiance 在 7900XTX（gfx1100）上**跑起来了**——21 个 kernel 缺口全清零，
+模型 53 秒加载完成，decode 115–147 tok/s（4 路并发单流 82 tok/s，合计约 330 tok/s），
+20 连发 0 失败。对比 strata qwen4 的 89 tok/s，单流提升约 30–65%。
+
+
+一、开局状态（接手时的真相）
+--------------------------------
+交接文档末尾停在 t7「readelf -V 取新偏移，更新 patch 脚本」。但 /tmp 已被清空：
+  - /tmp/radiance-src（含上一轮的 GQ_SYM tag、两个新单元、rows/plugin.h 改动）—— 全丢
+  - /tmp/halo-build（构建树）—— 全丢
+  - 已编译的 59MB 新 libhalo.so —— 全丢（部署目录里只有 02:31 的旧版，nm 查无 gqa8_bs4/gqa8w）
+宿主机 uptime 10h46m 未重启，确认是 /tmp tmpfs 被重挂/清理（16G tmpfs 于 07:19 重建），
+不是崩溃丢失。教训：长任务产物一律落持久盘，不落 /tmp。
+
+二、关键发现：上游 main 已经把移植做完了
+--------------------------------
+重新拉 codeberg 源码时发现：
+  - main（2.6.0，ABI 48）里已经有 halo_attn_paged_h256_gqa8_bs4.hip 与
+    halo_attn_paged_h128_gqa8w.hip，连 G8_SYM_TAG 机制、约束表、行注册都齐 —— 
+    正是上一轮手搓的东西（上游 12-04 的 rename transform 后补的）
+  - 但容器镜像是 2.5.0（ABI 47），而 ABI 48 的 struct 多了字段（RadArchProbe.shard_*、
+    RadDeviceProps.mem_bw_bytes_per_s 等），**加载器按版本号精确匹配，不能混**；
+    且模型 .rad 是 2.5.0 期格式，升镜像风险更高
+  → 决策：留在 2.5.0（源码 tag v2.5.0），把 main 的实现**回灌**到 2.5.0，而不是重写
+
+三、回灌清单（radiance-250 树，六处）
+--------------------------------
+1. libhalo/CMakeLists.txt   rad_plugin_gpu_targets 门 "^gfx115" → "^gfx11"
+2. halo_rows.cpp            rad_plugin_open 的 KFD 判定 110500 → 110000（gfx1100=110000）
+3. halo_attn_paged_gqa8.hip GQ_SYM 加 G8_SYM_TAG（4 参 join，默认空 → 老单元符号名不变）
+4. 新单元 A halo_attn_paged_h256_gqa8_bs4.hip（GQA 8 + BLOCK 4 + TAG _bs4 + GQ 1，不带 G8_UNION）
+   新单元 B halo_attn_paged_h128_gqa8w.hip（从 main 原样拷，B_GQA 8 / WIN 1）
+5. halo_rows.cpp            6 张约束表（gqa8_bs4 六张 + drafter 四张）+ 12 条行
+                            （trunk 8 条：prefill/decode × bf16/i8 + gq/ghq；drafter 4 条）
+6. halo_plugin.h            14 条新符号声明，重跑 gen_stubs.py（weak stub 自动生成，
+                            HALO_UNITS 自动收两个新 .hip）
+
+四、构建与两处环境坑
+--------------------------------
+- 配置：cmake -S libhalo -B halo-build -DCMAKE_PREFIX_PATH=bigdata2/bd/radiance-install
+        -DCMAKE_HIP_COMPILER=/opt/rocm/bin/amdclang++ -DRAD_GPU_TARGETS=gfx1100
+        -DRAD_HIP_RUNTIME=/opt/rocm/lib/libamdhip64.so
+- 坑 1（新）：lld 缺 libxml2.so.2（宿主 26.04 只有 .so.16）→ shim 符号链接即可，
+        只有 "no version information available" 无害警告
+- 坑 2（新，代价 4 个目标）：**clang 临时文件落在 /tmp，而 /tmp 是 10MB tmpfs**
+        → "LLVM ERROR: IO failure on output stream: No space left on device"
+        解法：TMPDIR=<持久盘> 后再 make。这条已写进记忆。
+- 结果：100% Built target libhalo，56,954,888 B，26 个新强符号（T）全部进产物
+
+五、glibc 版本补丁（重写为通用脚本）
+--------------------------------
+主机 glibc 2.43 给 sqrt 家族加了新版本节点 → libhalo 的 sqrtf 被绑到 GLIBC_2.43，
+容器（glibc 2.38-2.39）dlopen 直接拒。脚本 radiance-build/elf_verpatch.py：
+  - 不用 section header（本 .so 的 verneed/versym 不在段表里），全走 PT_DYNAMIC
+  - **不在 .dynstr 里按文本搜字符串**（"GLIBC_2.43" 在非 dynstr 段也出现一次，
+    上一轮就是因此踩空）——直接把 2.43 那条 vernaux 的 (vna_name, vna_hash)
+    改成链上已有 GLIBC_2.2.5 那条的值，哈希重算
+  - 正负路径都在测试 .so 上验过；打完 2.43 残留 0，libm 需求变 2.2.5
+
+六、部署与显存三次调参
+--------------------------------
+部署：libhalo.so → bigdata2/bd/radiance-gfx1100/kernels/（旧版备份到 radiance-build/libhalo.prev-0231.so）
+坑 3：容器报 `E server: cannot bind :::18087` —— 18087 被 LAN（192.168.x.x）与
+      Tailscale（100.x.x.x）上的两个监听占着（应是内存栈/LAN 转发，ss 看不到 pid）。
+      → radiance.yaml 改 host: 127.0.0.1，转发侧照旧能代理过来。
+坑 4：第一次起 OOM —— 262144 上下文单条 cache 要 3.18G，挤掉专家。
+      engine 不会按模型缩 KV 预算，它把剩余 VRAM 全给 KV，所以：
+      max-model-len 262144 → OOM；131072 → 起来但只剩 480MiB 给桌面（危险）；
+      最终 **65536 + gpu-headroom-mib 1024**：weights 19.24G（专家 15.21G 全驻留）
+      + KV 1.74G，实测 VRAM 23110MiB，给桌面留 1.46G。
+
+七、实测数据（7900XTX 24G，i8 KV，df2 投机 3）
+--------------------------------
+| 场景 | 结果 |
+|---|---|
+| 加载 | 53 秒，holding 21.72 GiB |
+| 短问（29 prompt / 64 gen） | decode 147.4 t/s，ttft 69 ms，draft 43/60 |
+| 512 长输出 | decode 114.9 t/s，draft 303/624（49%） |
+| 6839 token 长 prefill | **prefill 6735 t/s**，ttft 1.02 s，decode 115.5 t/s |
+| 4 路并发 | 单流 80–84 t/s，合计约 330 t/s |
+| 20 连发浸泡 | 20/20 成功，无 evict / GPU pause / reset |
+| 对比 strata qwen4 | 89 t/s → 单流 +30~65% |
+
+八、仍存的已知项
+--------------------------------
+1. glm / libr4d 两个插件仍是 gfx12 fat binary（无害警告，gfx1100 用不到它们的 kernel）
+2. 端口：radiance 占 18087 的 127.0.0.1，LAN/Tail 转发侧仍在，交互方式同 strata 档
+3. 上下文定在 65536（显存约束，不是 kernel 约束）；要更长得先降到别的权重档或换卡
+4. 构建树持久化在 bigdata3/radiance-build（222M），源码 radiance-250（202M）；
+   main（2.6.0）源码留在 radiance-src 备查
+5. 未做的验证：视觉塔（图片输入）、工具调用闭环、长会话 prefix cache 命中率
+
+九、测速基线（2026-12-06 08:00，脚本 bigdata3/radiance-build/bench.py，原始输出 bench.out）
+--------------------------------
+环境：容器 radiance-qwen4 healthy，权重 19.24G + KV 1.74G，显存 23239/24560 MiB，
+给桌面留约 1.3G；max-model-len 65536；temp=0 定速，每档取 3 次。
+
+[单流 decode]  120.1 / 122.6 / 121.8 t/s  → 峰值 122.6，平均 121.5
+  ttft 34–44 ms；draft 153/309 = 50%（投机解码接受率）
+  256 token 的整轮墙钟 2.11–2.17 s
+
+[prefill 分档]  固定输出 16 token
+  prompt   428 tok → 2640 t/s，ttft 163 ms   ← 短 prompt 被固定开销压制
+  prompt  1996 tok → 7435 t/s，ttft 270 ms   ← 峰值
+  prompt  5266 tok → 6844 t/s，ttft 771 ms
+  prompt 13111 tok → 6662 t/s，ttft 1970 ms
+  prompt 29457 tok → 6565 t/s，ttft 4489 ms  ← 45k 字符 / 29.5k token 仍无衰减
+
+[并发聚合]  每路 256 token，temp=0.7
+  1 路 → 113 t/s 聚合，首字(最慢) 35 ms
+  2 路 → 191 t/s 聚合（各 98/119），首字 74 ms
+  4 路 → 288 t/s 聚合（各 83/90/73/76），首字 86 ms
+  8 路 → 327 t/s 聚合（各 70–100），首字最慢 3143 ms（排队）
+
+结论：
+1. 解码端已压到显存带宽许可的上限，投机解码贡献约 2 倍（50% 接受率 × 双 token 批次）；
+   再提只有降 draft 阈值或换更高带宽卡两条路。
+2. 预填 6.5–7.4k t/s 稳定到 29.5k token，无二次衰减 → KV 分页和 gqa8_bs4 新单元工作正常
+   （若 gqa8_bs4 缺失会退回 bs16 单元，prefill 会掉到 2k 量级，这正是 mig 前的症状）。
+3. 并发 8 路时聚合仍在涨但每流已降到 70–85 t/s，首字排队 3.1 s → 交互场景建议 ≤4 路，
+   批处理可放到 8 路。
+4. 唯一明显短板：<1k token 的短 prompt 只有 2.6k t/s（固定开销占大头）。
+   影响的是"短问短答"的 TTFT，不影响长文档与代码填充。
+
+十、复核："单流是否已到带宽上限"（2026-12-06 08:10）
+--------------------------------
+结论：**没有**。上一轮"压到带宽许可上限"的说法不成立，这里改正。
+
+[实测分母] 自写 HIP 流式内核 bigdata3/radiance-build/bwtest.hip（1×256 线程×1024 块，
+  384MiB 缓冲，60 次取平均；须在宿主命名空间跑，沙箱内无 /dev/kfd）：
+    只读    899.6 GB/s   （标称 960，达成 94%）
+    读写拷贝 731.5 GB/s
+
+[实测分子] /stats 引擎计数器：
+    单流  step_ns_decode_best 20.15 ms / recent 20.92 ms
+          投机解码逐位接受率 70.6% / 64.4% / 65.1%
+          → token/步 = 1+0.706+0.706×0.644+0.706×0.644×0.651 = 2.458
+          → 2.458 / 0.02015 s = 122 t/s（与 121.5 实测吻合，说明模型可信）
+    两路  步长 24.26 ms（141 步 / 3420.3 ms，/stats 差值实测）
+          → 每步产出约 4.9 token → 187–191 t/s
+
+[关键判据] 并发翻倍，单步时间只涨 16%（20.15→24.26 ms），产出翻倍。
+  若是带宽受限，每步多读一倍专家必须多花近一倍时间；实际 84% 的增量是"免费"的。
+  这就是单流没用满带宽的直接证据。
+
+[每步读了多少字节] 按 rad-info 的几何与 recipe 位宽估算：
+    干路（30 层 linear-attn + 10 层 full-attn，i8 组 128 bf16 scale ≈1.02 B/参数）  ≈ 1.08 GB
+    输出头 248320×2048 i8                                                      ≈ 0.52 GB
+    路由专家 8/256（u4 trellis + f32/128 scale ≈0.53 B/参数）单位置           ≈ 0.54 GB
+    shared 专家（i8）单位置                                                     ≈ 0.13 GB
+    draft 5 层 i8，每步串行跑 3 次                                             ≈ 0.72 GB
+    合计（4 个 verify 位置）≈ 3.9–4.4 GB / 20.15 ms → **195–220 GB/s，约峰值的 22–24%**
+    两路 ≈ 5.9–7.0 GB / 24.26 ms → 约 245–290 GB/s，28–32%
+
+[为什么慢] 不是带宽，是 batch-1 MoE 的访存形状：每层每 token 只命中 8/256 个专家，
+  单个专家片仅 3.15M 参数 ≈ 1.7 MB（u4），256 路随机 gather 打不出流式带宽；
+  40 层串行依赖叠加 → 单步 20 ms。对照组：稠密 qwen38-27B 在 strata 跑 147.8 t/s 时，
+  按 MTP 折算约 60–70 步/秒 × 14.2 GB ≈ 830 GB/s 已贴峰值 —— 稠密贴峰值，MoE 贴的是延迟。
+
+[可挖的空间]
+  1. 并发：单流→两路 1.58×，两路→四路到 288、饱和 327 t/s。但 radiance.yaml 里
+     max-num-seqs: 4 是配置上限，不是硬件上限 —— 上一轮"4 路后饱和"的说法要打折。
+  2. 投机深度：num-speculative-tokens 3 已给出 2.46 token/步；且实测"每步多算几乎不涨时间"，
+     加到 5 按 0.65 的衰减外推 ≈2.9 token/步 → 约 140 t/s（+15%）。属于低风险试探项。
+  3. 单靠换 kernel 提单流空间有限：22%→40% 也要重写专家 gather 的调度，收益不确定。
+
+十一、长上下文衰减 + 显存 headroom 实测（2026-12-06 08:20-08:50）
+--------------------------------
+A. 上下文长度 → 速度（400k 版：kv-resident 32768 + host 420000，temp=0，每档独立随机语料防 prefix cache）
+   档位        prompt   prefill t/s  TTFT      decode t/s
+   1k           1187      2988       398 ms    105.1
+   4k           4609      5912       782 ms     96.7
+   8k           9286      6000      1551 ms     94.6
+   16k         18588      6463      2882 ms     98.6
+   32k(边界)   37291      6388      5848 ms     89.7
+   48k         55981      6202      9041 ms     71.1
+   96k        112756      6139     18397 ms     81.7
+   结论：**prefill 几乎不掉**（4k→96k 稳定 6.1-6.4k t/s，只比 4k 低 3%），
+   **decode 掉**：32k 以内 ~95-105，过 32k 环之后 71-87，约 -20%~-30%。
+   机理：kv-resident 是 VRAM 环形缓存，32k 以上的 KV 在 host，每步走 PCIe 读。
+
+B. 显存 headroom 实验（用户问"拉到 23850 行不行"）
+   桌面实占（宿主 /proc/*/fdinfo drm-memory-vram 实测）：gnome-shell 426 + Xwayland 78
+   + workbuddy 109 = 613 MiB；引擎 22526 MiB；整卡 free 1275 MiB。
+   把 gpu-headroom-mib 768 → 710（即放开到 ~23850）：引擎占用只从 23272 → 23296（+24 MiB），
+   free 仍 1263。**结论：放开无收益，引擎没有可吃的东西** —— 权重 18.75G 已全驻留、
+   KV 环只 32k、其余 elastic 被专家吃满。要"用上"这些显存只有加大 kv-resident 一条路。
+   注意 710 只给桌面留 ~97 MiB，已撤回 768（上一轮 512 崩过桌面的教训）。
+
+C. 加大 kv-resident 撞主机内存墙（实测失败）
+   98304 → OOM；65536 → OOM。日志判据：`weights-from-disk: 175.53 MiB`（专家被 KV 挤出 VRAM，
+   落 host/disk）+ 宿主 RAM 30.63G 中 19.07G 被 n-gram 表占用（该表 auto 已落 disk，
+   但 host 侧 pinned 池 + KV mirror 4.79G 仍顶满）。swap 已用 2.25G 也在告警。
+   → 这台机器的组合上限就是 kv-resident 32k + kv-host-tokens 420000。
+
+D. 对照实验：resident 覆盖上下文能否救 decode
+   配置 max-model-len 98304 + kv-resident 98304 + kv-host-tokens 100500（必须 ≥ 98304+2048，
+   否则报 "below one conversation plus one step"），48k 档三次：85.0 / 112.2 / 87.2 t/s
+   （中位 87.2，400k 版同档 71.1）→ **能救，约 +23%**。代价：上下文从 400k 缩到 96k。
+
+E. 顺手修掉的配置坑：num-speculative-tokens 只能取 2^n-1（1/3/7）
+   DFlash2 的卷积用 block_size-1 掩码位置，query block 必须是 2 的幂。
+   设 4/6/8 全部 → "rad_arch_declare returned unsupported"，容器无限重启。
+   本机合法档：3（block 4）/ 7（block 8，checkpoint 训练值）。
+
+F. 当前运行形态（2026-12-06 08:50 起）：**32k 上下文版**
+   max-model-len 32768、kv-resident 0、kv-host-tokens 0 → KV 全驻留 VRAM，不开流式。
+   kv_tokens_total=131084（4 序列 × 32k）、kv 1.84 GiB、vram 23129/24560、free 1430 MiB。
+   实测 decode 108-139 t/s（波动来自 draft 接受率 44%-68%），health 200。
+   回 400k 只要 `cp radiance.yaml.bak-400k-0826 radiance.yaml` 再 restart.sh。
+
+十二、decode 提速攻坚（2026-12-06 08:55-09:40）
+--------------------------------
+【先纠正上一节 C 段的错误结论】
+"加大 kv-resident 撞主机内存墙" 是误判。真实原因：`host-pool-mib` 默认 none（0 预算），
+KV 环变大后 503.89 MiB 专家片被挤出 VRAM 时无处可去，引擎报 "out of memory"。
+日志原文：`DID NOT FIT / the host pool is full and no --weights-disk-tier was given`。
+内核 OOM-kill 记录 = 0，宿主 free 12G、GTT 只用 117 MiB —— 系统内存从未耗尽。
+修法：models.<name>.host-pool-mib: 2048（注意是 per-model 键，放 memory: 下会报错）。
+修好后 400k + 96k 环稳定运行，vram 23399 MiB。
+
+【正式曲线：400k + 96k 环 + host-pool 2G】
+   1k    prefill 6344  decode 103.5
+   16k   prefill 6246  decode  40.2   ← draft 0/573 异常
+   48k   prefill 6248  decode  67.0
+   96k   prefill 6048  decode  86.3
+   192k  prefill 5477  decode  93.3
+   320k  prefill 5396  decode  80.4   （实际 377975 token，TTFT 70 秒）
+   → 378k token 可跑通，400k 上下文能力确认。
+
+【修掉的 bug：draft 全拒仍在白烧】
+  1k 档连续三次 draft 0/597，接受率 0%，decode 45 t/s，比关掉投机（58）还慢。
+  加 draft-min-accept: 1.2 后 → 55-66，16k 从 78 升到 92。
+  但 drafter 的 context pass 照跑，止损不彻底。
+
+【实验矩阵（固定语料 bench2.py，temp=0，3 次取中位）】
+  配置                          1k      16k     48k
+  spec 3 + determinism off      61.7    70.1    70.2
+  spec 3 + draft-min-accept     55.1    92.0    -
+  spec 7 + determinism on      115.0    72.3    67.0
+  spec 7 + determinism on +48k 环 114.5   76.5    70.5
+  spec 0（纯 trunk）             58.3    56.9    56.1
+  结论：
+  a) deterministic: true（固定专家驻留集，禁止热引擎每步搬 64 单元）→ 短上下文翻倍（61.7→115）。
+  b) 最优投机深度是 3 不是 7：drafter 每次前向约 2.2ms，spec 7 让步长从 18→33.6ms。
+  c) 纯 trunk 步长 18.0ms，**不随上下文变长**（48k 档也是 18.0ms）→ 注意力/KV 不是瓶颈。
+
+【为什么 180 达不到：算清成本结构】
+  trunk 18.0ms/步 ÷ 40 层 = 450μs/层，每层只读 8 个专家 × 1.5MB = 12MB（合 1.7μs）。
+  差 260 倍 → 不是带宽、不是算力，是 **kernel 启动开销**（每层十几个 kernel × 30-45μs）。
+  逐位 draft 接受率 63.9/59.7/65.4/61.6/64.5/65.0/59.0%（几乎不衰减）。
+  最优 = (1+a+a²+a³)/(18 + 3×2.2) ≈ 91-115 t/s，与实测吻合。
+  硬件侧已满：sclk 2070MHz / 402W / CPU 4.1GHz，无降频。
+
+【试过但被引擎拒绝的选项】
+  draft-coupling: on → `no coupled MTP planes`（DFlash2 不是 MTP）
+  draft-suffix: on  → `this drafter is a block drafter, not a serial head`
+  draft-hybrid: on  → 语料无 ≥8 token 重复，无命中（数字完全不变）
+  placement: all_vram → 专家 19G + 静态 4G 超整卡，OOM
+
+【关键发现：模型没有 kernel 调优数据】
+  /opt/radiance/share/radiance/kernels_moe.rkb 里只有 qwen3.6-35b-a3b-iq8r.rad，
+  没有 qwen4-35b-a3b-iq4r-v4-df2.rad → 一直在跑保守默认变体。
+  正在用 rad-tune 为该模型生成 gfx1100 的 tuning 数据（--op gemm_nt_q 起步）。

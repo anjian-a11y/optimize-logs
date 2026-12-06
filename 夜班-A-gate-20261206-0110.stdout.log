@@ -1,0 +1,25 @@
+[90m[会话] s1206-010645 → ~/.bonsai_agent/sessions/slots/90aae2e153/s1206-010645.events.jsonl[0m
+[90m[agent] 端点档位 weak（默认）——弱模型特化闸全开[0m
+[90m[agent] env_facts 超阈值：0 条旧碎条归档 env_archive.md[0m
+[90m[agent] exit / compact 压缩 / clear 清空 / timeout N 调限时 / stats 账本 / save|load|slots 存档 / Ctrl+C 打断；cwd=~/Desktop/wc_test[0m
+Traceback (most recent call last):
+  File "~/lrn/ai/bonsai_agent.py", line 6607, in <module>
+    main()
+    ~~~~^^
+  File "~/lrn/ai/bonsai_agent.py", line 6433, in main
+    pre = mem_warm(a.ask, a.cwd)
+  File "~/lrn/ai/bonsai_agent.py", line 3251, in mem_warm
+    for key, txt in f.result():
+                    ~~~~~~~~^^
+  File "/opt/WorkBuddy/resources/runtime/python/lib/python3.13/concurrent/futures/_base.py", line 449, in result
+    return self.__get_result()
+           ~~~~~~~~~~~~~~~~~^^
+  File "/opt/WorkBuddy/resources/runtime/python/lib/python3.13/concurrent/futures/_base.py", line 401, in __get_result
+    raise self._exception
+  File "/opt/WorkBuddy/resources/runtime/python/lib/python3.13/concurrent/futures/thread.py", line 59, in run
+    result = self.fn(*self.args, **self.kwargs)
+  File "~/lrn/ai/bonsai_agent.py", line 3235, in _ch_skill
+    import skill_find
+  File "~/lrn/ai/skill_find.py", line 4, in <module>
+    import numpy as np
+ModuleNotFoundError: No module named 'numpy'

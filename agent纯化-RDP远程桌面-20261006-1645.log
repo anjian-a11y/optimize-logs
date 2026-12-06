@@ -1,0 +1,32 @@
+# agent 纯化 + RDP 远程桌面 + RD Client APK —— 2026-10-06 16:45
+
+## 1. bonsai agent 去攻击化（commit 0e487c5）
+- bonsai_agent.py 攻击功能面仅一处：SYS 提示词第 37 行 rag_query_expand.py 攻击语料检索指引
+- patch 脚本删行 + py_compile 验证 + 444 锁还原，git commit 0e487c5
+- 现在纯通用 agent：bash 工具循环 + rag_code 624 仓代码检索 + env_facts 环境记忆
+
+## 2. 远程桌面（GNOME 原生 RDP，非浏览器）
+- 环境：Wayland + GNOME 50.1 + gnome-remote-desktop 50.2（已装，RDP over PipeWire，输入控制完整）
+- 配置：
+  - grdctl rdp enable + disable-view-only
+  - 自签证书 rsa:4096 7200天 → ~/.local/share/gnome-remote-desktop/rdp.{crt,key}，set-tls-cert/key
+  - 凭据：anjian / b5cf4b96d354fadd
+  - systemctl --user enable --now gnome-remote-desktop，3389 监听确认
+- 坑：GNOME 50 已移除 grdctl vnc 子命令（VNC 后端砍了），纯 RDP；grdctl 首次报 certificate invalid 是证书未生成，手动 openssl 生成挂载即好
+- 连接：192.168.x.x:3389（局域网）/ 100.x.x.x:3389（Tailscale）
+- 前提：需用户桌面会话在跑（screen-share 模式）；开机自启已设
+
+## 3. RD Client APK（微软官方 Windows App v11.0.26081）
+- apkpure 直链：d.apkpure.com/b/APK/com.microsoft.rdc.androidx?versionCode=213925
+  （?version=latest 是 JS 拦截页 5KB；versionCode 锁定版才出真包；页面 HTML 里 data-dt-filesize 可校验）
+- 下载：0dcloud 代理，中途断 1 次 curl -C - 续传补完，100,037,920 字节与标称一致
+- 已上传 ~/inbox/rd-client.apk（网关 /upload 代写，md5 a5cf4f1404cdafa669aa4adc447c86ad 双侧一致）
+- 手机下载：http://192.168.x.x:8888/rd-client.apk
+
+## 手机侧装机清单（8888 通道）
+- bonsai-remote.apk —— agent 遥控（发任务/续问/停止/会话列表/传文件）
+- rd-client.apk —— RDP 远程桌面
+
+## 待办
+- 手机实测 RDP 连接（首次自签证书点接受；Windows App 若引导微软账号登录，直接 +Add PC 跳过）
+- bonsai-remote 加 SSE /events 过程流页（看 agent 中间 bash 步骤）

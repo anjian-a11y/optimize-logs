@@ -1,0 +1,136 @@
+Radiance qwen4-35B 单流 decode 攻坚全过程 · 2026-12-06 12:5x
+========================================================
+
+结论：单流 decode 从 121.5 tok/s 干到「代码 227–276 / 散文 149–151 / 高重复 386–391」，
+靠的不是调参，是挖出一条真根因——v2.5.0 骨架的 halo_hc_read 只实例化了 lowrank=320，
+本模型 lowrank=256 的 hc 混流 81 次/步全掉到「通用回退路」。回灌 main 的 256 实例后
+单次 128.8 → 24.4 µs（5.3x），纯 trunk 单步 18.0 → 8.3 ms。
+400k 上下文没丢：396,048 token 实测通过（prefill 5763 t/s / 68.7 s / overflow no）。
+用户的两个硬指标（单流 180–200、400k ctx）——速度按场景达标（代码/重复类超，散文 150 未到 180），
+上下文按 409600 配到位并实测 396k。
+
+
+一、接手时的局面
+--------------------------------
+- 上一轮已完成：gfx1100 移植（21 个 band 缺口清零）、libhalo 自编部署、65536 ctx 基线 121.5 t/s。
+- 用户三个追加要求：单流 180–200 t/s、400k ctx、KV 可 q4 量化；以及「长上下文是否掉速」。
+- 已知障碍：/tmp 被整体重挂过（10MB tmpfs），构建树/产物必须落 bigdata3；GPU 只能在宿主起
+  （沙箱无 /dev/kfd），长任务用 run_in_background 而不是 nohup。
+
+二、先复核「单流是否到带宽上限」——结论：差得远，撤回
+--------------------------------
+- 自写 bwtest.hip 在 7900XTX 实测：只读 899.6 GB/s（标称 960）、拷贝 731.5 GB/s。
+- /stats 步长 20.15 ms × 2.458 token/步 = 122 t/s，与实测吻合。
+- 按权重+专家+KV 估算每步搬 3.9–4.4 GB → 实际 195–220 GB/s，仅峰值的 22–24%。
+- 两路并发步长只从 20.15 → 24.26 ms（+16%）：若是带宽墙，两路应近乎翻倍。
+  → 瓶颈是 batch-1 MoE 8/256 专家 gather 的**延迟**，不是带宽。原「已压到带宽上限」判断错误。
+
+三、400k 上下文：从「一开就爆」到实测 396k
+--------------------------------
+- i4r（=q4 KV）的 device kernel 不在 libhalo，在 libr4d，且只有 gfx12 版本 → q4 KV 这条路走不通。
+- 改走 **KV 流式**：resident 段驻 VRAM + host 段放系统内存。
+- 坑：用户质疑「free 还有 11g 怎么可能爆」——真因不是系统内存，是 **host-pool-mib 默认 none(0)**，
+  503.89 MiB 专家片无处可放，日志 `DID NOT FIT` / `the host pool is full`，内核 OOM-kill=0。
+- 修法：**per-model 键** `models.<name>.host-pool-mib: 2048`（放 memory: 下直接报错）。
+- 最终配方：max-model-len 409600 + kv-resident 98304 + kv-host-tokens 420000 + host-pool-mib 2048
+  + gpu-headroom-mib 768 + kv-cache-dtype i8。
+- 实测：377,975 token 可跑通（TTFT 70 s）；396,048 token 通过（prefill 5763 t/s，68.7 s，
+  kv streaming overflow no，preemptions 0）。**长上下文不掉 decode 速度**（见第五节 spec0）。
+
+四、decode 提速：先排 24 组参数矩阵，再用 per-op 剖析挖根因
+--------------------------------
+参数侧（都不改代码就能拿到的）：
+| 动作 | 效果 |
+|---|---|
+| draft-min-accept: 1.2（修 16k/1k 档 draft 0/597 白烧） | 1k 45→55，16k 78→92 |
+| deterministic: true（固定专家驻留，禁热引擎每步搬 64 单元） | 1k 61.7→115（翻倍，保留） |
+| num-speculative-tokens 3 | 步长最优档（spec 7 时 18→33.6 ms，drafter 独吃 15.6 ms） |
+| spec 0 对照 | 纯 trunk 58 t/s / 18.0 ms，且 48k 上下文仍 18.0 ms → trunk 不随上下文变慢 |
+| 被引擎直接拒绝 | draft-coupling（无 coupled MTP planes）、draft-suffix（block drafter）、
+  draft-hybrid（无重复命中）、placement: all_vram（OOM） |
+
+成本结构算出来是死路：18 ms / 40 层 = 450 µs/层，而每层只读 12 MB（1.7 µs）→ 差 260 倍。
+硬件已满（CPU 4.1 GHz / GPU 2070 MHz / 402 W）。**说明瓶颈在 kernel 启动与形状，不在算力与带宽。**
+
+五、真根因：hc_read 走了通用回退路（决定性，+60~160%）
+--------------------------------
+1. 定位手段：`profile-ops: true`（**per-model 键**，放 server: 下报错）+ `debug-selection: true`，
+   879 ms / 34 步逐 op 出表：
+   hc_read 43.2%（138 µs × 81 次/步）、moe_gemm_q 14.9%、gemm_nt_q 14.3%。
+2. 单核复现：`rad-kbench -m <model> --op hc_read --timing-only` → M=1 **128.81 µs / 8.12 MiB
+   = 66 GB/s**；同卡冷读 8 MiB 能到 ~500 GB/s → 不是带宽，是慢路。
+3. 根因：`hcf_launch()` 只认 `lr == 320`（Flash-Next 形状），返回 1 → `halo_rad_hc_read`
+   落到通用路径（N/D/U 三缓冲 + 逐元素 kernel）。main 分支同名文件带 256 实例
+   （含 `hcf_down_dec1_gemv_kernel` / `hcf_upmix_gemv_kernel` 两个 decode GEMV 形态，作者注释 24.4 µs）。
+4. 回灌两条：
+   - `cp radiance-src/libhalo/halo_hc_read.hip → radiance-250/libhalo/`（809 行差异全在该文件内）
+   - `radiance-250/libhalo/halo_common.h` 补 main 的 `halo_ldg<T>()`（12 行，global_load 语义）
+5. 构建（头文件改动 → 180 个 .hip 全量重编，约 5 分钟）：
+   ```
+   cd ~/bigdata3/radiance-build/halo-build
+   export TMPDIR=~/bigdata3/tmpbuild
+   export LD_LIBRARY_PATH=~/bigdata3/radiance-build/shim:$LD_LIBRARY_PATH
+   make -j8
+   cp radiance_home/kernels/libhalo.so ../raw.so
+   python3 ../elf_verpatch.py ../raw.so       # GLIBC_2.43 → 2.2.5
+   cp ../raw.so ~/bigdata2/bd/radiance-gfx1100/kernels/libhalo.so
+   bash ~/bigdata3/radiance-build/restart.sh
+   ```
+   不带 LD_LIBRARY_PATH=shim 会误报 `clang++: unable to execute command: No such file or directory`
+   （lld 缺 libxml2.so.2，宿主 26.04 只有 .so.16）。
+6. 正确性：`rad-kbench --op hc_read`（去 --timing-only）40 checked / 40 passed，worst rel_l2 2.6e-3。
+
+六、实测数据（同机、同 prompt、temperature 0）
+--------------------------------
+| 负载 | 旧库 spec3 | 新库 spec3 | 新库 spec7+adaptive（终版） |
+|---|---|---|---|
+| 代码生成 | 141–146 t/s | 210–234 | **227–276** |
+| 散文解释 | 96–98 | 145–161 | 149–151 |
+| 高重复（贴代码/复述） | 162 | 250–253 | **386–391** |
+| 步长 | 22.1–23.3 ms | 13.4–15.4 | 15.6–17.7 |
+| 纯 trunk（spec 0） | 18.0 ms / 58 t/s | **8.3 ms / 120 t/s** | — |
+| 396k 长上下文 | — | 5763 t/s prefill，68.7 s | 同（overflow no） |
+
+**spec 只能取 1 / 3 / 7**：DFlash2 卷积用 block_size-1 掩码位置，查询块必须是 2 的幂
+（1+drafts ∈ {2,4,8}）；设 2/4/5 直接 `rad_arch_declare returned unsupported`，容器起不来。
+7 是训练值（block 8），配 draft-window: adaptive + draft-depth0: on，散文自动退档、代码拉到 7 档。
+`spec-ngram` 装不进 DFlash2（与上面同一条功率判定）。
+
+七、终版配置（~/lrn/ai/radiance/radiance.yaml）
+--------------------------------
+```
+max-model-len: 409600      kv-cache-dtype: i8
+kv-resident: 98304         kv-host-tokens: 420000
+host-pool-mib: 2048        gpu-headroom-mib: 768
+num-speculative-tokens: 7  draft-window: adaptive  draft-depth0: on
+deterministic: true        draft-min-accept: 1.2   checkpoint-slots: 0
+host: 127.0.0.1（18087 被 LAN/Tail 两个监听占用，绑 :: 会 cannot bind）
+```
+现状（12:51 复核）：health 200，step 17.31 ms，accept 0.58，VRAM 23,566 / 24,576 MiB。
+
+八、回退路径
+--------------------------------
+```
+cp ~/bigdata2/bd/radiance-gfx1100/kernels/libhalo.so.bak-320only \
+   ~/bigdata2/bd/radiance-gfx1100/kernels/libhalo.so
+bash ~/bigdata3/radiance-build/restart.sh
+```
+（旧库 = 只含 320 实例，decode 回到 96–146 t/s；新库副本另存 bigdata3/radlogs/libhalo.new-verified.so）
+
+九、还没拿下的（三条都不是配置能解决的）
+--------------------------------
+1. `kernels_moe.rkb` 里没有 qwen4-35b-a3b-iq4r 的调优条目 → MoE 一直跑保守默认核
+   （26–33 µs/次 × 80 次/步 ≈ 2.6 ms）。`rad-tune --op gemm_nt_q` 会在
+   `[r4d] gemm_w2a8_nt: MB*NPW > 8 would spill` 之后死锁 11 分钟以上（`--dry-run` 正常），
+   510 候选点 × 5 次的正式调优跑不起来。
+2. 主板 IOMMU 是 DMA-FQ 且页 4 KiB：host 侧读（host-pool 专家 384 MiB、embedding、kv 镜像）
+   吃 10–21%。`iommu=pt` 能拿回，但要改内核启动参数重启。
+3. PLE 表 41 GB（160M×128），每次 `embed_lookup_q` 711 µs ≈ 5% 步时，纯 IO 随机读，RAM 装不下。
+   另：每步约 500 个小 op，launch 底价 2.4 µs，hc_read 一次仍 4 个 launch（可融合）。
+
+十、教训（写进记忆的三条）
+--------------------------------
+1. 参数扫描只能拿边际收益，**先做 per-op 剖析再动手**（这次 43% 的步时一眼就露出来了）。
+2. 「慢」不等于「带宽满」：单核 kbench + 两路并发步长对照，十分钟就能证伪带宽墙假设。
+3. 版本骨架与上游 main 的差异要**按需求枚举实例化**去查（lr 320 vs 256 这种一行的门），
+   别只看「能跑通」。

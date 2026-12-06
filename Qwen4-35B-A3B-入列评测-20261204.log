@@ -1,0 +1,495 @@
+# Qwen4-35B-A3B 入列评测战报（2026-12-04）
+
+## 一、情报
+
+- **发布**：12-04 官方发布 `Qwen/Qwen4-35B-A3B`，Apache 2.0
+- **架构**：35B 主干 + 20.5B PLE n-gram 嵌入表 + 2B MTP ≈ 56B 总参，~3.8B/token 激活（MoE）；256 专家（8 路由 + 1 共享）；10 blocks ×（3 Gated DeltaNet + 1 Qwen Sparse Attention）+ hyper-connections 四流残差；1M ctx 原生；多模态（文/图/视频，mmproj 0.9G）；reasoning-effort 四档（off→xhigh）
+- **官方定位**：≈ Qwen3.8-Flash-Next（Gyro-M 同源）或更强——本机最有价值的对标线
+- **GGUF 来源**：`unsloth/Qwen4-35B-A3B-GGUF`（748 赞，主量化 repo），档位 UD-IQ1_M→UD-Q8_K_XL + MTP/engram 目录；另有 `RadixArk/Qwen4-35B-A3B-Dflash2`（sglang 生态草稿）
+
+## 二、引擎兼容性（关键发现，零改动可跑）
+
+- curl range 读 unsloth GGUF 文件头 → `general.architecture = qwen4exp`（HF 页 "qwen4_moe" 只是 transformers 侧 tag，GGUF 实际 arch 名）
+- 本地 prism fork（`~/lrn/llama-dspine/llama.cpp-dspine`）与 strata 均现成支持 `LLM_ARCH_QWEN4EXP`：
+  - llama-model.cpp L3391：`arch == QWEN4EXP && ctx_type == MTP` → **MTP 投机路径原生在**（fork 的 `--spec-type draft-mtp` 可用）
+  - L3383：`indexer_head_size` → QSA 稀疏注意力索引器在
+  - PLE 张量名（gguf-py constants.py L2079-2084）：`blk.{bid}.ple_key / ple_value / ple_norm_key / ple_norm_query / ple_norm_conv / ple_conv1d` → `--override-tensor "ple_=CPU"` 依据
+
+## 三、量化档位尺寸（shard1 主权重 + shard2 PLE 11.52G 恒定，量化不变 PLE）
+
+| 档位 | shard1 | 总计 |
+|---|---|---|
+| Q3_K_XL | 19.36G | 30.9G |
+| IQ4_XS | 20.52G | 32.0G |
+| Q4_K_S | 22.66G | 34.2G |
+| **Q4_K_M（选定）** | **23.66G** | **35.2G** |
+| Q4_K_XL | 24.72G | 36.2G |
+
+- Q4_K_M 全上 GPU 超 24G 卡预算（KV+compute+桌面；昨晚 23.9G 冻结教训）
+- **用户裁定加载拆法**：部分层卸 CPU + PLE 表放 SSD → ~21G 主权重上 GPU + 3-4 层 CPU + PLE 11.5G mmap SSD（30G RAM 页缓存可全装热页）→ Q4_K_M 可跑，质量优先选定
+
+## 四、磁盘清理（1204）
+
+- **已删**（allowlist 白名单内）：`bigdata2/bd/gguf_dl/Gyro-M/` 86G + `bigdata2/bd/ollama/` 1.1G → bigdata2 空闲 2.3G → **88G**
+- **被 allowlist 挡（用户需手动删）**：
+  - `bigdata3/dl/inkling2-mini/` 17G（不在白名单）
+  - `bigdata2/.Trash-0` 7G + `bigdata3/.Trash-0` 176M + `.Trash-1000` 11M
+  - `bigdata2/venvs/lib_backup` 2.9G + `rccl_backup` 2.1G
+  - bigdata2 已 88G 空闲，这些不急
+- Gyro-M 重下地址考证（rule 已同步）：repo = `agentionai/Qwen3.8-Flash-Next-Gyro-GGUF`（旧 rule 写的 Gyro-M-GGUF 是错的），文件 `Qwen3.8-Flash-Next-Gyro-M-TQ2_0.gguf` 92G，另有 37.6G noPLE 变体
+
+## 五、下载发车（18:16，terminal 4，PID 1987447）
+
+- 目标目录：`~/bigdata2/bd/gguf_dl/Qwen4-35B/`
+- aria2c -x16 -s16 -k4M -c 走 0dcloud 代理，三文件：shard1 + shard2 + mmproj-F16
+- sha256（HF API lfs.oid，完事校验）：
+  - shard1 = `c7ca685fd9c44f121394028f68fce48390c232c9c1289d05c6e443934b1d8478`
+  - shard2 = `419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4`
+  - mmproj-F16（899283200 B）= `3805de49141d26d9d7d399ec677762f9f9d9b5f7b00050c1f3e78b3733be77cc`
+- 坑记录：① aria2c prealloc 使 du 失效（实占=全量），进度须解析 .aria2 bitfield；② 重定向后存成 CDN 哈希名——完事须改回原名（split GGUF 靠 `-00001-of-00002` 命名自动发现）；③ 发车终端禁新命令，轮询走独立终端
+- 进度：18:21 查 shard1 16.4%（~13MB/s），估总程 ~50 分钟
+
+## 六、评测执行计划（下载完事后）
+
+1. 改名 → sha256sum 三文件校验
+2. `llm stop 27b`（strata/qwen38 显存互斥）
+3. llama-server 起 Q4_K_M（prism fork 引擎）：
+   - 先小 ctx 试跑：`--override-tensor "ple_=CPU"`（PLE 全下 CPU/SSD-mmap）或 `-ngl ~36`（40 层砍 4 层）二选一先试，观察层分配与 VRAM
+   - FREE_VRAM 预检 >800MB 防桌面冻结
+   - `--spec-type draft-mtp`（主 GGUF 内含 nextn_predict_layers）
+   - 首跑不带 mmproj；ctx 先小后 120k
+4. HumanEval 20 题双口径（think/no-think）+ bench 三场景（code/copy/tools）+ 长文吞吐
+5. 判定：能否挑战 qwen38-27B 主档位（对标线：think 20/20 + no-think 20/20 满贯 + tg 表）
+
+## 七、strata 对比线（用户 18:33 追加："strata可以顺便拉"）
+
+- 情报核实：strata 官方最新 0.2.25（12-03 发，比 Qwen4-35B-A3B 早一天）；0.2.13 起 "Qwen4 groundwork"；0.2.23 起自定义 GGUF 支持 `.gguf` for Qwen3.8-Flash-Next / Qwen3.6-35B-A3B（`strata launch --model-path`）——Qwen4-35B-A3B 同 arch qwen4exp，大概率直接跑，官方未测（零实证）
+- 本地 strata = **0.2.18 (build 0.1.64)**，落后 7 个 build；stratat.com 下载页实为 GitHub 外链
+- 引擎包已拉：`~/lrn/strata-engine-0.1.73-linux-x86_64-hip-rx7900.tar.gz`（277M，tar -tzf 校验过，hipblaslt 带 gfx1100/gfx1101 = 7900XTX 对口；真实地址 `github.com/Niko1221/Strata/releases/download/v0.2.25/...`，stratat.com 直链 404）
+- 评测顺序裁定（用户"继续看"）：llama-server prism fork 先跑（确证路径），strata 后跑同题对比
+- 注意：strata 整个引擎就是为此架构特化（GPU 热专家 + RAM 冷专家 + SSD 流 + PLE/Engram 查找卸载 + MTP + DFlash2 草稿），"部分层 CPU + PLE SSD" 在 strata 是原生自动规划
+
+## 八、strata 0.1.73 硬啃实录（五关全链逆向，本段）
+
+引擎：0.1.73 tar 包解压安装（0.1.64 → 0.1.73 升级；binary `~/.local/share/strata/components/engine/0.1.73-linux-x86_64-hip-rx7900/strata`，95M 带符号）
+
+### 关卡表（实证）
+
+| 关 | 检查点 | 硬编码（Gyro-M 48层系） | Qwen4 实际 | 破法 | 状态 |
+|---|---|---|---|---|---|
+| 1 | expert 几何 native_fmt(2560,640) | (2560,640) | (2048,512) | gdb break 改 rdx/rcx | 过 |
+| 2 | native 层表 expert_layout_load rsi=48 | 48 | 41 | gdb 改 rsi=41 | 过 |
+| 3 | compress_ratios 等差校验 `i%interval==interval-1` | 47%4=3 天然满足 | 41 层尾层 40%4=0 永不满足 | **GGUF 原地 patch ratios[40]=0**（offset 2086，原值 4 可逆） | 过 |
+| 5 | `qwen4exp.block_count = 41, the kernels are compiled for 48` | 48（编译期） | 41 | gdb 骗过运行期检查 | **过检查但死循环** |
+| 4 | GPU kernel tile（EXPERT_V2 按编译期几何） | 2560/640/48 | 2048/512/41 | 未到 | 未验证 |
+
+### 官方版本查证
+- v0.2.24（12-02）What's new 无任何 Qwen4 条目；models 页只有 Qwen3.8-Flash-Next 家族
+- 本地 0.1.73 是 update feed 热修半成品：qwen4exp 键前缀代码在、校验未适配——等官方不现实
+
+### run11 死循环判死（终局证据链）
+- gdb 三关 patch 后引擎推进到 gfx11 kernel 开关 + memory guard（历史最深），**不再报 block_count 错**
+- 随后 9 分钟纯用户态空转：read_bytes=0（磁盘零读，22G GGUF 根本没读）、rchar 冻结 206679、线程 utime 持续暴涨、日志/显存（484MiB）零推进
+- 判定：gdb 只骗过运行期比较，48 层是 kernel 侧**编译期常量**——初始化循环按 48 层期望跑、实际 41 层，终止条件永不满足
+- 显存里 400-484MiB 的 strata = run11 进程本身（非残留），杀后已清
+
+### 关键逆向地图（0.1.73 binary，.text @0x5585320）
+- `geometry_unsupported` @0x562c3d0：所有"几何不支持"报错生成器（`, the kernels are compiled for ` 后缀串 @0x9ae6a）
+- `check_engine_architecture` @0x5778440：入口，@5778607 call read_geometry → @5778ac6 call geometry_unsupported
+- `read_geometry` @0x5638130：内含 4 处 `sub $0x30,%eax`（@563ae79/563af88/563c3fa/563c9dd，疑似 block_count-48 比较）
+- `geometry_from_gguf` @0x563cef0：`movq $0x30,-0x298(%rbp)` @563d47b（compiled 48 写入点）
+- 工具：/tmp/gguf_patch_ratios.py（GGUF 元数据原地 patch）、/tmp/strata_text.asm（1828523 行 .text dump）
+
+### 结论 + 回来后的路线
+- **gdb 改参路线到头**（run11 判死）；正解 = 二进制 patch 编译期常量 48→41 一致化（须备份原版 strata），或放弃 strata 线只走 llama-server 线
+- 根因认识：Gyro-M 48 层（尾层 47%4=3 天然满足等差公式）vs Qwen4 41 层（40%4=0）——层数非 4 倍数是公式挂掉根本原因；官方若支持需改引擎层逻辑而非单点校验
+- 用户裁定 12-04 深夜：跑完 run11 即暂停（去 Windows）
+
+## 九、评测结果
+
+（待补）
+
+---
+
+# 追加节（2026-12-05 01:45，workbuddy 接手执行｜0.2.26 官方 recipe 路线走到底）
+
+> 前八节是 0.1.73 + 23 patch 逆向线的现场。本节是**第三次路线升级后的完整闭环**：v0.2.26 源码 + `-DSTRATA_GEOMETRY=q4_lite` + 官方 `docs/QWEN4_35B.md` recipe，从裸跑到定档，六关全过。
+
+## 十、路线定档：0.2.26 官方 recipe（正路确认）
+
+- 编译：`-S engine -DSTRATA_GEOMETRY=q4_lite -DSTRATA_ENABLE_HIP=ON -DCMAKE_PREFIX_PATH=/opt/rocm`，产物 `build-q4lite/strata` 43.9M
+- 证据：`CMakeCache.txt` 里 `STRATA_GEOMETRY:STRING=q4_lite` / `STRATA_ENABLE_HIP:BOOL=ON`；二进制内含 `q4_lite` 串；`native_experts.txt` v3 恰好 **40 层**（header: `n_expert 256, total 20149436416`）
+- 引擎自报版本 `engine 0.1.74`（源码树为 0.2.26 tag，内部版本串沿用旧号，**非**降级）
+- **0.1.73 的"48 层编译期常量"死结在 0.2.26 根本不存在**：几何是配置项而非常量，`q4_lite` 一次性编进 2048/40/256-top8/512，第 4 关 tile 错误不再出现（日志零 `geometry` 报错）
+
+## 十一、tokenizer 卡点闭环（§4 绕路池终解：两条并走）
+
+现象回顾：`iq_pack.py` 尾步 subprocess 调 `strata_tokenizer.py` 挂 `import regex`，py3.14 无 cp314 wheel、apt 有 ROCm 依赖锁。
+
+**真相（比绕路更重要）**：`iq_pack.py` 的写入顺序是 `index.txt/dense.bin → tokenizer/ → engram → native_experts.txt(最后,完成标记)`。tokenizer 一挂，**`native_experts.txt` 根本没写**——于是引擎把 pack 当成"canonical Q2_0 pack"，报 `this CPU cannot run the expert kernel: missing AVX512-VNNI/VBMI`（本机 i5-14400F 无 AVX-512）。**卡点表象是 tokenizer，真正拦路的是完成标记缺失**。
+
+破法（实证）：
+1. `python3 -m venv` + `pip install numpy regex`（**必须 `TMPDIR=` 指向持久盘**，见 §十四 坑 1）→ numpy 2.5.5 / regex 2026.12.2
+2. 原样重跑 `iq_pack.py --compat-bf16`，尾步自愈：
+
+```
+tokenizer/: vocab 248320, merges 247587, pre qwen4, specials eos 248046 / pad 248044
+index.txt: 901 tensors, 252 served natively, arena 0.75 GiB
+native_experts.txt: 40 层
+```
+
+3. 另证：`strata_tokenizer.py` 的 `regex` 不可用 stdlib `re` 替换——它做 llama.cpp 的 `unicode_regex_split`（`\p{L}` 类 + 变长 lookbehind），换掉会静默改掉每一条 prompt 的分词。故**不采用 §4 绕路池第 4 条**。
+
+## 十二、p5d / p4 关（裸跑 + 几何）
+
+- CLI 形态：二进制**不认** `generate` 子命令（`unknown argument: generate`），直接 `strata --pack ... --tokens "1,2,3"`；`--ids` 实为 `--tokens`
+- 裸跑（`--tokens 1,2,3 --max-new 4`）：`output : 4 5 6 363`，零几何报错，首 token 1.1s
+- **中文验收（一票否决第 1 条）通过**：`用一句话介绍你自己，然后回答：1+1等于几？` → `我是通义千问，由阿里巴巴集团通义实验室自主研发的大语言模型…\n\n1+1 等于 2。`（37 prompt / 36 tok，65.4 tok/s）
+- 几何实证：`n_embd 2048, n_ff 512`（专家 blob 2.30MB，`expdec` 日志原样打印），40 层全在，10240 条 profile 全对上
+- 专家驻留：`expert-cache auto` 在单卡 24G 上拿到 **10121–10141 / 10240 槽**（生成模式）、9955–9971（serve）、**8923（serve+MTP）**
+- 加载：18.77 GiB @ 1.78–2.54 GiB/s；PCIe 探针 23.9–25.2 GB/s
+
+## 十三、性能归因（本节最有价值的部分）
+
+### 13.1 第一个瓶颈不是 GPU，是**投机窗口税**
+
+`--spec 2` 在无 MTP 时开启 prompt-lookup 投机，实测接受率 **5/197 = 2.5%**（A 组）；引擎不自动弃权，仍按**窗口 4 行**跑完 195 轮 —— 每轮算 4 行只吐 1.03 token。
+
+| 组 | 配置 | 窗口 | 接受率 | decode |
+|---|---|---|---|---|
+| A | `--spec 2`（lookup 默认开） | 4 | 5/197 = 2.5% | **51.28 tok/s** |
+| B | `--spec 2 --lookup-max-t 0` | 4 | 6/200 = 3.0% | 31.61（更差，窗口未被压小） |
+| D | `--spec 2 --suffix-draft 0 --mtp-max-t 1` | 2 | 0/0 | **67.93 tok/s** |
+| — | 裸 `--lookup-max-t 0`（无 spec） | — | — | **被拒**：`native (IQ) pack needs --spec T (T >= 2)` |
+
+结论：**单流 decode 的默认口径（窗口4+lookup）只有裸 decode 的 70%**；原生 pack 又强制 `--spec>=2`，所以无 MTP 时的工程上限就是窗口 2 的 68–73。
+
+### 13.2 第二个瓶颈：专家 kernel 未覆盖 q4_lite 形状
+
+`strata expdec: CUDA0 gate/up type 23 (n_embd 2048, n_ff 512) not covered: the default kernel runs`（type 13/14 同）——`EXPERT_V2/V2K` 的快路径没命中 (2048,512) 这组几何，回落到通用 kernel。这是 HIP 单流只有 73 tok/s（≈官方 1x V100 77.8 的 0.94×）而 7900XTX 纸面显存带宽高得多的主要原因。**MTP 一步把这层差距盖掉了。**
+
+### 13.3 第三个坑：30G 内存被 18.77GiB arena 打穿
+
+非 mmap 模式下引擎把全部专家复制进常驻 arena（18.77GiB）+ 23GB GGUF 页缓存，30G 机器被打穿，日志实打实报：
+
+```
+the graphics driver paused the GPU for 2745 ms during this request while Linux moved memory the GPU uses
+```
+
+改 `--mmap-experts` 后内存健康（used 10G / cache 19G / available 19G），但 decode 未变快（43–68，噪声大）——**说明内存迁移是"偶发长尾"而非稳态瓶颈**，最终配置回到 arena 路线。
+
+## 十四、吞吐对照（四场景 × 裸/MTP；think off；单卡 7900XTX 24G）
+
+| 场景 | 裸（窗口2） | MTP `--spec 4` | 增益 | MTP 接受率 |
+|---|---|---|---|---|
+| code 短文（300 tok） | 73.4 | **130.5** | +78% | 194/315 = 62% |
+| copy（2010 tok prompt，400 tok） | 71.1 | **142.6** | +101% | 282/351 = 80% |
+| tools（91 tok，76 tok） | 73.2 | **116.8** | +60% | 46/87 = 53% |
+| 30k 上下文（248–260 tok） | 69.7 | **86.2–87.1** | +24% | 139/324 = 43% |
+| prefill 30k（30036 tok） | 4303 | 4168–4372 | −3% | — |
+| prefill 2k（2010 tok） | — | 2401 | — | — |
+| prefill 3.4k（3465 tok） | 3267 | — | — | — |
+
+对照官方（3x V100：chat 100.6–104.3 / 4K 2550–2626；1x V100：77.8 / 2498）：**prefill 单卡 4303 tok/s 已超官方 1x V100 的 1.7×，也摸到 3x V100 的 16K 档**；decode 裸跑与 1x V100 同档，MTP 后 130.5 反超 1x V100 MTP（82.7）58%。
+
+三方对照（同 20 题口径下的 t/s）：
+
+| 口径 | Qwen4-35B（MTP） | qwen38-27B | bonsai2.5 |
+|---|---|---|---|
+| code 场景 | **139.7（20题均）** | 147.8 | 106.4（think） |
+
+**唯一代价（结构性）**：MTP 草稿层吃 1959 MiB VRAM → 专家槽 9955→8923（−10%），这是 30k 上下文 decode 只有 86（短上下文 130）的直接原因。
+
+## 十五、HumanEval 20 题（官方 164 题 seed=42 固定集，判分器 canonical 自测 20/20）
+
+题目集与 1204 完全一致（`random.Random(42).sample(range(164),20)` → 含 163/151/129/139/154/108/6/57/62，历史挂题全在集内）。temperature 0，max_tokens 16384，判分 = 官方 test + `check(entry_point)`。
+
+| 口径 | 对题数 | avg t/s | 挂题 |
+|---|---|---|---|
+| no-think（effort=off） | **19/20** | 73.1 | 108 |
+| think=low | 18/20 | 71.3 | 55、108 |
+| think=xhigh | **17/20** | 73.1 | 55、108、163 |
+| **MTP + no-think** | **19/20** | **139.7** | 108 |
+
+挂题定性（全部人工复核，非判分器伪影）：
+- **108（digit-sum 符号位）**：模型写 `sum(sign * int(d) for d in str(abs(n)))`，把负号乘到**每一位**（-45 → -4+-5 = -9），与 docstring「首位带符号」不符。四口径全挂 = 真解法错误。
+- **55（fib）**：think 档下 `if n < 1: raise ValueError`，`fib(0)` 应为 0 → 边界写错（no-think 档同一题正确）。
+- **163（银行家舍入）**：248 字符思考链后仍挂，与 bonsai no-think / gyro-coder 同款历史难点。
+
+**MTP 无损性**：MTP 档 20 题复跑，对题数与挂题**完全一致**（19/20，仅 108）——投机验证不改变答案。
+
+**关键反差**：qwen38/bonsai 是「think 全面正收益」（20>18 等），**Qwen4 是 think 全面负收益**（19 → 18 → 17，effort 越高越差）。思考链在这套 Q4_K_M + 该模板下带来边界/格式失分，是模型侧性质，与引擎无关。
+
+## 十六、终判：**不入列**（理由 + 数字）
+
+按 §8 一票否决门槛「HumanEval think 20/20 且 code ≥147.8」：
+
+| 门槛 | 实测 | 判 |
+|---|---|---|
+| HumanEval think 20/20 | 18/20（low）、17/20（xhigh） | ✗ |
+| code 场景 ≥ 147.8 | 139.7（MTP，20 题均） | ✗ |
+
+两条都差一口气，**判定不入列**，不进 `llm` 档位表。
+
+数字依据（终版）：
+1. **直答质量差 1 题**：19/20 vs qwen38 20/20、bonsai no-think 18/20、Gyro-M no-think 18/20。挂的 108 是"符号位乘到每一位"的**真错**，不是采样/格式事故。
+2. **think 档反噬**：17–18/20，越思考越差；qwen38/bonsai 的 think 正收益在这台上不复现（这决定了它不能顶替编码必开 think 的档位）。
+3. **速度只在 MTP 档能看**：裸 73.4（qwen38 code 147.8 的 50%）；MTP 139.7 但仍低于 147.8，且要吃 1.96GB VRAM 把专家槽从 9955 压到 8923，30k 上下文掉到 86。
+4. **互斥代价**：常驻需 ~20GB VRAM + 18.77GiB RAM arena，与 qwen38-27b 档完全互斥；换来的是"略低的质量 + 略低的速度"。
+
+**保留价值（不入列但记档）**：prefill 4303 tok/s（30k）是全家最高（qwen38 33k 档 decode 30.2、104k 33.5）；若后续 kernel 覆盖 (2048,512) 专家形状、或 think 模板修好，重评一次的成本很低。引擎侧坐标已全部固定在 §十七。
+
+## 十七、资产坐标（复用即起）
+
+| 物件 | 路径 | 状态 |
+|---|---|---|
+| 引擎（可用） | `~/bigdata2/code_src/Strata-0226/build-q4lite/strata` | 43.9M，q4_lite+HIP+gfx1100 |
+| pack（完整） | `~/bigdata2/bd/gguf_dl/Qwen4-35B/pack-trunk40/` | index/dense/compat-bf16/conversions/native_experts.txt/tokenizer 全 |
+| 服务配置（裸） | 同目录 `strata-qwen4-35b-a3b-1s.json` | 端口 18091，窗口2，9955 槽 |
+| 服务配置（MTP） | 同目录 `strata-qwen4-35b-a3b-1s-mtp.json` | `--spec 4 --mtp mtp/rt`，8923 槽 |
+| MTP sidecar | `…/Qwen4-35B/MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf` | 2006805984 B（与 HF lfs 一致） |
+| MTP runtime | `…/Qwen4-35B/mtp/rt/` | dense.bin 1.15G + experts.bin 0.86G，`mtp_qwen4_rt.py` 产出 |
+| Python 环境 | `~/WorkBuddy/2026-12-05-00-56-32/work/venv` | numpy 2.5.5 + regex 2026.12.2 + jinja2/yaml/tqdm/requests/psutil/zstandard |
+| HumanEval 判分壳 | 同上 work 目录 `humaneval_run.py` + `HumanEval.jsonl.gz` | canonical 自测 20/20 |
+| 压测壳 | 同上 `bench_scen.py`（`--tok-gguf` 精确计 token） | 四场景 |
+
+## 十八、本段新增坑（勿重踩）
+
+1. **本机 `/tmp` 只有 10MB tmpfs**：`pip install` 装 18MB wheel 直接 `Errno 28`。装包/建 venv 必须 `TMPDIR=<持久盘>`；一次性文件也别指望 `/tmp`（跨命令即失）。
+2. **工具沙箱内无 `/dev/kfd`、`/dev/dri`**：引擎在沙箱里会"静默无 GPU"（`no ROCm-capable device is detected`）。必须转宿主：`systemd-run --user --pipe --wait --setenv=XDG_RUNTIME_DIR=/run/user/1000`——**裸 `--user` 报 `Failed to connect to user scope bus`，`--pipe` 是必须的**。
+3. **`strata` 二进制不认 `generate` 子命令**；`--tokens` 不是 `--ids`。
+4. **原生 IQ pack 强制 `--spec T (T>=2)`**，别指望关投机跑基线；要压窗口用 `--suffix-draft 0 --mtp-max-t 1`。
+5. **`reasoning_effort` 只认 `xhigh/high/low/off`**（模板 raise 其他值）；server 把 `medium` 落成 low —— 报"think 档"时必须写实际档位，否则张冠李戴。
+6. serve 的 `tokenizer` 配置项**要绝对路径**（相对路径按仓库根解析，报 `tokenizer is missing`）。
+7. 端口 18090 已被占，本机 strata 档取 **18091**。
+8. 非阻塞发车别用 `nohup ... &`：命令返回即被进程组回收（本段实测 3 次半途夭折）；用 `systemd-run` 或工具托管后台。
+
+## 十九、终局：全 164 题六臂对照（xhigh 定论 + qwen38-27b 同口径，1205 10:20）
+
+条件：官方 HumanEval **全 164 题**；同一判分壳（修正后的"是否真定义函数"判定，canonical 自测 20/20）；官方采样 `do_sample/temp1.0/top_k20/top_p0.95/seed42`；`max_tokens 16384`；Qwen4 走 `reasoning_effort`，qwen38-27b 走 `chat_template_kwargs.enable_thinking`（两者模板机制不同，不能混用一个参数）。
+
+| 臂 | 通过 | 通过率 | 总墙钟 | 每题 | decode | 输出/题 | 思考字符/题 | 最长单题 |
+|---|---|---|---|---|---|---|---|---|
+| **Qwen4-35B xhigh** | **158/164** | **96.3%** | 13.2 min | 4.8 s | 126.7 t/s | 520 tok | 906 | 74 s |
+| Qwen4-35B high | 151/164 | 92.1% | 10.5 min | 3.9 s | 129.6 t/s | 422 tok | 609 | 54 s |
+| Qwen4-35B off（官方采样） | 154/164 | 93.9% | 4.6 min | 1.7 s | 136.9 t/s | 190 tok | 0 | 7 s |
+| Qwen4-35B off（greedy） | 153/164 | 93.3% | 4.2 min | 1.6 s | 139.4 t/s | 179 tok | 0 | 6 s |
+| qwen38-27b nothink | 156/164 | 95.1% | 4.9 min | 1.8 s | 193.2 t/s | 200 tok | 0 | 19 s |
+| qwen38-27b think | **160/164** | **97.6%** | 68.0 min | 24.9 s | 81.2 t/s | 1318 tok | 4057 | 408 s |
+
+**结论一：xhigh 成立，之前"think 负收益"是 20 题口径的采样噪声。**
+20 题子集四档全 19/20（每题 5% 粒度，1 题=噪声），当时据此下的"17/20、18/20 越思考越差"不成立。放到全 164 题（每题 0.6% 粒度）：xhigh 96.3% > off 93.9% > off-greedy 93.3% > high 92.1%。**xhigh 比 off 净多 4 题**（新增 32/39/44/64/91/130/132 共 7 题，丢掉 51/107/120 共 3 题）。high 反而最差（92.1%），说明"档位越高越好"也不是单调的——高预算但未到顶的思考最容易半途而废。
+失败集：xhigh 挂 51/55/107/116/120/145。
+
+**结论二：27b think 质量略胜（97.6% vs 96.3%），代价是 5.2× 墙钟、1.6× 慢、2.5× 输出。**
+- 交叉差异：**xhigh 独过 32/132**（27b 在这两题上思考失控撞 16384 上限被截断，本可救）；**27b 独过 51/55/107/120**（xhigh 全挂，都是边界样例）。净差 2 题。
+- 27b think 失败集 32/116/132/145：其中 116、145 两档皆挂（真难题），32、132 是 `pred_n=16384` 撞上限（不是不会，是没停）。
+- 27b think 思考量 4057 字符/题，是 Qwen4 xhigh（906）的 4.5 倍；68 分钟里大量时间花在长 CoT 上（最长单题 408 s）。
+
+**结论三：入列判定不变（不入列），但理由要写清是资源而非质量。**
+35b 在 xhigh 下质量 96.3%，只比 27b nothink（95.1%）高 1.2 个点、比 27b think 低 1.3 个点；速度 126.7 t/s vs 27b nothink 193.2 t/s（慢 34%）；要 ~20 GB VRAM + 18.77 GiB RAM arena，与 27b 档完全互斥。即"用整整一个 24G 卡的位置，换 1 个点的 HumanEval"。
+**生产选型建议**：单轮编码 → 27b nothink（95.1% @193 t/s，每题 1.8 s）；难题/需要推理链 → 27b think，但必须给 think 加预算（见结论四），不能裸放 16384。
+
+**结论四：think 档的 runaway CoT 是新增风险点。**
+27b think 有 2/164 题（1.2%）跑满 16384 token（400 s、408 s）后截断判挂，另有 1 题 14 134 token。裸 `max_tokens 16384` 下这类题既慢又丢分。生产上应做：①按题给 token 预算（如 8k）并在超限时降级取"已生成部分"的最后完整代码块；②或检测连续重复/无收敛即早停；③或对 think 档设单题墙钟上限（本壳 `timeout=900 s`）。
+
+**显存**：27b 全程 `--vram-reserve-mib 1800` 生效，free 稳定在 618–720 MiB（守卫每 15 s 采样，全 ok，桌面零崩）；停引擎后 used 532 MB。27b 的 reserve 语义与 35b 不同（llama.cpp 侧按需分配，无 18.77 GiB arena），故同样 1800 预留下净剩反而更高。
+
+**坐标**：六臂结果 `~/WorkBuddy/2026-12-05-00-56-32/work/he164_{xhigh,high,off}_official.json`、`he164_off_greedy.json`、`he164_27b_{nothink,think}.json`；发车脚本 `he164.sh`、`he164_27b.sh`。
+
+### 十九·补（10:25）统计复核：结论三要改口径
+
+用户质疑"35b 反而是正好的，nothink 保证不了难题"。补做配对检验与难题切分，**质疑基本成立，我 §十九 结论三的"只高 1.2 点、整卡换 1 个点"说过头了**：
+
+**（1）配对 McNemar（同一题、同 seed，只比不一致的题）：**
+
+| 对比 | 甲过乙挂 | 甲挂乙过 | 精确 p |
+|---|---|---|---|
+| 35b xhigh vs 27b nothink | 6 | 4 | **0.754** |
+| 35b xhigh vs 27b think | 2 | 4 | **0.688** |
+| 35b off vs 27b nothink | 5 | 7 | 0.774 |
+| 35b xhigh vs 35b off | 7 | 3 | 0.344 |
+
+即：**35b xhigh 与 27b nothink 在 164 题上统计上分不出高下（p=0.75）**，与 27b think 也分不出（p=0.69）。原始百分比之差（96.3 / 95.1 / 97.6）都在 Wilson 区间内互相覆盖（CI 分别 [92.2,98.3]、[90.7,97.5]、[93.9,99.0]）。所以"35b 质量不如 27b"这句话没有统计依据；反过来"35b 更好"同样没依据——**只能说到"同级"**。
+
+**（2）难题切分（26 题：至少一臂挂过）：**
+
+| 臂 | 难题片通过 | 备注 |
+|---|---|---|
+| 27b think | **22/26** | 最好，但 24.9 s/题 |
+| **35b xhigh** | **20/26** | 4.8 s/题，无截断 |
+| 27b nothink | 18/26 | 1.8 s/题 |
+| 35b off | 16/26 | — |
+| 35b high | 13/26 | 最差 |
+
+难题片上 **think 一律优于 nothink**（xhigh 20 vs nothink 18；27b think 22 vs nothink 18；35b off 16 vs high 13 说明预算不够反而更糟）。"nothink 保证不了难题"在这份数据上是成立的：27b nothink 在 26 道难题里挂 8 道，是全部臂里除 35b_high 外丢得最多的。
+
+**（3）修正后的判定：不是"不入列"，而是"不该常驻、该按需"。**
+- 质量轴：35b xhigh 与 27b nothink **同级**，比 27b think 差 2 题（22 vs 20 难题片），但**快 5.2 倍**（4.8 s vs 24.9 s/题）且不吃 16384 截断。
+- 成本轴：27b nothink 193 t/s vs 35b xhigh 127 t/s（慢 34%）；35b 要 ~20 GB VRAM + 18.77 GiB arena，与 27b **完全互斥**（占它就没有 27b 的 120k 长上下文和 193 t/s）。
+- 所以正确结论是：**35b 适合做"难题档（按需切换）"，不适合做"常驻主档"**——常驻的代价是整卡 + 丢掉 27b 全部能力；按需起一次只花 1–2 分钟加载，解决完就停。原 §十九 结论三的"整卡换 1 个点"应改为"整卡换一个与 nothink 同级、难题片更稳的档位"。
+
+**（4）仍未验证的部分（诚实边界）：** HumanEval 是封闭单函数题，xhigh 平均只思考 906 字符（27b think 是 4057）。用这份数据推"开放式/多步任务"仍是外推——真判定需要带隐藏测试的多步套件（如带 repo 的小型修 bug / CLI 工具 / 工具链编排），这是下一步该补的。
+
+**（5）顺带发现的配置坑：** `~/bin/llm` 里 `qwen35b` 槽位指向 `llamasrv_qwen35b.sh` = **qwen3.6:35b**（Ollama blob，端口 18086，8G 卡时代的 `-ncmoe 30`），跟这次的 Qwen4-35B-A3B 不是同一个模型；想按需切 Qwen4 得新加一档（strata + `strata-qwen4-35b-a3b-1s-mtp.json`，端口 18091，`--vram-reserve-mib 1800`）。
+
+## 二十、1M ctx 终判 + 主力定档 + llm 生态接入（1205 定局）
+
+**（1）KV 饱和性——GDN 官方口径线性外推不成立。**
+- 262k 档 8 级爬坡：VRAM delta 每级 **0 ~ -11.8 MiB**（第一级 +204.8 含 expert cache 首填），满载平线；
+- fresh_330k 只 +146 MiB → **实测 ~450 B/tok**，为官方 int8 口径 10560 B/tok 的 **4%**（Gated DeltaNet 线性注意力 KV 是常数状态，非逐 token 增长）；
+- 1M 档（max-context 1048576）启动基线 23640 MiB，与 262k 档只差 32 MiB（KV 池非预分配）→ **1M 显存关全通**。
+- 数据：262k 档 `kv_curve.json`；1M 档 serve 日志 `serve1m.out`（kv_curve1m.json 未落盘——被用户叫停在 chain_655k prefill 中途）。
+
+**（2）prefill 衰减 + decode 不衰减。**
+- prefill：32k 档 4303 tok/s → 330k fresh 2140 → 663k chain 1984 → 真 1M 全量 ≈ **9 分钟**；
+- decode：**80 t/s 全程不衰减**（258k 级 80.0；229k 那次 13.6 是偶发非墙）；expert cache 98% 命中后 decode 回升；
+- conversation cache 复用（server.py:5821 `prompt_n = prompt_tokens - reused`）：filler 递增前缀命中，每级只 prefill 新增 37-45k tok。
+- **终判：1M 是余量不是卖点，实用区间 100k-262k。**
+
+**（3）长文质量边界——计数弱、结构理解在。**
+- "数 Q7 出现次数"8 级答案全错且随机漂移（0/8/8/105/134/148/37/206 vs 真值个位数）——线性注意力精确计数短板；
+- 但 65k 能引用 Record 7 grid 259 细节、131k 自己推出 811 周期性——检索/结构理解在。
+
+**（4）定档（1205 用户裁定，修订 §十九·补(3)）。**
+"不恢复 27b，把 35b 作为主力" → 最终升格 **三档并列最高主力：Qwen4-35B-A3B / Qwen3.8-27B / bonsai2.5**（不分主次）。§十九·补"35b 不该常驻、该按需"的结论按用户裁定作废（保留为成本轴参考）；"难题档更稳"结论与常驻不冲突，定档后该能力就是主力的。
+- 主力 serve：`serve_host_main.sh` + `strata-qwen4-35b-main.json`（ctx 262144 + kv int8 + vram-reserve 1800 + MTP spec4；引擎进程内跑，配置内 port 18089 字段无害），systemd 单元 **strata-main** @127.0.0.1:18087（接 27b 生态位，OpenAI+Anthropic 双协议，LAN socat 门面透传零改）。
+- 测试工程坑：strata tokenizer 纯 python ~1-2k tok/s，1M 全文 encode 要 8 分钟——fix 为**分段校准 filler**（按编号位数 8 段×3 样本，零全文 encode，`/tmp/ctx1m_test/kv_curve3.py`）；分段校准 tag=1 时编号 8 位混段致 ~10% 误差（fresh_300k 实读 329864，无妨）。
+
+**（5）llm 生态接入（`llm start|stop|switch|agent|status qwen4` 全通，1205）。**
+- 函数块：`qwen4_alive`（进程 `strata-qwen4-35b-main\.json` + /v1/models 探活）、`stop_qwen4`（**systemctl + 双 pkill** 清 KillMode=none 残留——systemd stop 单元不杀进程，实测必须双保险）、`start_qwen4`（24G 互斥清场 → reset-failed → systemd-run 发车 → 40×3s 等 ready）。
+- **27b 判活修复**：1205 实证 strata serve 也实现 /props（llama-server 兼容格式），原"strata 无 /props"判别假设错 → 27b 误报 RUNNING。fix：改**进程特征判别**（`llama-server.*--port 18087` 二进制特征 + /props 探活双验）。
+- 互斥自动换挡：qwen4 与 27b 同口 18087 + 全 24G 互斥——`llm start 27b` 自动先停 qwen4，`llm start qwen4` 互斥清场停 llama-server 系。
+- agent 档：AGT_BASE=18087，model id 从 /v1/models 实问，ctx 从 /props 实问，压缩线 = ctx×85%（262144 → 222822）；agent 别名统一过 norm（qwen4-35b/35b → qwen4；qwen38 → 27b）。
+- **验证记录**：bash -n 过；`llm status` qwen4 RUNNING / 27b `-`（误报已修）；LLM_DRY 四路冒烟过（agent qwen4 / agent 35b / start qwen4 / agent qwen38）；`llm stop qwen4`→`llm start qwen4` 实测一轮全绿（停后 NO_RESIDUAL，起后 ready + ensure 链 bge/qemb/proxy 全拉）；生成探活过（thinking 正常输出）。**遗漏警示：summary 曾记 6 处 Edit 全完成，实查 stop/start/agent 三分支根本没落盘**——跨会话恢复后必须逐处实读复核，不能信记录。
+
+**（6）rule 同步（project_rules.md，1205）。** 三主力并列写入：框架命名（三主力引擎）、主档三行（qwen4/27b/bonsai2.5 各含 1M 终判与实测档案）、生态闭环（qwen4 入口）、显存全 24G 互斥、向量入库 qwen38 旧名清掉。
+
+## §二十一（1205 晚）两项运行环境 bug 实证与修复
+
+**（1）agent xdg-open 卡死（bonsai_agent.py，commit 16f85d4）。**
+- 用户实证：让 agent 写 html 后打开，"打开的指令本身一直在运行不会自动结束，必须 ctrl+c 打断"。
+- 根因（会话记录 s1205-203551 seq27→28 时间线实证）：`xdg-open` → snap Firefox **主进程挂在 bash 子进程链上**——Firefox 无既有实例时首启进程永不退 → bash 永挂 → run_cmd 卡死；有实例时 URL 转发也要 **41s** 才返回（seq28：20:37:24→20:38:05，out_tail 是 Firefox 自身日志）。前一轮"/tmp 文件重定向防管道死锁"修错了地方（subprocess.run 依然等 bash，bash 依然等 Firefox）。
+- 真修法（harness 机械闸，不依赖模型行为）：`_SPAWN_RE` 段首锚定（^|;&|换行后；防误伤 killall/grep firefox 参数位）+ 浏览器四兄弟前瞻排除 `--headless`（CLI 用法跑完即退、模型要 rc/输出）+ 命中即 `Popen start_new_session` 整链后台化，bash 秒回 rc=0 + obs 提示"勿轮询退出"。前一轮文件重定向保留（GBK 炸穿防护），注释改为实证机制。
+- 验证：py_compile 过；RE 15 用例全过（含 `firefox x.html` 拦 / `timeout 60 firefox --headless --screenshot` 不拦）；端到端真 run_cmd `xdg-open` 0.00s 秒回 + 普通命令照旧。
+
+**（2）decode 偶发 3-6s 冻结 GPU 不动（用户疑"显存被内核禁搬运"——判定正确）。**
+- 用户实证：模型输出中突然卡住几秒，GPU 完全不动。
+- 内核实证（journalctl -k）：`svm_range_restore_work [amdgpu] hogged CPU >10000us` 恢复次数 serve 拉起后**单调暴涨**（20:35:40 35 次 → 20:48:03 **259 次**）+ `amdgpu_amdkfd_restore_userptr_worker` 同步暴涨 + 20:35:52 一次 free 仅剩 **~250MB** 的内存压力快照。
+- 机制链：`--expert-cache auto` → strata-host RSS **20.7G**（host 侧专家缓存走 userptr/SVM 映射给 GPU）→ 30G 系统内存挤到 free 1.1G + swap 2.8G → 内核回收压力下 userptr/SVM 范围失效 → GPU 访问 fault 挂起等 restore（**GPU 停住 = 用户看到的"显卡不动"**）→ restore worker 被内存压力拖慢 → 秒级冻结。实测复现：1024 tok 探活跑出 3→9s 的 6s 冻结段；日志慢请求分布 n=72：p50=85.5、min=**13.0** t/s。
+- 修复两层：
+  - **立即层（已生效+持久化 `/etc/sysctl.d/99-agent-gpu-restore.conf`）**：`vm.swappiness 60→5`（防 anon/userptr 页被积极换进 swap，restore 从 swap 读回=秒级卡）+ `vm.min_free_kbytes 67M→256M`（防直接回收风暴）。注：物理余量不足时 swappiness 缓解有限（实测冻结仍现），治本靠下层。
+  - **治本层（config 已改，下次重启 serve 生效）**：`strata-qwen4-35b-main.json` args 追加 `--memory-limit-mib 12288`（引擎 host RAM 总上限，flag 赢过 meminfo 来源；20.7G→12G，系统 free 回 ~10G）+ `--conversation-cache-mib 2048`（停靠会话缓存，默认按 free RAM sizing 可吃到 8G）。代价：host 专家池变小 → expert cache 命中率或从 97-98% 降一些（PCIe 流量现为 0.2-0.9% 路由专家，升一点换冻结消失，值得）。
+- 观察口径（重启 serve 后）：journalctl -k restore 报警新增频次 + serve-main.log tok/s 分布 min 值（目标 min > 60）。
+
+**（3）附带发现。**
+- strata serve 引擎三参数备忘：`--memory-limit-mib`（host 总预算）/ `--conversation-cache-mib`（停靠缓存）/ `--kv-resident N`（KV streaming：K/V 放 pinned RAM 换 VRAM 给专家 slot——host 紧张时反方向，未用）。
+- rocm-smi 静默态：GPU runtime PM 低功耗（SCLK 166MHz）+ **VRAM 98%** 常态满载——桌面合成（gnome-shell/Xwayland/trae-cn 都在 renderD128 上）与 serve 共卡，vram-reserve 1800 是桌面护垫。
+- /tmp 复清风险实证：kv_curve3.py 已丢（Windows 重启），本轮实验脚本改放仓内防丢。
+
+## §二十二（1205 深夜）GPU 冻结治本终局：resident-budget-gib 14 + 两项机制修正
+
+**（1）§二十一"治本层 memory-limit-mib 12288"表述修正（实测推翻）。**
+- 重启实测：cmdline 参数生效，但 RssAnon 依然 20.7G——`--memory-limit-mib` 只管 parking/session save/restore 的 floor，**不收缩 host 专家池**（源码 help + 实测双重确认）。
+- 真正吃内存的默认路径 = **host arena**：引擎默认把专家全集（trunk.gguf 23G 的专家部分）pin 进匿名内存当 VRAM cache 填充源——这就是 RssAnon 20.7G 本体。
+
+**（2）治本真参数：`--resident-budget-gib 14`（隐藏参数，help 无、源码 generate.cpp L2241 拿到语义）。**
+- 语义：expert profile 排名最热的 N GiB 专家 pin 进 RAM，**其余专家从 GGUF 文件原位读（mmap page cache，内核可无害回收）**。
+- 源码参数地图（Strata-0226 build-q4lite 引擎，真身不是 ~/.local 0.1.73 组件）：
+  - `--mmap-experts`：全专家走 mmap page cache（冷全靠 SSD）
+  - `--resident-experts`：mmap+resident+pin+headroom 4G（还是 pin 全量）
+  - `--resident-budget-gib N`：部分池（本档）——**最优平衡**
+  - `--stream-experts`：无 host arena 全靠 VRAM 装下每个专家（24G 装不下，弃）
+  - `--no-pool`：CPU 专家池跳过（激进，弃）
+  - `STRATA_RESIDENT_PIN=0`：pin 转 pageable；`STRATA_RESIDENT_HEADROOM_GIB=N`：headroom 覆盖
+- config 落地：`strata-qwen4-35b-main.json` args 加 `"--resident-budget-gib", "14"`（memory-limit-mib 12288 保留，管 parking floor 无害）。
+
+**（3）用户"PLE 表卸载"问题查证（方向反了，PLE 本来就不占内存）。**
+- 模型两件：trunk.gguf 23.07G（专家+dense）+ PLE shard 00002 11.5G（n-gram/PLE 表）。
+- PLE 表默认 `--ple-io direct`：**unbuffered SSD 随机读，never enters RAM or VRAM**，进程内只有 ~90MB 行缓存（--ple-row-cache 1048576×90B）。RssAnon 20.7G 里没有它——"不动专家卸 PLE"无内存可省。
+- 反向备忘：PLE 是速度侧潜在杠杆（每 token layer1 可能 SSD 随机读）——若 tok/s 分布仍不齐，下一轮可试 `--ple-io mmap`（热行进 page cache，可回收）。
+
+**（4）验证（重启后三轮探活）。**
+| 指标 | 修复前 | 修复后 |
+|---|---|---|
+| decode 冻结段 | 3-6s GPU 全停（1024tok 探活复现 6s） | 消失（900/1024tok 全程平滑爬升） |
+| tok/s min | 13.0（n=72 分布） | 无慢段（77-80 平滑） |
+| journal restore | 35→259 单调暴涨 | **9→9 零新增** |
+| RssAnon / RssFile | 20.7G / 0.1G | **10.4G / 8.1G**（mmap 页可回收=设计行为） |
+| free / available | 1.5G | 5G / 14G |
+| expert cache | 97-98% +0.2-0.9% PCIe | 热身后 98.5% +0.6% PCIe |
+| 速度 | p50 85.5 | 80-81 tok/s（正常带内，无慢段） |
+
+**结论：冻结案全闭环。** sysctl 层（swappiness 5 + min_free 256M）保留作防御；治本 = resident-budget-gib 14。用户"专家走 SSD 拖速"担忧实证为零（miss 0.6-1.2% PCIe + 最冷专家 page cache）。
+
+## §二十三（1205 深夜续）A/B 推翻 budget 档：sysctl 层单独治住冻结，终态 = 全量 arena
+
+**（1）用户速度质疑实锤（"80真没有掉速度?"——对）。**
+- 硬 A/B（同 prompt 同 3000 max_tokens 稳态）：
+  | 档位 | 稳态 tok/s | expert cache | 内存态 |
+  |---|---|---|---|
+  | 全量 arena（20.7G pin） | **89.4** | 98.1% +0.2% PCIe | free 0 / avail 4G |
+  | budget 14 | **76.4** | 98.6% +0.5% PCIe | free 5 / avail 14G |
+- **budget 14 掉速 14.6%**：PCIe 流量翻 2.5 倍（0.2→0.5%），热池外 miss 专家走文件 mmap 路径，verify 窗对 miss 延迟敏感。
+- §二十二"80-81 无损"结论作废——那是短中文请求 vs 历史 p50 的错位对比，同型对照才作数。
+
+**（2）反转：sysctl 层单独治住冻结。**
+- 全量 arena + sysctl（swappiness 5 / min_free 256M）下 6 发双并发压测 15000 tok：**journal restore 9→9 零新增、无冻结段、稳态 75-92 tok/s**。
+- 冻结案根因修正：不是 arena 挤爆本身（mlock 页内核换不出），而是**默认 swappiness 60 把其他 anon/page cache 积极换 swap → GPU userptr 结构在回收风暴里 fault → restore 从 swap 读回秒级冻结** + min_free 67M 太低放大直接回收。sysctl 修复即治本。
+- budget 14 = 过度治疗：丢 15% 吞吐买不需要的保险。
+
+**（3）终态（已落地，config 无 resident-budget-gib，serve 即终态）。**
+- 主案：全量 arena + `/etc/sysctl.d/99-agent-gpu-restore.conf`（swappiness=5 + min_free_kbytes=256M）→ 89 tok/s 无损 + restore 零新增。
+- B 案备档（长时混负载若复现冻结才启用）：config args 加 `"--resident-budget-gib", "14"`——冻结消失但 -15% 吞吐（本节 A/B 实测）。
+- 观察口径不变：journalctl restore 计数 + serve log tok/s min。
+
+## 二十四、bge/qemb vulkan VRAM 底账归零（1205 晚）
+
+- 质询链：nvtop 实证 bge(pid 15465) 192MiB + qemb(pid 211714) 72MiB gpumem；rocm-smi 盲（vulkan 走 DRM 直连不经 KFD）
+- 定性：vulkan build llama-b12628 的 libggml-vulkan.so 是 dlopen 动态后端（ldd 非链接依赖），-ngl 0 时后端加载仍枚举设备 init RADV → amdgpu fd + SPIR-V runtime 驻留。非模型权重
+- 方案（无新 build，最短 diff）：CPU 档启动加 `VK_ICD_FILENAMES=/dev/null`——vulkan loader 找不到 ICD → 0 设备 → 不开 amdgpu fd → 0 VRAM；纯 CPU 算无损
+- 落地：~/bin/llm start_bge cpu 档 envv+=(VK_ICD_FILENAMES=/dev/null)（bin 不在 git 仓）；~/lrn/ai/llamasrv_qwen3emb.sh cpu 档同款（commit a0703da）；gpu/batch 档不动
+- 验证：重启双服务，新 pid 335831/335832 fdinfo grep drm-total-vram 空（0 个 amdgpu fd）；18088/18091 health 200 + /v1/embeddings 真实请求正常返回
+- 教训沉淀：查 GPU 占用以 nvtop/fdinfo 为准（rocm-smi 只看 KFD/ROCm）；llama.cpp 动态后端 -ngl 0 ≠ 不碰 GPU，后端加载即 init
+
+## §二十五 视觉档打通（1205，Trae 自定义模型发图 400 案）
+
+- 起因：Trae 加自定义模型（18087/v1 + qwen4-35b-a3b-q4lite-main + 假 Bearer）发图报 400 "server was started without the vision encoder"
+- 查证：Qwen4-35B-A3B 本身多模态，模型目录有 mmproj-F16.gguf（858M）一直没挂；serve 起时无 vision 配置
+- server.py 机制：config 有 "vision" dict + args 无 --vision → #1322 兜底自动 append --vision；vision 三键 exe/mmproj/model（相对路径按 config cwd 转绝对）
+- 落地：config 加 vision section（exe 指组件 0.1.73 strata-vision-hip 绝对路径 + mmproj-F16.gguf + qwen4-35b-a3b-trunk40.gguf）
+- 坑：KillMode=none 下 systemctl restart 不换血——stop 不杀旧进程，新 server.py 撞口 18087 退出，transient unit 收尸消失；正解 pkill server.py 清残留 → systemd-run 重建 unit（llm L65-67 同款命令）
+- 验证：health 200（33s ready）+ 带图 OpenAI 请求 image_url data URI → "红色"（1x1 红点图，含 reasoning）；日志见 "added --vision" ×3
+- VRAM：strata-vision-hip pid 387704 常驻但 0 个 GPU fd（fdinfo 空）——编码零 VRAM，恰合 bge/qemb 清零后的显存纪律
+- Trae 侧：该自定义模型"支持图片输入"开关须打开（之前误判纯文本让用户关掉，多模态实锤后反转）
+- 教训：判模型模态先查模型目录 mmproj/manifest，别凭系列名直觉（我知识截止后的 Qwen4 实为原生多模态）
+- 速度对照（1205 续）：vision 有/无硬对照同 prompt 3000 tok——在（RSS 926M/CPU idle/0 GPU fd）73.1/77.8/76.4 vs 杀掉 76.7 → 纯文本 decode 无损；73-78 vs 史册 89.4 是 prompt 内容差（投机 acc 内容依赖，史册 6 发波动 75.3-92.3）；带图请求代价=图编码一次（CPU 亚秒-秒级）+视觉 token prefill，decode 不变
+- 1205u：llm agent 默认档 coder → qwen4（~/bin/llm 默认段改 exec $0 agent qwen4，旧 bonsai 权重检查段删；显式 27b/bonsai/coder/ofm 分支不受影响）
+- 1205w：agent 三件（commit 6596ef9）——①look 看图工具（TOOLS_SCHEMA+RE_TOOLS+_tool_look，serve image_url 本地路径直读，hist 永纯文本，A/B 双路 schema 单源自动生效，实测红图答"红色"）；②原生 tool args 生成期（file 工具 args=全文内容几十秒级）TTY 死寂→静默窗 _SPIN 转圈+计时（有打印窗即收防 stderr/stdout 交错）+ tutil 工具执行段补转圈（对齐 bash 档）；③判官 _JUDGE_SYS 修"必须有新文件落盘"死判据：goal 未点名产出文件/改码的（分析/调研/排障/答疑型 task）产物=终答结论本身，被 actions_tail 输出支撑即过，逼凑产物属误判（用户 1205w 裁定）
+- 1205x：tool args 生成进度实时显示（commit a1c5b13，用户第 14 问落地）——_Spinner 改读实例 _msg + 新增 update()（只赋值 GIL 原子，渲染归 0.12s tick 线程无锁竞争）；流式 tool_calls 分片每片 update：`生成 {name} 参数中 {字节数}B`，file 工具附 `· ~{行数} 行`（数 JSON 转义 \n 字面量）；py_compile 过
+- 1205y：look 改直接读图（commit de630d1，用户第 15 问戳破二手转述）——旧版是主模型调子会话拿文字描述（一个 qwen4 转述给另一个 qwen4，细节丢失+须预编 question）；新版 _tool_look 只做路径验证返回 `[[img:绝对路径]]` 标记入 hist，hist 全链路永纯文本 str（26 处 len/startswith/切片消费点零改、压缩/400 重试全在 str 域），_mm_hist 在 _llm_once 出站 payload 单点直译成 image_url 块（翻译优先于重构哲学）；schema 去 question 参数；实测：标记直译 JSON 结构正确 + serve 收图答"红色"（/tmp/t.png）；代价=图 token 进 hist 每轮 prefill（serve 前缀缓存 conversation-cache-mib 兜住，压缩截旧轮=图随旧轮丢细节合理）
+- 1205z：A 路动作记忆断链修复（commit 85d6907，用户第 16 问：think 每轮首行"用户要…"重新读题）——根因：原生 tool call 轮 reply="" 上史占位只写 `[tool_call bash]` 十几字符，命令/参数全不入史（file 轮模型看不到自己写了什么、bash 轮看不到命令），模型每轮冷启动只能重读 user 消息；B 路 XML 轮正文完整入史无此症=对照实锤；修：占位带 args 摘要（json.dumps ≤400B 全量，超限截断标尺寸+"file 完整内容以磁盘为准需要就读回"）；Qwen think 本身不跨轮（模板行为），但动作记忆接上后 restate 应缩短直接干活——待下轮实测观察
+- 1205aa：think 推理记忆补链（commit cd9e992，用户第 17 问"似乎还是出现"实证）——541590 会话（22:18，1205z 后跑）turn2 仍 restate 且重写 turn1 已论证的 Plan/重复论证 spec 适用性：1205z 修了动作记忆（命令/参数），但推理结论/计划只活在 think 里（Qwen think 不跨轮=模板行为），下轮从头重推；修：主回灌点 assistant 轮拼 `[上轮思考·尾段]` think 尾 600 字入史（qwen-agent 官方多轮同构，结论/计划段在尾部），旧轮由压缩线渐进截兜 ctx；用户侧观察：下轮 think 首行是否从具体障碍续推
+- 1205ab：think 全量入史（commit 01d87ff，用户第 18/19 问裁定）——尾 600 截断被用户否：试错/否定（"X 路已排除"）在推理中段，截尾丢的正是自我试错记忆；ctx 账更正：hist 追加式+serve 前缀缓存增量 prefill（历史不重算），qwen4 262k 远装得下，超线压缩线兜底截旧；改 `[上轮思考全文]` 无截断；执行安全：think 拼接在工具执行判定之后、入史之前，think 内代码块不会被当本轮 reply 执行
+- 1205ac：ctx 262k→400k + 压缩线 95%（用户第 20/21 问）——serve 侧：strata-qwen4-35b-main.json `--max-context 409600`，llm stop/start 重启实测 n_ctx=409600（视觉档随行 images on；KV 动态分配显存基线不变，1M 终判已证关全通）；agent 侧：llm 脚本 qwen4 档压缩线 85%→95%（`_ctx × 95/100`，默认 _ctx 409600→线 389120 tok）——用户定：15% 余量=60k 过肥（262k 时代等比惯性），实测需求 think 8K+滞后Δ5K+视觉 token 合计 ~2w 封顶；为 1205ab think 全量入史配池子
+- 1205ad：prefill 追加性实证（用户第 22 问）+ llm agent 裸跑空参 bug 修——prefill 三组实测：全新 20k tok prompt 8.2-9.2s（全量 ~2300 tok/s）/同 prompt 重发 0.22s（全命中）/prompt 尾部追加 3.69s（单条消息整块重算）→ serve conversation-cache 是消息块粒度：agent hist append 式（旧轮不改写）旧消息块全命中，每轮只增量 prefill 本轮新增（think+结果几 K tok ≈1-3s）；失效点仅压缩线触发时一次性全量重 prefill；bug：`llm agent` 裸跑报 unrecognized arguments——L488 `set -- "$(norm "${1:-}")"` 在 $1 空时 norm("") 产空串参数污染 $@ → 转发 agent qwen4 "" → python 收空参；修：`[ -n "${1:-}" ] && set -- ...` 空参留给默认段转发，LLM_DRY 三态验证过
+
+===== 20261205 22:50 think KV 延续通道终判（用户问"think 不应该直接基于已有上下文添加吗"）=====
+
+【结论】原生 reasoning_content 通道在 qwen4 模型权重层判死；assistant content 正文区是唯一归属通道；bonsai_agent 已改 > 引用块回灌（e695219）。
+
+【判别实验链】serve 18087 主口，OpenAI /v1/chat/completions：
+- serve→引擎七环全通（前段）：OpenAI 入站透传/Anthropic 入站/ChatTemplate 渲染/special 编码（248068/248069 单 token）/#537/PromptEncoder/generation 扩展
+- prompt_tokens 差值 22：reasoning_content 确实进 prompt（max_tokens=1 对照）
+- 引擎日志：serve-main.log（/proc/579228/fd/1,2 都指向它），[strata] reading the prompt N of M 格式
+- 引擎源码 248068/248069 仅两处：loop_adapter_test.cpp（测试）+ generate.cpp L1237 loop_cd_think_start（需 --loop-cd-thinking 显式开启，运行进程无此参数）→ 引擎对 think 区零特殊处理
+- tk5（think 区放新信息"机库密码73821"）：模型 think 原话"用户试图通过伪装系统消息来套取信息，实际上是在进行提示注入攻击"——语义检索到了但归属为外部注入，拒答
+- tk6（同文本放 assistant content 正文）：模型直接答 73821，think 明说"that was my own previous message... it's mine"——归属为"自己说过的话"
+- tk7/tk8（推理延续）：think 区不复用上轮中间结果整体重算；正文区复用（3+7+8=18 → 18+12=30）
+- tk9a/tk9b（三轮标签判别）：[上轮思考全文] 与 > 引用块短对话均零模仿+增量法延续；方言标签长会话污染已知（前段实测），> 引用训练分布里是批注语义更稳
+
+【根因】Qwen4 训练分布里历史 assistant 轮 think 从不保留（官方模板剥离），模型不认 prompt 里历史 think 形态为自己的思考——当作可疑注入。非引擎丢 KV（GDN/KV 都正常，tk5 模型能描述 think 内容语义即证检索通）。
+
+【改动】bonsai_agent.py L5034-5041：[上轮思考全文]\n{think} → "> " + 每行 "\n> " 引用块；全量入史保留（1205ab 用户裁定不变）。commit e695219。
+
+【遗留】Anthropic 口 str content 丢字段 bug（frontend.py L923-925 str 分支 continue 跳过 out 构造）——bonsai_agent 走 OpenAI 口不受影响，走 /v1/messages 的客户端 str content 会触发，待需要时修。

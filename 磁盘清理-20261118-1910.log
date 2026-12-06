@@ -1,0 +1,27 @@
+=== 清理前 ===
+文件系统        大小  已用  可用 已用% 挂载点
+/dev/nvme0n1p9   60G   48G  8.9G   85% /
+/dev/nvme0n1p8  124G  111G  5.9G   95% /home
+/dev/nvme0n1p7  146G  122G   17G   88% ~/bigdata
+=== 1. 删 Open-LLM-VTuber (9.8G) ===
+OK
+=== 2. 删 qwen25vl (5.2G) ===
+OK
+=== 3. 删 ~/lrn/ai/rag 旧语料 (4.5G) ===
+OK
+=== 4. 删 emb_vec.npy 一代向量 (0.4G) ===
+OK
+=== 9a. 删 Qwen3-4B gguf (2.3G) ===
+OK
+=== 9b. 删 Bonsai 旧 PQ2 emb (1.8G) ===
+OK
+=== 6. npm 缓存 (2.4G) ===
+npm warn using --force Recommended protections disabled.
+=== 5. docker prune (~9G) ===
+
+Total reclaimed space: 534.4MB
+=== 清理后 ===
+文件系统        大小  已用  可用 已用% 挂载点
+/dev/nvme0n1p9   60G   48G  8.9G   85% /
+/dev/nvme0n1p8  124G  106G   12G   91% /home
+/dev/nvme0n1p7  146G  100G   39G   73% ~/bigdata

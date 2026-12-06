@@ -1,0 +1,10 @@
+--- target=4000 actual_tokens=4000
+prefix4000 p=4034   pp=328   tg=35.6  acc=-       meanlen=-     gen=800   wall=   23s
+--- target=8000 actual_tokens=8000
+prefix8000 p=8034   pp=528   tg=32.5  acc=-       meanlen=-     gen=800   wall=   33s
+--- target=9000 actual_tokens=9000
+prefix9000 p=9033   pp=446   tg=33.2  acc=-       meanlen=-     gen=800   wall=   27s
+--- target=16000 actual_tokens=16000
+prefix16000 p=16034  pp=496   tg=32.3  acc=-       meanlen=-     gen=800   wall=   39s
+--- target=33000 actual_tokens=33000
+prefix33000 p=33034  pp=439   tg=26.7  acc=-       meanlen=-     gen=800   wall=   69s

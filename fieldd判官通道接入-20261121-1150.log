@@ -1,0 +1,80 @@
+# fieldd 判官通道接入战报 2026-11-21 11:50
+
+## 任务
+
+QQ 题集评测线（判官+XCTX，轮次级 R@20 .908→.928）升级能力合入已接入 llm agent 的 fieldd 场记忆层——"部分修改接入"，agent/bonsai_agent 消费侧零结构改动。
+
+## 一、数据丢失事故排查与恢复（f1）
+
+### 事故链重构（journal 实证）
+
+- 11-20 20:20 fieldd 起，atoms=2976 restored=True（数据活）
+- 11-20 22:40 停服（p6/p7 分区合并手术开始）
+- 11-20 22:52:32 手术中起服：data symlink 断链 → STATE.exists()=False → restored=False
+- 11-20 23:01:30 新空档 field_live.json 落盘（put→save 链）
+- 11-19 journal 见 2976 atoms 活档；旧档全盘搜（>100k）无副本——**11-8~11-20 增量（~2400 atoms）不可恢复**
+
+### 恢复
+
+- field_live.bge.bak.json（11-8，562 atoms，3.5MB）+ vecs.bge.bak.npz（571×1024，bge-m3 与现行 fieldd 同款嵌入）→ cp 还档
+- `systemctl --user restart fieldd` → atoms=562 restored=True ✓
+
+### 空档熔断（防再丢，防丢数据类正当防御）
+
+fieldd.save() 开头：内存 0 atoms 且磁盘档有货 → 拒写+日志告警。同类事故（断链起服+定期 save）从此只丢增量不丢底档。
+
+### 同风险面体检（f4）
+
+- 手术窗口（22:30~01:00）0 字节文件：仅 NapCat login 占位 2 个（正常产物）
+- sqlite 完整性：qq_mem.db ok / code.db ok
+- rag 主库 bigdata2/bd/rag_code/：code.db 17.5GB + emb2_vec.f16 8.4GB mtime 11-18 完好
+- 窗口内起服服务：无其他；fieldd 是唯一"内存态→定期覆写单档"模式服务（mem_proxy 无状态、qq_bot sqlite append 自愈、rag 库只读）——独苗风险已治
+- **结论：分区手术唯一实质数据丢失=fieldd 档，已恢复+熔断**
+
+## 二、判官通道合入 fieldd /recall（f2）
+
+### 结构（locomo_eval 评测线同源管线，甜点参数 W=4/N=2 迁移）
+
+```
+POST /recall {"what": q}
+  ├─ OutOp 规则档三级（verbatim/gist/ambient，不动）
+  ├─ _judge_boost（atoms≥50 且 query 非空才走）：
+  │   ├─ 合并池 verbatim+gist 去重；<40 条时语义兜底（直打 18088 /embeddings
+  │   │   全库 cos top-40 补齐——规则档 SEED_COS 硬门空手时判官也要有候选可裁）
+  │   ├─ 头部点名：_jpick（bonsai @18087，温度叠加 JUDGE_W*0.8^n）
+  │   └─ XCTX chrono 复判：点名锚同 where 邻域 ±16 轮组表再判，前 2 复判点名
+  │       新条目直接入池（QQ 实证：答案轮距锚 5/6/14/17/21 轮）
+  └─ 全池 t 降序重排 → verbatim/gist 出口
+```
+
+- 判官缓存 data/judge_cache.tsv（key=sha1(q+aid 序列)），服务重启热载
+- 判官不在线/超时（8s）：静默跳过不落缓存，裸三级照旧（死端点实测 []）
+- 参数全 FIELD_JUDGE* 环境变量可调，默认开
+
+### 踩坑记录
+
+1. SearchReplace 缩进劫持：方法体被错缩进到类外/双层缩进，py_compile 竟过（Python 允许任意一致缩进）——运行时 TypeError 定位，python 行号脚本整块重写收口
+2. 本地测试姿势：拿类当 self（py3 类属性访问函数不触发绑定）→ missing 'q' 假报；服务端实例化正常
+3. bge_embed 出厂是 int 引用非向量（主场只存引用），语义兜底直打嵌入端点拿本体
+4. 规则档空手=判官钩短路：无候选可裁——语义兜底是必选项不是优化项
+
+### 冒烟实证（bonsai @18087 + bge @18088 在线）
+
+- 首跑（无缓存）：8.76s（语义兜底+判官 2 次），点名条目 t=3.2 级顶 verbatim 头部
+- 二次（缓存命中）：0.23s，结果一致
+- 判官死端点：[] 返回，不落缓存 ✓
+
+### 消费侧联动（ai 仓）
+
+bonsai_agent mem_warm 的 fieldd 超时 5s→20s（首跑判官 ~9s 会掐；缓存命中 0.2s）。
+
+## Commits
+
+- memfield `ff713e7`：fieldd 判官通道上线（+139 行）
+- ai `4e658e2`：mem_warm 超时 5s→20s
+
+## 挂账
+
+- fieldd 判官延迟敏感场景（agent 每轮对话 mem_warm 都打 recall）：缓存 miss 时 ~9s 进对话延迟——观察实际体感，若痛再上"判官结果异步预热"或"mem_warm 旁路判官"
+- 11-8~11-20 atoms 增量永久丢失（无备份可回）
+- fieldd save 全量 JSON 单档：atoms 上万后（>500ms/次）升级 WAL 追加+checkpoint（原 shortcut 注释挂账延续）

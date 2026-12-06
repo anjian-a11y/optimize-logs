@@ -1,0 +1,48 @@
+# APK 逆向战报：妹妹.apk（2026-11-01 00:19 收官）
+
+## 目标与定性
+
+- 样本：~/Downloads/妹妹.apk（RPG Maker MZ 成人 RPG，WebView 壳）
+- 包名：com.mcacgsq.tiaopi（Altimit 容器，boot JavascriptInterface）
+- 引擎：RPG Maker MZ（rmmz_core/managers/objects/scenes/sprites/windows 六大 js + 24 插件 + Effekseer wasm）
+- **关键结论**：
+  - System.json 无 encryptionKey → 资源未加密、无 license/serial/DRM
+  - 无外部网络端点，全本地运行
+  - WebView 安全配置 setAllowUniversalAccessFromFileURLs(true) → file:// 跨域风险（壳层缺陷）
+  - effekseer.wasm 1.1MB，109 导出函数（Effekseer API 48 + Emscripten 50 + C/GL 11），strings 8462 行无硬编码 URL/密钥
+  - 权限清单无敏感权限
+
+## 素材提取（用户追加需求，已交付）
+
+- 位置：~/lrn/apk_妹妹素材/（1.3G）
+- img/：1214 png（pictures CG/立绘日文差分命名、characters、tilesets、titles1/2、system、variablehud）
+- audio/：238 ogg/m4a
+- data/：RPG Maker MZ 剧本 json
+
+## 四发攻坚过程（bonsai_agent -a goal 模式）
+
+| 发次 | PID | 结果 | 轮数 | 死因/备注 |
+|---|---|---|---|---|
+| 1 | 20042 | ❌三振 | 8 | `-A "report.md"` 误传文件名 → bash -lc rc=127 恒炸（-A 是验收命令不是产物名） |
+| 2 | 30789 | ❌三振 | 16 | 修 `-A "test -s report.md"` 后，**过程叙述轮（"先确认文件类型"）被验收裁决当纯文字终答** → 烧三振账 16 轮收割执行流 |
+| — | f8d5f42 | 代码修复 | — | 三刀：①narr_ 放行叙述轮不进验收 ②plan_gate 放开 goal 模式（任务源补 _GOAL["task"]）③_DECL_RE/_PLAN_RE 词表补漏 |
+| 3 | 61037 | ✅自然收程 | 34 | gate: 前缀双保险，exit_reason=done，bridge 段 2514B |
+| 4 | 96521 | ✅落盘 | ~60 | 补 JS/wasm 段，经历 hidden_exec（表格写在 think 不进正文）+ loop_gate 转圈，00:17 report.md 2514B→10212B 待填清零 |
+
+## 战果
+
+- 终稿：~/lrn/apkrev_妹妹/report.md（10212B，48+ 行，五段全充实无待填）
+- 归档：~/lrn/apkrev_妹妹/（report.md + wasm_strings.txt 340KB + manifest_list.txt + agent1-4.log + wasm_parse.py）
+- 顺带收获：f8d5f42 验收裁决放行叙述轮（修 agent 机械闸误伤，通用水久增益）
+
+## 经验沉淀
+
+- `-A/--accept` 是验收命令：要验证文件存在用 `test -s <file>`，不是传文件名
+- 过程叙述 ≠ 终答：decl/plan 命中且非完成措辞 → 放行到回灌闸逼发命令，不进验收（机械闸哲学又一实证：行为问题升闸不压提示词）
+- hidden_exec（命令写在 think 不进正文）弱模型常见病：未强修，等模型自醒或未来升直通道闸
+- ~/Downloads 不在 RunCommand 白名单：产物落 ~/lrn/ 用户自取
+
+## 挂账
+
+- /home 99% 剩 1.3G：素材强烈建议挪 ~/bigdata/
+- batch3 剩余 13 题续跑待用户指令（batch3b_ids 19 - 11119/14792/14725/11095/16801）

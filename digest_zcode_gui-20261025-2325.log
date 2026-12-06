@@ -1,0 +1,13 @@
+digest_zcode_gui —— ZCode GUI 侧结构 digest 完成日志（2026-10-25）
+
+产出：~/lrn/out/harness_upgrade/digest_zcode_gui.md（410 行，109 处 file:line 锚）
+范围：packages/desktop+ui+server+web + apps/zcode-cli/packages/{cli,tui}；core 不碰（交叉引用 digest_zcode_src.md §九）
+方法：3 只读侦察代理（desktop 托管链/provider 层/ui 面板渲染）+ 主会话自读 server/web/cli/tui 入口 + 两批 sed -n 锚点复核（8 处报告行号修正，见 digest §七）
+
+四问结论速记：
+① 事件流三级体系：core SessionEvent(63 type, session.events.ts:84-184/TUI 直读) → v4 rows 9 kind(rows.ts:446, renderer) → 组件 switch 收口 ConversationRowView.tsx:2341；审批=pendingInteractions+resolveInteraction 命令（UI 不读 approvalInteractionId）；diff 链 edit.tsx:256→EditInlineDiffContent
+② provider：三种 kind（openai/anthropic/openai-compatible→createOpenAICompatible），配置两层制（builtin json+~/.zcode/v2/provider_config.json）；换芯点①=零代码纯配置，占位 apiKey 必填，optionMap 覆盖须用 providerModelRules（manual 规则禁改 map）
+③ 托管链：Main(whenReady:2050)→utilityProcess.fork Host(:251)→ZCodeAgentProcessManager.spawn(:1032, LF-JSON stdio 协议)↔renderer MessagePort RPC；无自动重启（拉边式）；换芯点②=挂 spawn 层，零代码入口=ZCODE_AGENT_SERVER_COMMAND/_ARGS_JSON/_CWD 环境三件套
+④ 面板：side pane 注册=类型联合(workspaceSidePane.ts:565)+三元链(AnimatedSidePanePanel.tsx:1201)两处；fuse_log 最小改动面=4 改 1 增（内部注册路径）或 UI Plugin 零宿主改动（沙箱约束）
+
+纪律：rag_src 只读零写入；~/lrn/ZCode 施工位未动；无价值判断纯测绘。

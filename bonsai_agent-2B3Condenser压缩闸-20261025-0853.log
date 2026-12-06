@@ -1,0 +1,30 @@
+# bonsai_agent.py 2B-3 Condenser 压缩闸施工日志（2026-10-25）
+commit: 112961f（~/lrn/ai 仓）；净 +184/-49（2654→2788 行）；444 patch 流程全程
+原料: digest_openhands.md 机制③ Condenser 深挖节 + digest_claudecode.md auto-compact 节
+施工记录: ~/lrn/out/harness_upgrade/PK_TABLE.md §7（详表）
+
+## 落地六件（全机械可判定）
+1 keep_first=4 头保（SYS+任务令无条件，hard 也不破）| 2 池=hist[4:-10] 尾机械保
+3 minimum_progress ≥30% 两轮递进(800→300)+硬重置截半梯子 | 4 saved chars/3 效果实测
+5 forgotten id 登记(EvList._eids 平行表+condense 事件)+recall_forgotten 反查原文回灌
+6 断路器 fuse=3 熔断停压+state 事件留痕
+
+## 捎带两件
+#16 验收失败回灌附 nextAction 字段+NO_NEXT_ACTION 停机闸（taught 前提+行首匹配防误触）
+#37 reduce_build_out：tsc 同文件保前5+整行去重 56→27 行压52%；pytest 剥 traceback 保 E 行+summary
+
+## 红线遵守
+LLM 摘要件 CONDENSER["kind"] 默认 "mech"=off（1011 两度空烧实证：97条历史换0字摘要）
+
+## 验收记录（全过）
+- 三连验：py_compile ✓ keep_abilities 0/0 ✓ --help ✓
+- 专项1：62 条长会话压缩→头4条逐字未动/尾10条未动/池48条被吃/saved=39128 tok(50k→10k)量化/condense 事件落盘 forgotten=48 ids
+- 专项2：recall_forgotten 反查回灌 2078 字含被压原文；同 id 去重二次取下一批
+- 专项3：断路器自然累积熔断（连击1/3→2/3→熔断 state 事件落盘→后续调用静默）；硬重置梯子 8 条 >800 payload 截半
+- 专项4：grep CONDENSER kind 默认 mech ✓
+- 回归：project 重放=截后视图逐条相等（2B-2 集成不破）
+
+## 挂账
+#11 input_budget 公式化未随批（goal 未点名，随下次动 llm() 捎带）；condense hist 快照 ~40KB/次（project 重放依赖，勿轻动）；recall 触发词实战数据攒 fuse_log 后再调
+
+patch: /tmp/patch_bonsai_2b3.py；测试: /tmp/test_2b3.py

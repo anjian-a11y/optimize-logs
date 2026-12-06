@@ -1,0 +1,42 @@
+# WorkBuddy 打不开修复（20261117 21:28）
+
+现象：桌面双击 WorkBuddy 无窗口。启动尝试时间 21:21:59（journal 有记录）。
+
+## 根因（实锤）
+
+journalctl --user 21:21:59：
+  workbuddy.desktop[4177014]: FATAL:sandbox/linux/suid/client/setuid_sandbox_host.cc:169
+  The SUID sandbox helper binary was found, but is not configured correctly.
+  You need to make sure that /opt/WorkBuddy/chrome-sandbox is owned by root and has mode 4755.
+
+链条：
+1. 内核 apparmor_restrict_unprivileged_userns=1（Ubuntu 限制非特权 userns）。
+2. WorkBuddy deb（5.6.2，~/workbuddy-latest.deb）自带 resources/apparmor-profile
+   （profile "workbuddy" /opt/WorkBuddy/workbuddy flags=(unconfined) { userns, }），
+   但 postinst 只刷图标/desktop 缓存，**没把 profile 装进 /etc/apparmor.d**。
+3. 无 userns 放行 → Chromium 回落 setuid 沙箱 → /opt/WorkBuddy/chrome-sandbox 是 755（deb 里就是 755），
+   非 root:root 4755 → FATAL abort，进程起来即退出，AppStartup.log 无新行。
+4. 混淆项：从 Trae IDE 终端起能活，因为父进程 AppArmor label 是 `trae-cn (unconfined)`（放行 userns），
+   走的是 userns 沙箱，压根不碰 chrome-sandbox。所以"我能起、桌面起不来"。
+
+## 修复（已生效）
+
+  sudo install -m 644 -o root -g root /opt/WorkBuddy/resources/apparmor-profile /etc/apparmor.d/workbuddy
+  sudo apparmor_parser -r /etc/apparmor.d/workbuddy
+  aa-status 确认 profile `workbuddy` 已加载
+
+未动 chrome-sandbox setuid 位（走厂商 AppArmor 路线，避免 setuid-root 二进制）。
+
+## 验证
+
+用 systemd-run --user --scope 启动（父进程 unconfined，等价桌面 gnome-shell 的沙箱条件，绕过 trae-cn profile 干扰）：
+  无 sandbox FATAL；main.log:
+    13:26:16.095Z Main bootstrap ready
+    13:26:16.554Z [WindowManager] Window ready to show (firstPaintMs=1349)
+  renderer.log 持续 heartbeat / loop-lag 正常，9 个进程（main+zygote×5+daemon+edge-sync+renderer）。
+
+## 遗留
+
+- 登录态过期（scope 未绑定 uid），需在 WorkBuddy 里重新登录。当前 Firefox 里那条 login URL 的 state
+  属于已杀的旧实例（loginSessionId=43956d2e...），无效，关掉后从 app 内点登录重新拉起即可。
+- 该 deb 的 postinst 缺陷（不装 apparmor profile）会随每次升级复发；若升级后再打不开，重跑上面两条命令。

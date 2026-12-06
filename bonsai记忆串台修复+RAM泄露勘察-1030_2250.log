@@ -1,0 +1,48 @@
+# bonsai 记忆串台修复 + RAM 泄露勘察（2026-10-30 22:50）
+
+## 一、主案：记忆串台（用户报"agent 莫名其妙开始写质数代码"）→ 已修 1eee215
+
+### 现象
+用户在 slot 223fd5893b 开 agent 会话（测 TTY prompt 修复，输入 `"""` / "先不用读了交给你任务"），
+27B 开局直接 cat/python primes.py 跑 100 以内质数——2 天前（10-28 22:02）同 slot 的质数任务被当新任务执行。
+
+### 泄链（events.jsonl s1030-223017 seq 2 取证）
+会话首条 user 消息 = [活动指导]（guide_block 确定性装配）+ [历史经验]（mem_warm 检索）+ 用户真文。
+质数记忆带完整任务描述（已办/产物/关键命令/验证方式）排在最前，用户无实义输入被挤到最后 →
+27B 无任务可抓，把旧任务描述当任务令执行。
+
+### 根因（两层）
+1. `_guide_overlap` 空白切词：中文无空格 → 查询/正文各成一个 token → overlap 恒 0 →
+   guide_pack 五维打分的 rel（相关度，权重 4.0）维度死透 → 排名退化为 来源权重+时近度 →
+   **agent_mem 里最新的 md 无条件胜出**（质数记忆正好是最新一条）。
+2. 无实义 query 下检索三通道全放噪声：palace 返回 `}` 垃圾片段、rag_code 返回 0.015 级
+   不相干片段（AntSword abc.js）、skill 命中 calc-skill（数学方向强化）。
+
+### 修复（guide 通道收口，mem_warm/rag 不动）
+- `_guide_overlap` 自带切词复活：英文按非词符切（路径/点号不黏连），中文二字滑窗
+- `guide_pack` 记忆源零交集闸：src=="记忆" 且 overlap<=0 → 整条弃
+  （已办任务与查询零交集注入=会被当新任务重做；env 惯例/skills 方法卡不设此闸）
+- rag_code 不加分数地板（实证否决）：真 query 命中 prime_sieve_eratosthenes.py 也只 0.0164，
+  与垃圾 query 噪声同量级，阈值分不开
+
+### 验证（全过）
+泄案拦：无实义 goal / `"""` / "你好" → 质数记忆弃、env 惯例留
+正例留：质数中文 query / "run primes.py again" / "帮我看看质数那个脚本" → 质数记忆注入
+端到端（真 ~/lrn/ai/agent_mem 目录）guide_block 两向都过；py_compile 过
+
+### 过程坑（记档）
+同文件两处 SearchReplace 并行调用竞态：编辑2 的写入被编辑1 的旧快照覆盖（磁盘=基线+编辑1+编辑3），
+串行重打解决——**同文件多处编辑必须串行**。
+
+## 二、RAM 泄露（PID 10082 llama-server）→ 勘察完，未重启
+
+- 50min 运行 RSS 8.5G→9.2G（本体 PTQ1_0 约 7.5G 档，溢出 ~1.7G），峰值 VmHWM 9.9G
+- Pss_Anon 8.95G 全匿名脏页；SwapPss 550MB（已吃 swap）
+- 22:40 后 RSS 稳在 9215420 kB 纹丝不动 ~25min → 到分配顶非持续泄，不紧急
+- 证据已落 ~/Desktop/logs/bonsai-泄露证据-1030_2240.log（pmap/smaps_rollup）
+- 未重启原因：用户 agent 会话（PID 230785）还挂着 18087 连接，重启会掐断；
+  需要时 llm stop bonsai && llm start bonsai（qemb/bge 保活链自动联动）
+
+## 三、挂账
+- palace 无实义 query 返回 `}` 碎片（通道质量，未修——无害实证不足，同问题两次实证再升闸）
+- llama-server RAM 泄露个案：PrismML fork 长会话匿名页涨到 9.2G 顶，可报 fork 上游

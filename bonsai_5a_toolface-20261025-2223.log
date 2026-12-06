@@ -1,0 +1,38 @@
+# bonsai_agent 5A 工具面两件落地（2026-10-25 zcode）
+commit: 54eb92c（~/lrn/ai） 净 +252/-1（4343→4594 行）
+patch: /tmp/patch_bonsai_5a.py 7 锚点 + 撞名修正内联 patch
+
+## 件1 签名→schema 九步链（源 fastmcp function_parsing.py:277-551 同构）
+- 位置：bonsai_agent.py _TOOLS_API 之后（~263 行起），纯生成时工具零运行行为
+- 九步：参数提取(拒 *args/**kwargs+Ctx 排除)/类型映射(6 基表+Literal+Optional 剥壳)/
+  必选分划/docstring 解析(首段 desc+Args 段说明,续行拼接)/示例抽取/枚举展开/
+  默认值(defaults 附加键不污染说明)/别名(JSON 键清洗预留)/schema 装配(公共面与手写档同构)
+- 声明函数档：_sig_bash/_sig_file/_sig_edit/_sig_bg/_sig_delegate（对齐手写档）+
+  _sig_ajobs（自动档兜底示范——bash 伴随命令，无独立 schema 是设计）
+- 一致性校验 _schema_audit：交集逐字段（说明压空白归一），漂移即报；
+  CLI：python3 bonsai_agent.py --schema-check（漂移 rc=1）
+- 撞名教训：新函数原名 _schema_check 与 3827 既有 Schema 闸撞名（Python 后定义
+  覆盖，3827 赢），改名 _schema_audit
+
+## 件2 错误分类→自愈闸（源 hexstrike hexstrike_server.py:1621-2043 两层，概率评分不入）
+- 位置：rag_on_error 之后；挂载在回灌处单点（agent_loop 内 rag 钩子旁，
+  edit/file/delegate/bash 四路公共汇合）
+- 五类正则序表（先专后泛）：文件不存在/权限/语法(区分大小写只认 Python 形态,
+  bash 小写 syntax error 归既有 [syntax] 闸不重复)/超时/网络
+- 策略：文件不存在→ls -la 父目录；权限→ls -l+444 锁 patch 正路；语法→
+  File 行号 ±4 上下文 █ 回灌；超时→tmo<600 翻倍重试恰一次；网络→0dcloud
+  17891+端口双查；未分类→原文透传不拦
+- 收敛防风暴：附注指纹同类同首错行每会话单发；重试每命令一次；不夺命令层闸权
+
+## 验收
+- run/test_5a_toolface.py 26/26（S 系 14 + E 系 12）
+- --schema-check RC0：漂移 0 条 / 兜底候选 1 条（ajobs）→ 手写档 5 工具 diff=0
+- keep_abilities S1 RC0；--help RC0；4E 桩测回归 33/33
+- smoke 全套 174 PASS/16 FAIL 与 HEAD 逐文件同款（smoke_dp 4/10、smoke_s5 12/6
+  为存量红，git stash 对照实证非本次引入——挂账待修）
+- ruff 113→118：新增 FURB167(re.I)×4 + SIM115(open)×1，全同既有风格族
+
+## 挂账
+- smoke_dp deadpath/refocus 断言族、smoke_s5 EXPLOIT 卡断言存量红（基线即红）
+- ⑧别名步为 JSON 声明直入通道预留（Python 标识符恒合法；inspect 3.14 拒构造
+  非法参数名，桩测 S8 以恒等+空表收口）

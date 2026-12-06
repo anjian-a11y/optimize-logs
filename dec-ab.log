@@ -1,0 +1,14 @@
+== decode AB 23:17 ==
+== A 基线 spec4/p0.5  set:  ==
+A 基线 spec4/p0.5	decode 52.6 tok/s	800 tok	步数 391	draft/步 1.58	接受 409/616=66%	token/步 2.05	显存忙 0.0%	功率 0W	热点 0C	GPU忙 0%
+== B spec4/p0.2  set: --set spec=4 --set spec-min-p=0.2 ==
+B spec4/p0.2	decode 51.5 tok/s	800 tok	步数 361	draft/步 2.53	接受 439/914=48%	token/步 2.22	显存忙 19.9%	功率 230W	热点 62C	GPU忙 92%
+== C spec6/p0.2  set: --set spec=6 --set spec-min-p=0.2 ==
+C spec6/p0.2	decode 45.4 tok/s	800 tok	步数 350	draft/步 3.88	接受 450/1357=33%	token/步 2.29	显存忙 18.5%	功率 225W	热点 67C	GPU忙 91%
+== D spec8/p0.1  set: --set spec=8 --set spec-min-p=0.1 ==
+D spec8/p0.1	decode 37.0 tok/s	800 tok	步数 313	draft/步 6.48	接受 487/2028=24%	token/步 2.56	显存忙 15.9%	功率 235W	热点 68C	GPU忙 93%
+== E spec4/p0.05  set: --set spec=4 --set spec-min-p=0.05 ==
+E spec4/p0.05	decode 49.4 tok/s	800 tok	步数 348	draft/步 2.97	接受 452/1035=44%	token/步 2.30	显存忙 19.5%	功率 230W	热点 66C	GPU忙 92%
+== A2 基线复测  set:  ==
+A2 基线复测	decode 56.1 tok/s	800 tok	步数 372	draft/步 1.68	接受 428/624=69%	token/步 2.15	显存忙 20.2%	功率 233W	热点 64C	GPU忙 92%
+== 完成 23:24 ==

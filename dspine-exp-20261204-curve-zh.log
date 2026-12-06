@@ -1,0 +1,26 @@
+--- target=4000 actual_tokens=4000
+prefix4000 p=4034   pp=578   tg=35.7  acc=0.1676  meanlen=1.52  gen=800   draft=525  wall=   29s
+Traceback (most recent call last):
+  File "~/Desktop/exp/dspine_bench.py", line 237, in <module>
+    da = t.get("draft_n_accepted") or 0
+    
+  File "~/Desktop/exp/dspine_bench.py", line 155, in main
+    report("prefix%d" % tgt, port, pf + q, a.out)
+    ~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Desktop/exp/dspine_bench.py", line 133, in report
+    return r, last
+              ^^^^
+NameError: name 'last' is not defined. Did you mean: 'list'?
+===== ZH =====
+zh-detail  p=63     pp=238   tg=35.6  acc=0.1167  meanlen=3.98  gen=956   draft=240  wall=   27s
+Traceback (most recent call last):
+  File "~/Desktop/exp/dspine_bench.py", line 253, in <module>
+    main()
+    ~~~~^^
+  File "~/Desktop/exp/dspine_bench.py", line 160, in main
+    report("zh-detail", port, q, a.out)
+    ~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Desktop/exp/dspine_bench.py", line 133, in report
+    return r, last
+              ^^^^
+NameError: name 'last' is not defined. Did you mean: 'list'?

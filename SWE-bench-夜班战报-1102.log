@@ -1,0 +1,102 @@
+# SWE-bench batch4 夜班战报（1102 夜 → 11:23 收官完整版）
+
+## 一、夜班主线战果
+
+### 回归闸 v1.1 落地并双实证（commit 40fedee）
+- 修复内容：target tag 遇 rc≠0 且输出含 "not found"/"no name"/"no tests ran"（collection error）→ 记 [target-skip] 不进 reds；仅限 target（注入型 F2P），replay/mirror 照红
+- **实证①（04:02）**：6386 gate = `PASS + [target-skip]`——v1.0 同题 RED->REFEED->STILL_RED
+- **实证②（04:35）**：6528 重跑收 2059B 真卷（v1.0 轮被误红回灌磨成 99B 白卷）→ **pass2 resolved，F2P 4/4 全过——机械闸修复直接换 1 题**
+
+### 哨兵 v2 + serial4 跳过坑
+- 哨兵（switch_after_6528.sh）03:08 切换正常，但 serial4 撞主循环 L281 "已有 pred.json 跳过"
+- 处置：kill serial4 + 清残留容器 + rm 两 pred.json + serial5 重发 12 题（pid 1781310）
+- **教训**：重跑题必须先 rm pred.json；哨兵切换脚本以后带 `rm -f <题>/pred.json`
+
+### serial5 全 12 题收官（03:11–10:06）
+| # | 题 | 卷 | 判分 |
+|---|---|------|------|
+| 1 | pylint-6386 | 0B 白卷 | D 族（45min 读 optparse 未落刀）|
+| 2 | pylint-6528 | 2059B | ✅ F2P 4/4（v1.1 换回）|
+| 3 | pytest-5631 | 544B | ✅ |
+| 4 | pytest-6197 | 551B | ❌ F2P 2/2 过但 P2P 败 1（B 族新实证）|
+| 5 | sklearn-10908 | 0B 白卷 | D 族（33min rc=0 未落刀）|
+| 6 | sklearn-14087 | 759B | ❌ F2P 0/3 |
+| 7 | sphinx-7462 | 1878B | ❌ F2P 0/2（首轮镜像丢失 error，重拉镜像补评后判败）|
+| 8 | sphinx-7748 | 1314B | ❌ F2P 0/2 |
+| 9 | sphinx-9320 | 2008B | ✅ |
+| 10 | sympy-18189 | 真卷 | ✅ |
+| 11 | sympy-18199 | 真卷 | ❌ F2P 0/1 |
+| 12 | sympy-23413 | 0B 白卷 | D 族 |
+
+### pass2 判分（17 题拼卷，run_id=bonsai-b4p2）
+- resolved 8 / unresolved 5 / empty 3 / error 1（7462 镜像 not found）
+- 7462 补评（b4p2b，手动 docker pull 镜像后单题重评）：resolved=False，F2P 0/2 → 归败，C 族
+- 收卷即删题镜像（run_one rmi）与评测 harness 拉取失败的碰撞 → 7462 案例挂账
+
+## 二、50 题总账（终局）
+
+**总池 = 历史 24 + batch4 新增 26 = 50 题**
+
+| 段 | 过 | 败 | 白卷 |
+|---|---|---|---|
+| 历史（batch2/3/3c + b4p1 6 题）| 15 | 9 | — |
+| batch4 新增 26 | 11 | 9 | 6 |
+| **合计 50** | **26** | 18 | 6 |
+
+### 50 题总评：26/50 = 52%（目标 60%，差 4 题）
+- batch4 单批：14/32 = 43.75%
+- 历史单段：15/24 = 62.5%（剔 ambiguous 17/26 = 65.4%）
+
+### batch4 32 题明细
+- ✅ 过 14：astropy-8707 / django-15368 / django-16139 / flask-**** / requests-5414 / xarray-3151 / xarray-7233 / pylint-6528 / pytest-5631 / sklearn-13779 / sphinx-9320 / sympy-18189 / sympy-23534 / sympy-23824
+- ❌ 败 12：astropy-13236 / astropy-14182 / sphinx-9281（b4p1）+ django-13449 / matplotlib-24026 / requests-1724（b4ev1）+ pylint-4604 / pytest-6197 / sklearn-14087 / sphinx-7748 / sympy-18199（b4p2）+ sphinx-7462（b4p2b 补评）
+- ⬜ 白卷 6：matplotlib-26208 / mwaskom-3187 / xarray-6938 / pylint-6386 / sklearn-10908 / sympy-23413
+
+### batch4 败 18 死法分布
+- D 族白卷 6（33%）：全 budget 烧尽未落刀——闸救不了智商
+- C 族修不中 5：4604(0/21) / 14087(0/3) / 7462(0/2) / 7748(0/2) / 18199(0/1)
+- B 族 P2P 回归 1：pytest-6197（F2P 全过 P2P 败 1）→ P2P 全量代跑闸（目标闸 v2）对症，新实证
+- A 族/其他 6：b4p1+b4ev1 六败（13236/14182/9281/13449/24026/1724，明细见全量复盘战报）
+
+## 三、夜班结论
+
+1. **v1.1 净增益 = +1 题**（6528），成本一段补丁 + commit，机械闸哲学再验证：结构 bug 修闸 > 提示词
+2. **60% 目标未达**（52%）：主因 batch4 难题浓度高（白卷 6 + C 族 5 占败面 61%）；历史段 62.5% 说明主力水位在线
+3. serial5 产出率：9/12 出卷，4/12 过——D 族三连白卷（6386/10908/23413）是断 60% 的直接出血点
+4. 23413 副产物：replay 闸抓到 cmd.log 伪 pytest 命令（pip list | grep pytest 被误选）逼出一轮回灌——replay 抽取逻辑略糙但无害
+
+## 四、ambiguous 2 题补验（11:25–12:15 收尾完成，挂账 2 销账）
+
+- pred 来源：batch3c run 目录 patch.diff 存档（1055B / 990B），重拼 preds
+- **坑①：Docker Hub 直连死**（10 连 EOF，harness 内嵌 pull 挂死 23 分钟才定位）
+- **解法：crane 走 0dcloud 拉镜像**——`HTTPS_PROXY=http://127.0.0.1:17891 ./crane pull → docker load`，两镜像（4661/10356）几分钟拉完，daemon 零改动。**此通道为以后评测镜像拉取的标准路**（crane 二进制已存 /tmp/swe_bonsai/crane）
+- **结果：两题干净环境重评仍 resolved=False，F2P 0/1，与 batch3c 原判完全一致——不是环境问题，真败（C 族修不中）**
+- 总账不变：26/50 = 52% 铁账，ambiguous 悬案了结
+
+## 五、镜像清理 + 占盘排查（挂账 3、4 销账）
+- swebench/sweb.eval.* 25 个全 rmi 清零；**真相：docker data-root 在大盘（/var/lib/docker 仅 272M）——镜像删与不删都不影响 / 分区**，crane 持久化存档 ~/lrn/ai/run/crane
+- / 分区 47G 构成：usr 18G + var 15G + opt 6G；**/var/log/journal 堆 4G → vacuum 500M 回收 3.4G，/ 盘 9.6G → 14G**
+
+## 六、挂账（按优先级）
+1. P2P 全量代跑闸（目标闸 v2）：pytest-6197 实证 B 族可救
+2. temp 1.0 A/B（requests-1921 靶题 + 2 已过题；1921 镜像已删，重评走 crane 通道）
+3. 明日 GPU 档补跑入库：build-emb2 剩 ~4900 头 + build-emb（timeout 1800 护住）
+
+## 七、1102 晚间追加（21:00–21:50，用户去 Windows 前收尾）
+
+### temp 1.0 A/B 靶题出分：假说证伪
+- B 组（AGT_TEMP=1.0，serial_t10 pid 1869020）单跑 1921：45min 烧满收 1027B 真卷（探索面明显大：git 考古挖 sessions.py 历史许久才落刀；A 组 temp 0.4 同期早收卷）
+- 评测（run_id=bonsai-t10）：resolved=False，**F2P 6/6 过，P2P 败 2 = test_mixed_case_scheme_acceptable + test_pyopenssl_redirect——与 A 组（temp 0.4）死法完全相同**
+- **结论：1921 是稳定 B 族死，scheme 弱点与温度无关，temp 假说在此题证伪**。解药只剩结构性：P2P 全量代跑闸 v2（红 P2P 名单回灌，agent 看得见才有机会修）→ 挂账 1 优先级确认
+- A/B 残局：回归题 5414/23534 未跑（哨兵 stop_after_1921.sh 21:38:37 停批+清抢跑容器；5414 无 pred.json 可直接重跑）；A 组旧卷已存档 /tmp/swe_bonsai_A/
+
+### 判官 hint 落地（commit c2618a6）
+- 用户定：判官就是模型自审，否决时加 hint（下一步方向建议）不违背机械闸哲学（reason 本就是语义输出）
+- 三处：_JUDGE_SYS 协议 +hint 键（ok=false 时给一句方向）/ _veto 入口收口（坏 hint 即弃，≤300 字）/ 回灌文案拼 `[判官建议] ...（仅供参考，可自行判断）`
+- 判官不开 think（用户问询后定）：短链证据比对不吃推理增益；50 题败面 0 具归因判卷智商；错否决>错放行风险不对称（否决无反制、放行有官方评测兜底）；翻案条件=pipefail 后 ≥2 具判官误放行实证
+
+### 现场态（用户去 Windows）
+- 跑批全停：serial_t10 已 kill、无 swe 容器、哨兵已退
+- 评测镜像 3 个在位（1921/5414/23534，crane 拉）；bonsai 引擎在线
+- **/tmp 全量归档：~/lrn/ai/run/swe_tmp_archive_1102/**（45M = swe_bonsai 43M + autopsy + b4r24026；5 评测 run / 31 pred.json / batch4_ids 32 行 / A 组存档 swe_bonsai_A 全在）——重启清 /tmp 不丢档
+- 下次回来：①P2P 全量代跑闸 v2（B 族唯一解，1921/6197/11490 三实证）②5414/23534 补跑收 A/B 回归面 ③hint 增益观测（下批留意 [判官建议] 采纳情况）

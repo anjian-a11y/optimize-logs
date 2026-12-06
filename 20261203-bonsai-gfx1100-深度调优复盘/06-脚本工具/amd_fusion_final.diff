@@ -1,0 +1,108 @@
+diff --git a/ggml/src/ggml-cuda/ggml-cuda.cu b/ggml/src/ggml-cuda/ggml-cuda.cu
+index 96c6114b..e3e26e72 100644
+--- a/ggml/src/ggml-cuda/ggml-cuda.cu
++++ b/ggml/src/ggml-cuda/ggml-cuda.cu
+@@ -3169,7 +3169,10 @@ static bool ggml_cuda_fwht_q8_find_uses(const ggml_cgraph * cgraph, const int i_
+                 continue;
+             }
+             const ggml_type ct = t->src[0] ? t->src[0]->type : GGML_TYPE_COUNT;
+-            const bool type_ok = ct == GGML_TYPE_PTQ1_0 || (accept_pq2 && ct == GGML_TYPE_PQ2_0);
++            // AMD 上只放行 PQ2_0（Bonsai 全 PQ2_0）；PTQ1_0 的 mmvq 判定只在 NVIDIA 上可信。
++            const bool type_ok = GGML_CUDA_CC_IS_NVIDIA(cc)
++                                     ? (ct == GGML_TYPE_PTQ1_0 || (accept_pq2 && ct == GGML_TYPE_PQ2_0))
++                                     : ct == GGML_TYPE_PQ2_0;
+             if (t->op != GGML_OP_MUL_MAT || s != 1 || !type_ok || (wtype != GGML_TYPE_COUNT && ct != wtype) ||
+                     ggml_get_op_params_i32(t, 1) == GGML_HINT_SRC0_IS_HADAMARD ||
+                     t->type != GGML_TYPE_F32 || src->type != GGML_TYPE_F32 || !ggml_is_contiguous(src) ||
+@@ -3220,8 +3223,19 @@ static int ggml_cuda_try_fwht_q8(ggml_backend_cuda_context & ctx, const ggml_cgr
+     static const bool pq2_enabled = getenv("GGML_CUDA_FWHT_FUSION_PQ2") == nullptr ||
+                                     atoi(getenv("GGML_CUDA_FWHT_FUSION_PQ2")) != 0;
+     const int cc = ggml_cuda_info().devices[ctx.device].cc;
+-    if (!GGML_CUDA_CC_IS_NVIDIA(cc) || cc < GGML_CUDA_CC_TURING) {
+-        return 0; // the PTQ1_0 mmvq predicate below is only meaningful there
++    // 原版只对 NVIDIA 开放（理由：下面的 PTQ1_0 mmvq 判定只在 NV 上有意义）。
++    // gfx1100 上 PQ2_0 是唯一的量化消费端，融合用的 butterfly 与 per-32 量化器与未融合路径同源，
++    // q8_1 输出逐位相同 → 在 RDNA3/4 上对 PQ2_0 放行，PTQ1_0 仍限 NV。
++    static const bool fwht_fusion_amd = getenv("GGML_CUDA_FWHT_FUSION_AMD") == nullptr ||
++                                       atoi(getenv("GGML_CUDA_FWHT_FUSION_AMD")) != 0;
++    const bool is_nv = GGML_CUDA_CC_IS_NVIDIA(cc);
++    if (is_nv) {
++        if (cc < GGML_CUDA_CC_TURING) {
++            return 0; // the PTQ1_0 mmvq predicate below is only meaningful there
++        }
++    } else if (!fwht_fusion_amd ||
++               !(GGML_CUDA_CC_IS_RDNA3_0(cc) || GGML_CUDA_CC_IS_RDNA4(cc))) {
++        return 0;
+     }
+ 
+     const ggml_tensor * x     = nullptr;
+@@ -3358,6 +3372,18 @@ static bool ggml_cuda_gdn_fusion_enabled() {
+     return enabled;
+ }
+ 
++// prism 的 norm+Hadamard 系列融合（ADD+RMS_NORM+MUL*+RESHAPE+MUL_MAT 折成一次 launch）
++// 原本只对 NVIDIA 开放。实现只用 elementwise + block_reduce + 同一个 butterfly，与架构无关，
++// 故对 RDNA3/4 放行；GGML_CUDA_NORM_FWHT_FUSION_AMD=0 可单独关闭。
++static bool ggml_cuda_norm_fwht_arch_ok(int cc) {
++    static const bool amd_ok = getenv("GGML_CUDA_NORM_FWHT_FUSION_AMD") == nullptr ||
++                               atoi(getenv("GGML_CUDA_NORM_FWHT_FUSION_AMD")) != 0;
++    if (GGML_CUDA_CC_IS_NVIDIA(cc)) {
++        return true;
++    }
++    return amd_ok && (GGML_CUDA_CC_IS_RDNA3_0(cc) || GGML_CUDA_CC_IS_RDNA4(cc));
++}
++
+ struct ggml_cuda_gdn_conv_plan {
+     int                 i_gather = -1;
+     int                 n_cpy    = 0;
+@@ -3646,7 +3672,15 @@ static bool ggml_cuda_gdn_conv_match(ggml_backend_cuda_context & ctx, const ggml
+ 
+ // at the conv-state GET_ROWS: skip it when its CONCAT will run the fused chain
+ static bool ggml_cuda_try_gdn_conv_gather_skip(ggml_backend_cuda_context & ctx, const ggml_cgraph * cgraph, int node_idx) {
+-    if (!ggml_cuda_gdn_fusion_enabled() || !GGML_CUDA_CC_IS_NVIDIA(ggml_cuda_info().devices[ctx.device].cc)) {
++    // 原版限 NVIDIA。融合 kernel 本身与架构无关（只用 WARP_SIZE 与 shared memory，
++    // 入口已按 row_len % WARP_SIZE 校验，逐元素算术与未融合路径相同），故对 RDNA3/4 放行。
++    static const bool amd_ok = getenv("GGML_CUDA_GDN_FUSION_AMD") == nullptr ||
++                               atoi(getenv("GGML_CUDA_GDN_FUSION_AMD")) != 0;
++    const int cc_ = ggml_cuda_info().devices[ctx.device].cc;
++    const bool arch_ok = GGML_CUDA_CC_IS_NVIDIA(cc_)
++                             ? true
++                             : (amd_ok && (GGML_CUDA_CC_IS_RDNA3_0(cc_) || GGML_CUDA_CC_IS_RDNA4(cc_)));
++    if (!ggml_cuda_gdn_fusion_enabled() || !arch_ok) {
+         return false;
+     }
+     const ggml_tensor * gr = cgraph->nodes[node_idx];
+@@ -4971,7 +5005,14 @@ static bool ggml_cuda_norm_fwht_q8_prepare(const ggml_cgraph * cgraph, const int
+         return false;
+     }
+     const int cc = ggml_cuda_info().devices[ggml_cuda_get_device()].cc;
+-    if (!GGML_CUDA_CC_IS_NVIDIA(cc) || cc < GGML_CUDA_CC_TURING) {
++    // 原版限 NVIDIA。该融合是把 rms_norm 折进 Hadamard 变换的同一次 launch，
++    // 实现只用 elementwise + block_reduce，无架构相关指令 → 对 RDNA3/4 放行。
++    static const bool nfq_amd = getenv("GGML_CUDA_NORM_FWHT_Q8_AMD") == nullptr ||
++                                atoi(getenv("GGML_CUDA_NORM_FWHT_Q8_AMD")) != 0;
++    const bool nfq_arch_ok = GGML_CUDA_CC_IS_NVIDIA(cc)
++                                 ? (cc >= GGML_CUDA_CC_TURING)
++                                 : (nfq_amd && (GGML_CUDA_CC_IS_RDNA3_0(cc) || GGML_CUDA_CC_IS_RDNA4(cc)));
++    if (!nfq_arch_ok) {
+         return false;
+     }
+     const ggml_tensor * mm = cgraph->nodes[i_mm];
+@@ -5249,7 +5290,7 @@ static int ggml_cuda_try_fuse(ggml_backend_cuda_context * cuda_ctx, ggml_cgraph
+         ggml_tensor * mm       = cgraph->nodes[i + 5];
+         const ggml_op ops[]       = { GGML_OP_ADD, GGML_OP_RMS_NORM, GGML_OP_MUL, GGML_OP_MUL, GGML_OP_RESHAPE, GGML_OP_MUL_MAT };
+         const int     out_nodes[] = { i, i + 5 };
+-        if (!arf_disabled && GGML_CUDA_CC_IS_NVIDIA(ggml_cuda_info().devices[ggml_cuda_get_device()].cc) &&
++        if (!arf_disabled && ggml_cuda_norm_fwht_arch_ok(ggml_cuda_info().devices[ggml_cuda_get_device()].cc) &&
+                 rms_norm->op == GGML_OP_RMS_NORM && mul_w->op == GGML_OP_MUL && mul_s->op == GGML_OP_MUL &&
+                 reshape->op == GGML_OP_RESHAPE && mm->op == GGML_OP_MUL_MAT &&
+                 rms_norm->src[0] == node && (mul_w->src[0] == rms_norm || mul_w->src[1] == rms_norm) &&
+@@ -5305,7 +5346,7 @@ static int ggml_cuda_try_fuse(ggml_backend_cuda_context * cuda_ctx, ggml_cgraph
+         const ggml_tensor * x = node->src[0];
+         const int64_t ncols = node->ne[0];
+         const int cc = ggml_cuda_info().devices[ggml_cuda_get_device()].cc;
+-        if (!rf_disabled && GGML_CUDA_CC_IS_NVIDIA(cc) && mul_w->op == GGML_OP_MUL &&
++        if (!rf_disabled && ggml_cuda_norm_fwht_arch_ok(cc) && mul_w->op == GGML_OP_MUL &&
+                 (mul_w->src[0] == node || mul_w->src[1] == node) && x && x->type == GGML_TYPE_F32 &&
+                 node->type == GGML_TYPE_F32 && mul_w->type == GGML_TYPE_F32 && ggml_is_contiguous(x) &&
+                 ggml_is_contiguous(node) && ggml_is_contiguous(mul_w) && ggml_are_same_shape(x, node) &&

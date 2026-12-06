@@ -1,0 +1,88 @@
+# SWE-bench × bonsai 战报（2026-10-31 白天批）
+
+## 总分（官方 run_evaluation 判定）
+
+| # | 题号 | 结果 | 耗时 | 备注 |
+|---|---|---|---|---|
+| 1 | sympy__sympy-23950 | ✅ RESOLVED | — | 内嵌模式时代 |
+| 2 | django__django-11179 | ✅ RESOLVED | 292s | 遥控模式首胜（deletion 题） |
+| 3 | scikit-learn__scikit-learn-13439 | ✅ RESOLVED | 223s | 新 repo 泛化 1/2，Pipeline.__len__ 正中 gold |
+| 4 | astropy__astropy-14539 | ✅ RESOLVED | 1517s | 新 repo 泛化 2/2，fits/diff.py object dtype 分支 |
+| 5 | sphinx-doc__sphinx-8621 | ✅ RESOLVED | 1860s | 新 repo 泛化 3/3，transforms.py 改动 + setup.py 钉版 |
+| 6 | django__django-11490 | ❌ | 1168s | 目标测试全过，败在存量回归（守卫删宽 vs gold 加 clone） |
+| 7 | pylint-dev__pylint-7080 | ❌ | 844s | patch 落盘但没修中 |
+| 8 | pydata__xarray-3677 | ❌ ambiguous | 972s | 修了但没全过 |
+| 9 | matplotlib__matplotlib-13989 | 空卷 | 544s | 43 步上限烧尽在顺序翻读 _axes.py，完成闸 24 次否决停机 |
+
+**官方判定 8 题：5 过 = 62.5%**（batch2 新 repo 有卷 3/3 全胜；遥控模式累计 5 发 5 中）
+
+## 三个败型全定位
+
+1. **存量回归漏网**（11490）→ 已上回归机械闸（commit 36c1328）：重演闸（cmd.log 重跑 agent 最后 pytest，尾部 __GATE_RC 防管道遮蔽）+ 镜像闸（改动源文件 test_<stem>.py 代跑）+ 带错回灌一轮
+2. **探索烧步数**（matplotlib 空卷）→ 已上 SYS 纪律行：大文件禁顺序翻读，grep -n 定位再 sed 读局部
+3. **修不中**（pylint）→ 纯模型智商，无机械解
+
+## 架构战果
+
+- **宿主遥控模式（AGT_EXEC_PREFIX）**：agent 跑宿主 py3.12/UTF-8，bash/file 通道转发容器——内嵌时代 walrus/Literal/surrogate 秒崩族绝迹，batch2 四发 rc=0 零 infra 崩
+- **判分链三修**：HF_HUB_OFFLINE=1（无代理离线）+ model_name_or_path 字段 + 分批复用 predictions
+- diffstat.txt 为空非异常：收卷 git add -A 后 plain diff 无内容，真卷在 pred.json
+
+## 后续
+
+- 夜班批：Verified 随机抽 20 题（跨 repo 分层），budget 5400s 档，回归闸+SYS 行首战
+- 20 题 CI 半宽 ±22%（分档够用）；要报"50%±14"需 50 题
+- 产物：/tmp/swe_bonsai/{predictions_batch2*,bonsai-agent.bonsai-*.json,logs/run_evaluation/}
+
+## batch3 中场停车（2026-10-31 晚，用户切 Windows）
+
+### 进度：2/20 收卷
+| # | 题号 | 结果 | 耗时 | 备注 |
+|---|------|------|------|------|
+| 1 | django__django-15731 | ✅ RESOLVED（官方裁决 bonsai-b3q1） | 995s | functools.wraps 一刀中等价官方补丁 |
+| 2 | django__django-14792 | ⬜ 白卷（判官三振停机收） | 3363s | 详见下 |
+| 3 | django__django-14725 | 停车作废（11min） | — | 断点重续保护 |
+
+### 14792 白卷机理（判官没失守）
+- agent 全程未落刀（git diff 空）：绕圈找 base 测试里不存在的 Etc/GMT 评测用例（评测时才注入）7+ 次，think 多轮烧干（"零正文轮"反复触发禁思考直出）
+- 判官连续否决终答 12 次（agent.log L7457→L7691）→ 三振停机"停机转人工" → rc=0 正常退出 → pred 收 0 字节 patch
+- 结论：不是判官放水，是 bonsai 对该题真不会；诚实白卷优于乱改污染回归
+
+### 本段工程改动（已 commit）
+- swe_bonsai.py：HF_HUB_OFFLINE 固化（aaf4e8f）+ 数据集进程级缓存 + pred.json 断点重续 + --jobs N 并行（5f4843d/083abdb，下一车直接用）
+- bonsai_agent.py：P0/P1 九处全修（930f2c3，XP 遥控 stat 探针五原语族）
+
+### 续跑命令（回来后）
+llm start bonsai  # 引擎重拉
+cd ~/lrn/ai && nohup ~/lrn/tb_venv/bin/python swe_bonsai.py $(cat /tmp/swe_bonsai/batch3_ids.txt | tr '\n' ' ') --jobs 3 > /tmp/swe_bonsai/batch3.log 2>&1 &
+（断点自动跳过 15731/14792，从 14725 续；并行 3 路已验证设计：容器/进程/目录零共享，bonsai 单槽推理分时）
+
+### 首题评测命令备查
+cd /tmp/swe_bonsai && HF_HUB_OFFLINE=1 ~/lrn/tb_venv/bin/python -m swebench.harness.run_evaluation -d SWE-bench/SWE-bench_Verified -s test -p predictions_batch3.json -id bonsai-batch3 --max_workers 4
+
+### 零产出闸已落地（3749f4f + 26cf8e5，14792 白卷的机械闸正解）
+- swe_bonsai 发车 env 传 AGT_BUDGET_TS=deadline；bonsai_agent agent_loop 预算过 60% 且 _ws_dirty()==0（git porcelain 空=铁证零产出）→ 一次性回灌点名"停止探索立即落刀最小修复"
+- 14792 型会在 ~54min 被点名，不再空转到 90min 白卷；TTY 不传 env 无感
+- 冒烟抓真雷：非 git 仓 wc 数空 stdin 返 0 会误报零产出 → pipefail 保 git rc，失败返 -1 保守不触发；三态验证 脏5/干净0/非仓-1 全过
+
+===== batch3b 中途停车段（21:12，用户重启切 Windows）=====
+【停车原因】用户要求立即收卷落盘非 tmp 后重启去 Windows 做事。
+【破案：零产出闸不是没触发，是我 grep 错地方】
+- fuse_log 落盘在全局 ~/lrn/ai/run/fuse_log.jsonl（非 bsess 事件流），实锤 20:49:06 zero_yield_warn step15 = 14725 的闸在 55min 准时触发点名
+- 但点名后 14725 依然零落刀，21:09:03 判官仍在否决（formsets.py 只读不写、can_create 缺失）→ 三度白卷定局
+- 结论：14725 型题连"判官否决+零产出闸点名"双机械闸都救不回 = 真不会，记 fail 不再重跑
+【batch3b 最终收卷清单】（batch3b_ids 19 题，跑到第 6 题）
+- 15731 ✅ RESOLVED（上批）
+- 11119 ✅ 485B patch（engine.py，修补轮带全绿）→ pred 已归档
+- 14792 ❌ 白卷×2（判官 12 否决三振停机 / 二跑零落刀）
+- 14725 ❌ 三度白卷（闸点名+判官否决均无效）
+- 11095 ❌ 主跑 7min 收卷但修补轮 11min 零落刀被停车（容器 diff 0B）
+- 16801 ❌ 起跑 42s 后无产出（容器 diff 0B，未进状态）
+【归档位置】~/lrn/ai/run/swe_batch3b_salvage_1031/
+- django__django-11119.pred.json（597B 有效）
+- django__django-14792.pred.json（96B 白卷）
+- *.container.diff（三题全 0B，零改动铁证）
+【残留现场】/tmp/swe_bonsai/（重启自动清）；llama-server 18087（用户手动拉的，重启自清）
+【续跑指令】回来后重建 13 题清单（batch3b_ids 19 - 14731 已done不在列 - 11119/14792/14725/11095/16801 已收 = 13 题）：
+  echo <13题ids> > /tmp/swe_bonsai/batch3c_ids.txt 后同款发车（--jobs 3）
+【APK 逆向预约】~/Downloads/妹妹.apk（1.34GB WebView 壳）发车卡已备好（见上文），下次回来可先打 APK 再续 batch

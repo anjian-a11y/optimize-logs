@@ -1,0 +1,26 @@
+== OthmanAdi_planning-with-files 已存在，跳过
+== titanwings_distilly 已存在，跳过
+== NevaMind-AI_memU 已存在，跳过
+== ayghri_i-have-adhd 已存在，跳过
+== eternityspring_shuohao-skills 已存在，跳过
+== genspark-ai_genoffice 已存在，跳过
+== bojieli_ai-agent-book 已存在，跳过
+== clone 全部结束 23:36:14
+[emb2] heads +1677（446419→448096）
+[emb2] 向量文件扩容 3961108→3973921 行
+[emb2] total=448096 已完成=3961103
+  emb2 446675/448096 (20/s, ETA 1min)
+  emb2 446931/448096 (20/s, ETA 1min)
+  emb2 447187/448096 (20/s, ETA 1min)
+  emb2 447443/448096 (20/s, ETA 1min)
+  emb2 447699/448096 (20/s, ETA 0min)
+  emb2 447955/448096 (20/s, ETA 0min)
+  emb2 448096/448096 (20/s, ETA 0min)
+EMB2 build done: 448096 chunks -> ~/bigdata2/rag_code/emb2_vec.f16
+  emb 743 chunks (23.7/s)
+  emb 2763 chunks (19.4/s)
+  emb 2933 chunks (19.1/s)
+  emb 3103 chunks (19.3/s)
+  emb 3273 chunks (19.4/s)
+[5/5] repos | cum 3273 chunks (169s)
+EMB build done: 3273 chunks, vec (187592, 1024)

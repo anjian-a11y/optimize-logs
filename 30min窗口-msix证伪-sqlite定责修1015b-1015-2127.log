@@ -1,0 +1,74 @@
+================================================================
+30 分钟自主窗口战报（20:57:31–21:27:31，用户如厕窗口）
+================================================================
+
+用户指令：都干，看表计时满半小时，可直接干不询问，可阻塞但最好 sleep。
+
+【线 1：MSIX 外围包首验 ✅ 收口】
+
+背景：VMP 第二战报告称主程序"内嵌 MSIX 容器"，需验证外围包攻击面。
+
+结论链：
+1. 证伪——whdata.bin（2.41M）高熵主体实为 MP4 宣传片（ftyp isom），
+   非 MSIX 容器。VMP 报告误报。
+   - 踩坑记录：高熵流里 PK\x03\x04 四字节签名易偶然匹配——
+     本例 EOCD(0xf7e3c) < PK 头(0xf80e7) 顺序异常 + compression
+     method=[0xffffe84d] 非法 = 误报特征，两信号即可判死
+   - 正路：pefile 解析 .rsrc 资源目录树（类型/名称/语言三层+DATAENTRY），
+     别在二进制流里裸搜签名
+2. 真包定位——sysres/ 下 Msixbundle；BaiduNetdisk.msix 294K 是快捷方式
+   stub（图标+AppxManifest 指外部 exe）
+3. bundle 拆解——zip 套 zip（x64/x86 msix），x64 拆出 Service.exe +
+   Service.dll 3.3M：.NET Native AOT 无壳 + PDB 泄露
+   F:\Data\PkgProc\yiw62hzpV0yCLKSqe0xc5w\
+4. 子模块验壳矩阵——全明文：
+   Host=MSVC / Render=MSVC+CEF / Unite=Electron / ImageViewer=.NET /
+   Service.dll=.NET Native AOT
+5. 终局判定：主程序 VMP ≠ 全家保护，**攻击面全在明文子模块**。
+   Render.exe 报告（~/lrn/out/render_analysis.md）已标出
+   NativeQueryV8Handler/BHScriptV8Handler 原生↔JS 桥接（CEF 攻击面）。
+
+产出：/tmp/msix_out/ANALYSIS.md（含全部分析+验壳矩阵）
+
+【线 2：sqlite-pipe 复现→定责→修 1015b→复验 ✅ 收口】
+
+1. 复现（21:02 收官）：FAIL 269s/22 步（上轮回归 1497s，本轮已大幅收敛）
+2. 根因实锤（fuse_log 旁路观察）：
+   - agent workdir=/tmp/ae/sqlite-pipe（sales.csv 所在）
+   - agent ls .. 一步发现 /tmp/ae/_exp/sqlite-pipe/check.py（评测隔离区）
+   - 把 build.py 写进隔离区并在其中自跑 check——_exp 下真 out.db
+     8192 字节，自检"通过"
+   - 评测器终验 cwd=workdir，check.py out.db 相对路径 → sqlite3.connect
+     顺手创建 0 字节空库 → rc=1
+   - 同一命令两个 cwd 两个结果，agent 误判完成
+3. 定责：评测器同根诱惑结构（_exp 与 workdir 共父 /tmp/ae）为主，
+   agent 探索迎合为辅——按机械闸哲学，harness 侧修结构，不堆提示词
+4. 修复（commit b4aa910，agent_eval.py 两行）：
+   - E: /tmp/ae/_exp → /tmp/.ae_exp（隔离区分根，探索成本从 ls ..
+     一步抬到 ls -a 两步）
+   - LOGDIR 同步挪 /tmp/.ae_exp/logs（防 agent 读跨卡日志污染评测）
+   - 验收绝对路径调 check.py 不受影响
+5. 复验（21:16 收官）：**PASS 401s**，4 跑 3 过
+   - 产出落位正确：/tmp/ae/sqlite-pipe/out.db 8192 字节 + build_summary.py
+   - 隔离区 /tmp/.ae_exp/sqlite-pipe/ 零污染（仅 check.py/expected.txt）
+   - 401s vs 基线 180s：慢在 agent 多次尝试，但行为路径正确
+
+【方法论沉淀】
+
+- 机械闸哲学再+1 实证：评测假阴的根因是 harness 结构给 agent 制造了
+  "可见的校验文件"诱惑（ls .. 即见），修结构（分根）优于提示词告诫
+  "别看隔离区"
+- 二进制容器识别纪律：高熵流裸搜签名必误报，先 file/魔数定性再谈容器，
+  PE 内嵌资源走 pefile 资源树正路
+- fuse_log 旁路观察法稳定可用：不干扰评测主进程，验收轮次/命令/结果
+  一览无余
+
+【挂账】
+
+- rev datetime utcfromtimestamp deprecation（顺手修项，未及）
+- /tmp/msix_out/ 在 /tmp，重启即失——ANALYSIS.md 若要长期留存需拷出
+  （逆向路线结论已摘录本战报，可接受丢失）
+
+窗口执行：20:57:31 起，双线全部收口于 21:18 前，战报落盘 ~21:20，
+守表至 21:27:31 交卷。
+================================================================

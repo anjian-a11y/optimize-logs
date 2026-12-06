@@ -1,0 +1,66 @@
+# memfield v2 全自动注入定案 + memory-tiers 竞品对照战报
+时间：2026-11-07 01:30~02:00 | 主战场：~/lrn/memfield（dsh-plugin v2 / fieldd / spec.md）
+
+## 一、v2 定案：记忆是基础设施，不是模型决策点
+
+用户直觉"让模型主动调用感觉很怪"→ 讨论拍板（1107）：
+- 怪的根源：把"什么值得记/什么时候查"压给模型 = 把结构问题交给最不可靠的层（机械闸哲学反面）
+- 冒烟没证明自发采用率（指令式调用 ≠ 真实使用）；工具 schema 常驻 = token 税
+- memfield 机理本身支持全自动：权重=提及频率自然函数，模型"精选"是多余智能层
+
+## 二、v2 落地（dsh-plugin/index.js 重写）
+
+- 工具全下架（mem_put/mem_recall/defineTool import 全删）
+- 写侧保留：session/event 钩子全量 put（who=user/模型名，注入消息 source.kind 过滤）
+- 读侧新增：agent/pre-step waterfall 注入
+  - 触发条件 messages.some(kind==='user')——工具循环中间步不重复召回
+  - fieldd /recall（k=5，超时 5s）→ 三级渲染（vN/gN/aN 标记，2000 字截断）→ `<system-reminder>` 包裹（转义闭合标签）→ fold 进 decision.messages 尾
+  - 手造 UserMessage（id=crypto.randomUUID()，source.kind='memfield-recall' form='notice'）——零 import，不依赖 dsh-llm 解析
+  - fieldd 挂/超时：warn + 静默跳过，不阻塞对话
+- inject: ['tools']→['agents']
+
+注入 API 研究成果（deepseek-harness 源码）：
+- 五通道：A) agent/pre-step waterfall（本例）B) agent.inject/steer/followup C) agent.inbox 直操作 D) tools/post-execute additionalContexts E) ctx.systemPrompt.context() 快照注册
+- `<system-reminder>` 无公共 helper——生产者自拼框架+自转义
+- source kind 是 TS 声明合并（运行时 JS 直接给字符串即可）；kind 是 load-bearing：不带自定义 kind 的注入会被 UI 当用户发言渲染
+- 范例锚点：hooks-codex（fold 尾追加）/agent-instructions（toSpliced 紧贴）/repeat-tool-reminder（user 判定式）/tool-skill（catalog replace+digest 去重）
+
+## 三、端到端铁证（headless + bonsai 车道）
+
+```
+问："我是谁？我有什么偏好？直接回答。"
+reasoning: From the memory field: [v550] User: 用户的名字是安剑...
+           The memory is marked with [v550] as high-confidence.
+答：你叫安剑。偏好：夜间模式，常用语言中文。EXIT=0
+```
+- [550] 是 curl 预 put 的测试记忆——pre-step 注入生效，模型零工具零感知"想起"
+- fieldd 550→554：钩子自动 put 对话双方（[552] 问句/[553] 答句）——写读双闭环
+- 自召回现象（刚 put 的问句被下轮召回）：本轮无干扰，挂账观察
+
+## 四、一步一存（上段延续，本段验证收尾）
+
+- AUTOSAVE_EVERY 20→1，一行 diff；全量 save 26ms@557atoms（3.2MB）无感
+- put→field_live.json mtime 与当前秒一致；kill -9 重启 550 atoms 零丢失
+- 活案例：重启发现盘上 549 vs 死前内存 557——旧 20 条窗口死进程实测丢 8 条，当天背书改动
+- 生产级记分卡：丢数据窗口✅关闭；剩并发竞态/万级规模/嵌入单点（单人档不挡路）
+
+## 五、竞品 dsh-memory-tiers v1.3.1 对照
+
+- 装：`dsh plugin --profile web add dsh-memory-tiers`（npm，MIT，13 版迭代），boot 后六层存储目录自动生成 ~/.dsh/storages/memory/
+- 架构：L1 即时层（3000字分流）→ LLM 分流（DL3 摘要/L2 巩固/DL1 遗忘曲线）→ L3 每轮注入 <memory_context> → compaction 历史替代占位符
+- 印证：读侧主路径=harness 全自动注入，工具（memory_search 等 5 个）只留深挖——与 v2 定案同路
+- 差异：它烧 LLM 分流调用+云依赖（硅基流动嵌入/rerank）；memfield 判别头 26ms 本地前向零依赖
+- 可抄三样：前缀缓存友好注入（未命中 500-800token 封顶）/工作模式（干活会话不注入照记录）/历史替代 compaction
+
+## 六、环境变更与坑
+
+- 机器重启后 fieldd/bge/bonsai/dsh web 全掉——llm start bonsai 联动拉起全席；fieldd 手动 nohup
+- dsh 命令不在 PATH：~/.npm/_npx/72500ffcd8799faa/node_modules/.bin/dsh
+- headless 冒烟 MISSING_CREDENTIAL：BONSAI_API_KEY=local 任意值即可（本地引擎不校验）
+- dsh web 新 token URL（重启后变）：见 /tmp/dsh_web.log 首行
+
+## 七、遗留挂账
+
+- mem_recall 深挖工具：真出现"中途定向查"需求再加回（YAGNI）
+- memory-tiers 对话级实测：web UI 发消息看分流/注入效果（待用户交互）
+- web profile 默认模型未配；自召回污染观察；万级 atoms WAL 升级线

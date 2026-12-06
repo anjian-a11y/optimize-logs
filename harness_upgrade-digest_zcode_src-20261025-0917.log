@@ -1,0 +1,29 @@
+# digest_zcode_src 源码版 ZCode 机制 digest —— 完工日志
+时间：2026-10-25 09:17
+产物：~/lrn/out/harness_upgrade/digest_zcode_src.md（85KB / 汉字 11384）
+
+## 任务与完成度
+goal：通读 ZCode 官方源码 core/src（576 文件 ~109k 行）+ contracts/src，对照 PK_TABLE 40 机制判定表，产出源码版 digest。验收 5/5 全过。
+
+## 验收对账
+1. 字数 ≥3000 → 汉字 11384 ✓
+2. 校验表 40 行全覆盖（每行带判定/源码对应/校验结论/备注）✓
+3. 增量机制 14 条（≥5），每条带 file:line + 值不值得抄 + 净行数 ✓
+4. 解包版定位补注表 37 行（≥10）✓
+5. file:line 抽查 5 处 sed -n 实地核对全中（microcompact:14 / service:136 / target.ts(contracts):137 / target.ts(methods):77 / builder:319）✓
+
+## 核心结论
+- **40 机制判定零推翻**：印证/强印证 24、部分/弱 7、存在但判定维持 4、无对应 5（#3/#20/#24/#26/#35 全是砍/缓行——官方也稀缺）；#5 code mode 补注（dwf 是其 workflow 侧变体）。
+- **解包版 19 个压缩名全部定位真名**：g0s→SessionGoal(contracts target.ts:46)、Bsn→formatGoalContinuationPrompt(:137)、wxt→executeTargetContinuationCommand(core methods/target.ts:77)、lja→verifyTargetCompletion(:90) 等；subagent 族 sIa→tool/handlers/agent.ts:134-156。
+- **goal 续跑循环 runtime 侧新发现**：verifier 自身故障也 skip（防内部错误变无限迭代）；budget_limited 无自动退出（唯一出口用户 /goal 重建）；取消域 AbortController 覆盖 turn+verifier+continuation 交界。
+- **增量 14 条**：实质件 5 个（mem_warm 回取预算上限 +8 / bg 通知合批 +10 / 轻截最小节省闸 +5 / 只读参数钳制 +3 / harvest 失败不吞段 +5 ≈ +31 行）；2B-4/2B-5 施工注记 6 个（cacheHint 四桶排序、schema 面稳定+执行面收窄、resolveInput 覆盖律、迭代号权威=verifier 边界、grammar 插入窗口、verifier 不降档红线）；挂账 3 个。
+
+## 执行过程备注
+- 后台子代理 4 发 3 撞"user concurrency limit exceeded"（用户级并发限 1）：D（contracts+workflow+expert+browser）与 A（runtime/methods goal 族）两路完成，产出直接融合；B（tool 管线）/C（subagent+hooks+context）由主线自读补齐（executor 执行序/权限流/turn-control/bash AST 家族/hooks/context builder 四桶排序）。
+- 纪律核验：源仓 09:00 后零写入（3 个 08:52 mtime 文件为开工前状态）；PK_TABLE.md 只读未动（09:15 mtime 为其自身 2B-3 施工记录追加）。
+- 文件结构事故 1 起：§2.9 误插 §三 中间造成重复节，已修复。
+
+## 对施工批的直接供给
+- P2 捎带建议：TOP1 mem_warm 预算上限（随 2B-4）+ TOP2 通知合批/TOP3 最小节省闸（随 2B-3 批尾）。
+- 2B-4 话术补：增14 cacheHint 四维排序。
+- 2B-5 话术补：增6/增7/增11/增12 四条注记（工具面设计/台账键/迭代号/注入窗口）。
